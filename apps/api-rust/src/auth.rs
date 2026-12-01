@@ -1,0 +1,224 @@
+//! Validación de JWT y credenciales de dispositivo emitidas por GlyphLog.
+
+use axum::http::{HeaderMap, header::AUTHORIZATION};
+use chrono::{TimeDelta, Utc};
+use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, errors::ErrorKind};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+use crate::{auth_repository, error::ApiError};
+
+#[derive(Clone)]
+pub(crate) struct JwtVerifier {
+    key: DecodingKey,
+    rules: Validation,
+}
+
+impl JwtVerifier {
+    pub(crate) fn new(signing_key: &str, algorithm: Algorithm) -> Self {
+        let mut rules = Validation::new(algorithm);
+        rules.required_spec_claims.clear();
+        rules.leeway = 0;
+        rules.validate_nbf = true;
+        Self {
+            key: DecodingKey::from_secret(signing_key.as_bytes()),
+            rules,
+        }
+    }
+
+    fn verify(&self, token: &str) -> Result<Uuid, ApiError> {
+        let invalid = || ApiError::Unauthorized("Token inválido");
+        let decoded =
+            decode::<Value>(token, &self.key, &self.rules).map_err(|error| match error.kind() {
+                ErrorKind::ExpiredSignature => ApiError::Unauthorized("Token expirado"),
+                _ => invalid(),
+            })?;
+        let claims = decoded.claims;
+        let now = Utc::now().timestamp();
+        if let Some(issued_at) = claims.get("iat")
+            && claim_time(issued_at).is_none_or(|value| value > now)
+        {
+            return Err(invalid());
+        }
+        if let Some(expires_at) = claims.get("exp") {
+            let value = claim_time(expires_at).ok_or_else(invalid)?;
+            if value <= now {
+                return Err(ApiError::Unauthorized("Token expirado"));
+            }
+        }
+        if claims.get("jti").is_some_and(|id| !id.is_string()) {
+            return Err(invalid());
+        }
+        let subject = match claims.get("sub") {
+            None => "",
+            Some(subject) => subject.as_str().ok_or_else(invalid)?,
+        };
+        if subject.is_empty() {
+            return Err(ApiError::Unauthorized("Token inválido: falta el subject"));
+        }
+        Uuid::parse_str(subject)
+            .map_err(|_| ApiError::Unauthorized("Token inválido: subject no es un UUID válido"))
+    }
+}
+
+fn claim_time(value: &Value) -> Option<i64> {
+    value.as_i64().or_else(|| value.as_str()?.parse().ok())
+}
+
+pub(crate) struct AuthenticatedUser {
+    pub(crate) id: Uuid,
+    pub(crate) source: &'static str,
+}
+
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Result<&str, ApiError> {
+    let authorization = headers
+        .get(AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let (scheme, token) = authorization.split_once(' ').unwrap_or((authorization, ""));
+    if scheme.eq_ignore_ascii_case("bearer") {
+        Ok(token)
+    } else {
+        Err(ApiError::Unauthorized("Not authenticated"))
+    }
+}
+
+pub(crate) async fn authenticate(
+    db: &mut PgConnection,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<AuthenticatedUser, ApiError> {
+    if token.starts_with("dt_") {
+        return authenticate_device(db, token).await;
+    }
+    let id = jwt.verify(token)?;
+    assert_user_exists(db, id).await?;
+    Ok(AuthenticatedUser { id, source: "web" })
+}
+
+async fn authenticate_device(
+    db: &mut PgConnection,
+    token: &str,
+) -> Result<AuthenticatedUser, ApiError> {
+    let hash = format!("{:x}", Sha256::digest(token.as_bytes()));
+    let device = auth_repository::active_device(db, &hash)
+        .await?
+        .ok_or(ApiError::Unauthorized("Device token inválido o revocado"))?;
+    let now = Utc::now();
+    if device.expires_at < now {
+        return Err(ApiError::Unauthorized(
+            "Device token expirado. Vuelve a emparejar el dispositivo desde GlyphLog.",
+        ));
+    }
+    if device.pairing_code.is_some() {
+        return Err(ApiError::Unauthorized(
+            "Este dispositivo no ha sido activado.",
+        ));
+    }
+    assert_user_exists(db, device.user_id).await?;
+    auth_repository::touch_device(db, device.id, Utc::now(), now + TimeDelta::days(90)).await?;
+    Ok(AuthenticatedUser {
+        id: device.user_id,
+        source: "browser_extension",
+    })
+}
+
+async fn assert_user_exists(db: &mut PgConnection, id: Uuid) -> Result<(), ApiError> {
+    if auth_repository::user_exists(db, id).await? {
+        Ok(())
+    } else {
+        Err(ApiError::Unauthorized("Usuario no encontrado"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::HeaderValue;
+    use jsonwebtoken::{EncodingKey, Header, encode};
+    use serde_json::json;
+
+    use super::*;
+
+    const KEY: &str = "glyphlog-testing-only-secret-no-production";
+
+    #[test]
+    fn accepts_the_configured_algorithm_and_rejects_expired_tokens() {
+        let verifier = JwtVerifier::new(KEY, Algorithm::HS256);
+        let header = Header::new(Algorithm::HS256);
+        let key = EncodingKey::from_secret(KEY.as_bytes());
+        let user = Uuid::nil();
+        let claims = json!({"sub": user, "exp": Utc::now().timestamp() + 60});
+        let valid = encode(&header, &claims, &key).unwrap();
+        assert_eq!(verifier.verify(&valid).unwrap(), user);
+        let claims = json!({"sub": user, "exp": Utc::now().timestamp() - 60});
+        let expired = encode(&header, &claims, &key).unwrap();
+        assert!(matches!(
+            verifier.verify(&expired),
+            Err(ApiError::Unauthorized("Token expirado"))
+        ));
+        let header = Header::new(Algorithm::HS384);
+        let unexpected = encode(&header, &claims, &key).unwrap();
+        assert!(matches!(
+            verifier.verify(&unexpected),
+            Err(ApiError::Unauthorized("Token inválido"))
+        ));
+    }
+
+    #[test]
+    fn validates_issued_at_only_when_present() {
+        let verifier = JwtVerifier::new(KEY, Algorithm::HS256);
+        let header = Header::new(Algorithm::HS256);
+        let key = EncodingKey::from_secret(KEY.as_bytes());
+        let user = Uuid::nil();
+        let now = Utc::now().timestamp();
+
+        for claims in [json!({"sub": user}), json!({"sub": user, "iat": now - 60})] {
+            let token = encode(&header, &claims, &key).unwrap();
+            assert_eq!(verifier.verify(&token).unwrap(), user);
+        }
+
+        for issued_at in [json!(now + 60), json!("invalid timestamp")] {
+            let claims = json!({"sub": user, "iat": issued_at, "exp": now + 120});
+            let token = encode(&header, &claims, &key).unwrap();
+            assert!(matches!(
+                verifier.verify(&token),
+                Err(ApiError::Unauthorized("Token inválido"))
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_jwt_ids_and_missing_subjects() {
+        let verifier = JwtVerifier::new(KEY, Algorithm::HS256);
+        let header = Header::new(Algorithm::HS256);
+        let key = EncodingKey::from_secret(KEY.as_bytes());
+        let exp = Utc::now().timestamp() + 60;
+
+        let claims = json!({"sub": Uuid::nil(), "exp": exp, "jti": 5});
+        let token = encode(&header, &claims, &key).unwrap();
+        assert!(matches!(
+            verifier.verify(&token),
+            Err(ApiError::Unauthorized("Token inválido"))
+        ));
+
+        for claims in [json!({"exp": exp}), json!({"sub": "", "exp": exp})] {
+            let token = encode(&header, &claims, &key).unwrap();
+            assert!(matches!(
+                verifier.verify(&token),
+                Err(ApiError::Unauthorized("Token inválido: falta el subject"))
+            ));
+        }
+    }
+
+    #[test]
+    fn reads_bearer_scheme_case_insensitively() {
+        let mut headers = HeaderMap::new();
+        assert!(bearer_token(&headers).is_err());
+        headers.insert(AUTHORIZATION, HeaderValue::from_static("bEaReR example"));
+        assert_eq!(bearer_token(&headers).unwrap(), "example");
+        headers.insert(AUTHORIZATION, HeaderValue::from_static("Basic example"));
+        assert!(bearer_token(&headers).is_err());
+    }
+}

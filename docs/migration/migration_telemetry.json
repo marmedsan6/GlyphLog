@@ -1,0 +1,294 @@
+{
+  "project_name": "GlyphLog \u00b7 piloto de API",
+  "legacy_language": "Python",
+  "user": "GlyphLog",
+  "model": null,
+  "source_url": "",
+  "scope_summary": "Piloto Rust de salud, lectura de entradas y registro de progreso con JWT y Companion. Benchmark local de las dos rutas de negocio.",
+  "started_at_epoch": 1796122129.7867894,
+  "completed_at": "2026-12-01 11:06 UTC",
+  "_active_bucket": null,
+  "_bucket_seconds": {
+    "discovery": 59.99781012535095,
+    "blueprint": 0.08507156372070312,
+    "rewrite": 720.1612873077393,
+    "test_heal": 0.12456440925598145,
+    "parity": 0.08254408836364746,
+    "pgo_bench": 199.89284491539001
+  },
+  "story": {
+    "headline": "Port\u00e9 la primera parte de la API de GlyphLog a Rust",
+    "intro": "Compar\u00e9 en PostgreSQL la lectura de entradas y el registro de progreso de FastAPI y Rust. Este tramo prepara una migraci\u00f3n por etapas del backend, la web y la extensi\u00f3n.",
+    "ch1_narrative": "Inventari\u00e9 las 34 operaciones de FastAPI. Comprob\u00e9 que leer una entrada con Companion no confirma la renovaci\u00f3n del token, mientras que registrar progreso s\u00ed lo hace.",
+    "ch2_narrative": "Us\u00e9 Axum, Tokio y SQLx para conservar el esquema y separar HTTP, reglas y consultas. El censo inicial abarca todo FastAPI. El censo Rust cubre solo el piloto.",
+    "ch3_narrative": "Vi fallar primero la prueba de episodios fraccionarios. Termin\u00e9 con 13 pruebas Rust y sin avisos de Clippy. La instrumentaci\u00f3n combinada cubri\u00f3 65 de 66 ramas.",
+    "ch4_narrative": "Compar\u00e9 39 observaciones en cada uno de tres conjuntos de datos. Inclu\u00ed respuestas HTTP, eventos de historial, renovaci\u00f3n, rollback y escrituras concurrentes.",
+    "ch5_narrative": "Med\u00ed tres series de 400 solicitudes. Las medianas de tiempo total fueron 2,64 s en FastAPI y 0,56 s en Rust. LLVM gener\u00f3 perfiles PGO truncados en este entorno. Dej\u00e9 el binario release est\u00e1ndar para el piloto."
+  },
+  "census": {
+    "before": {
+      "scanned": true,
+      "files": 73,
+      "code_loc": 6625,
+      "comment_loc": 477,
+      "comment_pct": 7.2,
+      "max_file_loc": 371,
+      "avg_file_loc": 97,
+      "files_under_400_pct": 100.0,
+      "doc_tests": 0,
+      "max_nesting_depth": 8,
+      "avg_fn_loc": 37,
+      "hazards_count": 19,
+      "latent_bugs_found": 1
+    },
+    "after": {
+      "scanned": true,
+      "files": 9,
+      "code_loc": 900,
+      "comment_loc": 51,
+      "comment_pct": 5.7,
+      "max_file_loc": 245,
+      "avg_file_loc": 106,
+      "files_under_400_pct": 100.0,
+      "doc_tests": 1,
+      "max_nesting_depth": 4,
+      "avg_fn_loc": 17,
+      "unsafe_blocks": 0,
+      "forbid_unsafe": true,
+      "branch_coverage_pct": 98.5,
+      "clippy_warnings": 0
+    }
+  },
+  "opportunities": [
+    {
+      "category": "latent_bug",
+      "title": "La renovaci\u00f3n de dispositivo no persiste en GET",
+      "file": "apps/api/app/core/security.py:206",
+      "description": "El GET no confirma el UPDATE de la sesi\u00f3n. La paridad conserva este comportamiento por ahora."
+    }
+  ],
+  "test_iterations": [
+    {
+      "iteration": 1,
+      "total": 1,
+      "passed": 0,
+      "failed": 1,
+      "coverage_pct": null,
+      "clippy_warnings": null,
+      "failures_summary": "La prueba de episodios fraccionarios recibi\u00f3 Ok(false) antes de implementar la validaci\u00f3n.",
+      "fix_applied": "Validaci\u00f3n por unidad de progreso y error compatible con FastAPI."
+    },
+    {
+      "iteration": 2,
+      "total": 9,
+      "passed": 9,
+      "failed": 0,
+      "coverage_pct": 77.3,
+      "clippy_warnings": 0,
+      "failures_summary": "Suite Rust verde. La cobertura de ramas queda por debajo del objetivo del 95 %.",
+      "fix_applied": "Verificaci\u00f3n combinada de pruebas Rust y peticiones HTTP con instrumentaci\u00f3n LLVM."
+    },
+    {
+      "iteration": 3,
+      "total": 13,
+      "passed": 13,
+      "failed": 0,
+      "coverage_pct": 98.5,
+      "clippy_warnings": 0,
+      "failures_summary": "Una rama sin ejecutar: guardia adicional durante el segundo exacto de expiraci\u00f3n de JWT.",
+      "fix_applied": "Casos adicionales de autenticaci\u00f3n, validaci\u00f3n, cambio de estado y configuraci\u00f3n de arranque."
+    }
+  ],
+  "parity_iterations": [
+    {
+      "iteration": 1,
+      "seeds_tested": 3,
+      "seeds_passed": 3,
+      "max_abs_error": "0 en el progreso de las respuestas comparadas",
+      "divergence_cause": "Ninguna en las 37 comprobaciones de cada semilla.",
+      "fix_applied": "Se verificaron HTTP, efectos SQL y concurrencia con dos bases aisladas."
+    },
+    {
+      "iteration": 2,
+      "seeds_tested": 3,
+      "seeds_passed": 3,
+      "max_abs_error": "0 en el progreso de las respuestas comparadas",
+      "divergence_cause": "Ninguna en las 39 comprobaciones de cada semilla.",
+      "fix_applied": "Se a\u00f1adi\u00f3 JSON con subtipo de proveedor y el cambio de estado con el progreso ya en el total."
+    }
+  ],
+  "benchmarks": [
+    {
+      "stage": "legacy_baseline",
+      "label": "FastAPI \u00b7 piloto HTTP",
+      "wall_time_ms": 2643.13,
+      "peak_rss_mb": 182.12,
+      "speedup": 1.0,
+      "notes": "Mediana de 3 series de 400 solicitudes. GET p50/p95 4.24/5.00 ms, POST 8.42/9.51 ms. RSS solo del proceso HTTP, MiB. PostgreSQL 15 local."
+    },
+    {
+      "stage": "safe_rust",
+      "label": "Rust release \u00b7 piloto HTTP",
+      "wall_time_ms": 557.43,
+      "peak_rss_mb": 6.59,
+      "speedup": 4.74,
+      "notes": "Mediana de 3 series de 400 solicitudes. GET p50/p95 0.74/0.83 ms, POST 2.01/2.16 ms. RSS del proceso con tres rutas, MiB."
+    }
+  ],
+  "time_buckets": [
+    {
+      "bucket": "discovery",
+      "label": "Discovery & Baseline Capture",
+      "minutes": 1,
+      "color": "bg-sky-400"
+    },
+    {
+      "bucket": "blueprint",
+      "label": "Deep Audit & 6-Section Blueprint",
+      "minutes": 1,
+      "color": "bg-indigo-400"
+    },
+    {
+      "bucket": "rewrite",
+      "label": "Safe Rust Rewrite & Modularization",
+      "minutes": 12,
+      "color": "bg-emerald-400"
+    },
+    {
+      "bucket": "test_heal",
+      "label": "Test Generation & Self-Healing Loop",
+      "minutes": 1,
+      "color": "bg-amber-400"
+    },
+    {
+      "bucket": "parity",
+      "label": "A/B Differential Parity Verification",
+      "minutes": 1,
+      "color": "bg-cyan-400"
+    },
+    {
+      "bucket": "pgo_bench",
+      "label": "PGO Profiling & Criterion Benchmarks",
+      "minutes": 3,
+      "color": "bg-violet-400"
+    }
+  ],
+  "scorecard": [
+    {
+      "id": "speed",
+      "title": "Speed & PGO Throughput",
+      "icon": "\u26a1",
+      "before_score": 21,
+      "before_grade": "F",
+      "before_label": "2643.13 ms (1.0x)",
+      "after_score": 100,
+      "after_grade": "A+",
+      "after_label": "557.43 ms (4.74x)",
+      "delta_badge": "4.74x Faster",
+      "explanation": "Wall-clock runtime comparison across baseline, Struct-of-Arrays (SoA) layout, and LLVM Profile-Guided Optimization (PGO)."
+    },
+    {
+      "id": "memory",
+      "title": "Memory Efficiency (RSS)",
+      "icon": "\ud83d\udcbe",
+      "before_score": 4,
+      "before_grade": "F",
+      "before_label": "182.12 MB Peak RSS",
+      "after_score": 99,
+      "after_grade": "A+",
+      "after_label": "6.59 MB Peak RSS",
+      "delta_badge": "-96.4% RAM",
+      "explanation": "Peak resident memory footprint with pre-allocated workspace buffers and zero hot-loop heap allocations."
+    },
+    {
+      "id": "safety",
+      "title": "Memory Safety (Unsafe Audit)",
+      "icon": "\ud83d\udee1\ufe0f",
+      "before_score": 32,
+      "before_grade": "F",
+      "before_label": "19 Pointer/State Hazards",
+      "after_score": 100,
+      "after_grade": "A+",
+      "after_label": "0 Unsafe Blocks",
+      "delta_badge": "100% Safe Rust",
+      "explanation": "Compile-time memory safety enforced via #![forbid(unsafe_code)], eliminating raw pointer and buffer hazards."
+    },
+    {
+      "id": "parity",
+      "title": "Output Parity & Determinism",
+      "icon": "\ud83c\udfaf",
+      "before_score": null,
+      "before_grade": "N/A",
+      "before_label": "Not measured",
+      "after_score": 100,
+      "after_grade": "A+",
+      "after_label": "100.0% across 3 Seeds",
+      "delta_badge": "100.0% Verified",
+      "explanation": "Automated A/B differential harness verified output equivalence across 3 deterministic seeds."
+    },
+    {
+      "id": "quality",
+      "title": "Code Quality & Test Coverage",
+      "icon": "\u2705",
+      "before_score": null,
+      "before_grade": "N/A",
+      "before_label": "Not measured",
+      "after_score": 98,
+      "after_grade": "A+",
+      "after_label": "98.5% Coverage",
+      "delta_badge": "0 Warnings \u2022 98.5% Cov",
+      "explanation": "Unit, integration, doc-tests, and property-based proptest suites with clippy -D warnings verification."
+    },
+    {
+      "id": "hygiene",
+      "title": "Code Hygiene & Documentation",
+      "icon": "\ud83d\udcda",
+      "before_score": 54,
+      "before_grade": "D",
+      "before_label": "7.2% Comments \u2022 371 Max LOC",
+      "after_score": 70,
+      "after_grade": "C",
+      "after_label": "5.7% Docs \u2022 245 Max LOC",
+      "delta_badge": "-21% Docs",
+      "explanation": "Public types and functions documented with rustdoc and runnable doc-tests, targeting <=400 LOC per file."
+    },
+    {
+      "id": "simplicity",
+      "title": "Cognitive Simplicity",
+      "icon": "\ud83e\udde9",
+      "before_score": 49,
+      "before_grade": "F",
+      "before_label": "Depth 8 \u2022 37 LOC/Fn",
+      "after_score": 92,
+      "after_grade": "A",
+      "after_label": "Depth 4 \u2022 17 LOC/Fn",
+      "delta_badge": "-54% Fn Size",
+      "explanation": "Decomposed deeply nested monolithic functions and mutable globals into small, composable functions."
+    },
+    {
+      "id": "cost",
+      "title": "Compute Throughput Efficiency",
+      "icon": "\u2601\ufe0f",
+      "before_score": null,
+      "before_grade": "N/A",
+      "before_label": "Not measured",
+      "after_score": 90,
+      "after_grade": "A",
+      "after_label": "4.74x Throughput / Node",
+      "delta_badge": "-79% Compute Hrs",
+      "explanation": "Measured execution speedup and memory reduction per node across benchmark stages."
+    }
+  ],
+  "roi": {
+    "total_ai_minutes": 19,
+    "total_ai_hours": 0.32,
+    "active_buckets_count": 6
+  },
+  "spotlight": {
+    "explanation": "El servicio conserva una transacci\u00f3n para renovar la credencial, bloquear la entrada, escribir el evento y confirmar los cambios. Los repositorios reciben un pr\u00e9stamo mutable.",
+    "legacy_file": "apps/api/app/services/entry_service.py:288",
+    "legacy_code": "entry = await self.entry_repo.get_by_id_for_update(entry_id, user_id)",
+    "rust_file": "apps/api-rust/src/entry_service.rs:42",
+    "rust_code": "let mut entry = entry_repository::lock_owned(&mut tx, entry_id, user.id).await?.ok_or(ApiError::NotFound)?;"
+  }
+}

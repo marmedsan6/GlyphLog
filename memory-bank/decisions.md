@@ -985,3 +985,17 @@ ADR-015 introdujo specs formales, pero dejó el flujo como `spec → plan → ta
 - **Archivo `PLAN-*` obligatorio:** rechazado por duplicar el task doc; Plan mode aporta el gate y el task conserva el resultado.
 - **SDD automático para toda feature:** rechazado por overhead y por contradecir el routing orgánico; debe proponerse y aprobarse.
 - **Gherkin/Cucumber obligatorio:** rechazado; Given/When/Then puede expresar comportamiento sin añadir una dependencia.
+
+---
+
+## ADR-018
+
+### Migrar a Rust por etapas con contrato A/B
+
+**Estado:** Aceptada para el piloto
+
+GlyphLog migrará backend, web y extensión por etapas. El primer tramo usa Axum, Tokio y SQLx para portar dos rutas sobre el esquema PostgreSQL que ya gestiona Alembic. Comparar ambos servidores en bases gemelas detecta diferencias de validación y de persistencia antes de cambiar qué servidor recibe tráfico.
+
+SQLx deja explícitos el alcance de la transacción, el filtro por propietario y el bloqueo de la fila. Un ORM facilitaría el CRUD repetitivo, pero para este tramo añadiría una capa entre el código del repositorio y las consultas que necesitamos verificar. La web y la extensión podrán compartir código Rust compilado a Wasm. La elección del framework de UI y del puente de Companion se hará en sus pilotos.
+
+El [blueprint](../docs/migration/rust-blueprint.md) contiene el orden de portado, las invariantes y el plan de pruebas.

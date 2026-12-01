@@ -1,0 +1,73 @@
+# Piloto de migración a Rust
+
+El [diseño](rust-blueprint.md) cubre el backend, la web y la extensión. Este piloto ejecuta de forma independiente la lectura de una entrada y el registro de su progreso. La autenticación de la web y de Companion usa el mismo esquema PostgreSQL que FastAPI.
+
+## Ejecutar la comparación
+
+Desde la raíz del checkout, prepara un entorno Python 3.11 con `python -m pip install -r apps/api/requirements-dev.txt` y ten Docker y Cargo disponibles. Los valores de ejemplo son exclusivos de las bases de prueba.
+
+```bash
+export GLYPHLOG_PARITY_SECRET=glyphlog-parity-fixture-key-only-2026
+
+docker run --rm -d --name glyphlog-rust-parity \
+  -e POSTGRES_USER=glyphlog -e POSTGRES_PASSWORD=glyphlog-parity-local \
+  -e POSTGRES_DB=glyphlog_python -p 127.0.0.1::5432 postgres:15-alpine
+until docker exec glyphlog-rust-parity pg_isready -U glyphlog; do sleep 1; done
+docker exec glyphlog-rust-parity createdb -U glyphlog glyphlog_rust
+port=$(docker port glyphlog-rust-parity 5432/tcp | cut -d: -f2)
+export GLYPHLOG_PARITY_PYTHON_DSN="postgresql://glyphlog:glyphlog-parity-local@127.0.0.1:${port}/glyphlog_python"
+export GLYPHLOG_PARITY_RUST_DSN="postgresql://glyphlog:glyphlog-parity-local@127.0.0.1:${port}/glyphlog_rust"
+
+for dsn in "$GLYPHLOG_PARITY_PYTHON_DSN" "$GLYPHLOG_PARITY_RUST_DSN"; do
+  (cd apps/api && DATABASE_URL="postgresql+asyncpg://${dsn#postgresql://}" \
+    SECRET_KEY="$GLYPHLOG_PARITY_SECRET" python -m alembic upgrade head)
+done
+```
+
+Arranca cada servidor desde la raíz en un terminal con el mismo entorno. FastAPI lee su esquema configurado por Alembic y Rust abre una conexión al segundo esquema, creado por las mismas migraciones.
+
+```bash
+(cd apps/api && DATABASE_URL="postgresql+asyncpg://${GLYPHLOG_PARITY_PYTHON_DSN#postgresql://}" \
+  SECRET_KEY="$GLYPHLOG_PARITY_SECRET" ALGORITHM=HS256 \
+  python -m uvicorn app.main:app --host 127.0.0.1 --port 18451 --no-access-log)
+```
+
+```bash
+DATABASE_URL="$GLYPHLOG_PARITY_RUST_DSN" SECRET_KEY="$GLYPHLOG_PARITY_SECRET" \
+  ALGORITHM=HS256 GLYPHLOG_RUST_BIND=127.0.0.1:18452 \
+  cargo run --release --locked --manifest-path apps/api-rust/Cargo.toml
+```
+
+Compara las respuestas y sus efectos en las bases de prueba. El script crea y borra sus propios usuarios sintéticos en cada ejecución.
+
+```bash
+python scripts/migration/entries_parity.py
+cargo fmt --manifest-path apps/api-rust/Cargo.toml -- --check
+cargo clippy --locked --manifest-path apps/api-rust/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path apps/api-rust/Cargo.toml --all-targets
+cargo test --locked --manifest-path apps/api-rust/Cargo.toml --doc
+```
+
+Para repetir la medición Linux, pasa `--backend python --benchmark-pid PID` o `--backend rust --benchmark-pid PID`. Especifica el PID del servidor HTTP correspondiente. Detén los dos servidores y ejecuta `docker stop glyphlog-rust-parity` cuando termines.
+
+## Leer el código con Aprende Rust
+
+- Sigue cómo se propaga un error de dominio hasta la respuesta HTTP. [Result y `?`](https://aprenderust.dev/manejo-de-errores)
+- Sigue los datos opcionales de la entrada desde PostgreSQL hasta JSON y la decisión de completar. [Option](https://aprenderust.dev/option)
+- Sigue el préstamo mutable que permite bloquear, insertar y actualizar dentro de la misma transacción. [Referencias y préstamos](https://aprenderust.dev/referencias-y-prestamos)
+
+La telemetría y la infografía se generan con la revisión `91bc87d616a1c2b4a807f49a41ae0717c10f2fbe` de la skill. [Script de Google](https://github.com/google/skills/blob/91bc87d616a1c2b4a807f49a41ae0717c10f2fbe/skills/developers/migrate-to-rust/scripts/telemetry.py)
+
+## Resultados del piloto
+
+- **Contrato HTTP y PostgreSQL.** 39 comprobaciones por cada una de tres semillas. Incluyen JWT, Companion, validación de cuerpos, propiedad, historial, renovación, rollback y escrituras concurrentes.
+- **Rust.** 12 pruebas unitarias y de propiedades, una de documentación y Clippy con `-D warnings`. Cobertura instrumentada de 65/66 ramas y 637/658 líneas. La rama pendiente es la comprobación adicional del segundo exacto de expiración del JWT. El caso habitual de JWT expirado está cubierto.
+- **FastAPI.** La selección ligada al piloto pasó 24 pruebas. La suite completa dio 387 aprobadas y tres casos de Bedrock que requieren variables AWS aunque sus clientes están simulados. Al ejecutar solo esos tres con valores sintéticos, pasaron los tres.
+
+La cobertura combina perfiles de `cargo test --lib`, la ejecución del arnés contra el binario instrumentado y dos arranques rechazados por configuración inválida. El entorno de medición usó Rust 1.99.1 y LLVM 23.1.4. La instrumentación de ramas fue local y experimental mediante `RUSTC_BOOTSTRAP=1` y `RUSTFLAGS='-C instrument-coverage -C llvm-args=-runtime-counter-relocation -Z coverage-options=branch'`, con un directorio de compilación independiente y el target nativo explícito. Para unir el perfil del binario y el de las pruebas se usaron `llvm-profdata merge -sparse` y `llvm-cov report`. Estas opciones quedan fuera de la configuración habitual de Cargo.
+
+El censo de Python en la infografía cubre la API completa. El censo de Rust y su RSS cubren el piloto de tres rutas. La comparación de latencia ejecuta las mismas rutas de negocio en ambos servidores. Los resultados describen las mediciones de una máquina y un PostgreSQL local.
+
+[Infografía del piloto](migration_infographic.html) · [Telemetría](migration_telemetry.json)
+
+La compilación instrumentada para PGO ejecutó las 39 comprobaciones por semilla. LLVM 23.1.4 rechazó los perfiles continuos por estar truncados, incluso tras variar el patrón de volcado. El piloto publica los resultados de `cargo build --release` estándar. SoA/SIMD se reserva para un tramo con cálculo intensivo.

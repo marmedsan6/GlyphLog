@@ -1,0 +1,21 @@
+[package]
+name = "glyphlog-api-rust"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+axum = "0.8"
+chrono = { version = "0.4", features = ["serde"] }
+jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
+rust_decimal = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "derive", "uuid", "chrono", "json", "rust_decimal"] }
+tokio = { version = "1", features = ["macros", "net", "rt"] }
+tower-http = { version = "0.6", features = ["cors"] }
+uuid = { version = "1", features = ["serde", "v4"] }
+
+[dev-dependencies]
+proptest = "1"
