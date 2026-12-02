@@ -27,8 +27,6 @@ Tras autorizarse el cambio, elige la ruta más pequeña que resuelva el resultad
 
 No uses el tamaño del diff como único criterio. Pregunta cualquier duda que cambie alcance, arquitectura, datos, seguridad o resultado; comunica también inconsistencias importantes aunque no bloqueen.
 
-Receipt-Driven Development de Gentle AI es opt-in. Nunca ejecutes `review mode enable` sin petición explícita. Una revisión de Gentle informa; no autoriza commit, push, PR ni release.
-
 ## Descubrimiento y contexto
 
 Para código, usa este orden:
@@ -174,20 +172,8 @@ Actualiza el backlog y los estados de spec/task al cerrar trabajo documentado.
 
 ## Mentoría
 
-GlyphLog también prepara al usuario para entrevistas Mid/Senior. En cambios técnicos significativos:
+En cambios técnicos significativos:
 
 - explica alternativas y tradeoffs antes de introducir arquitectura o patrones nuevos;
 - describe de forma concisa cómo viajan los datos por las capas afectadas;
-- relaciona tests, lint, build y análisis de calidad con el riesgo que reducen;
-- cierra con 2–3 preguntas y respuestas bajo `Preguntas de Entrevista: ¿Cómo defender esto?`.
-
-## Gentle AI experimental
-
-Esta rama evalúa una capa anti-corrupción portable para Gentle AI `v2.5.0-rc.3`:
-
-- runner y adaptador verificados: `bash scripts/gentle-ai.sh`;
-- skill opt-in: `.agents/skills/gentle-review/SKILL.md`;
-- estado efímero ignorado: `.gentle-ai/`;
-- evaluación y rollback: `docs/experiments/gentle-ai-codex.md`.
-
-El adaptador falla cerrado si el binario, capabilities o bundle contractual no coinciden. No ejecutes `gentle-ai install` ni invoques el binario local directamente; no habilites RDD sin autorización explícita.
+- relaciona tests, lint, build y análisis de calidad con el riesgo que reducen.

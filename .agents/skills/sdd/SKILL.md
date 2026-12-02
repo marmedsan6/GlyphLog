@@ -5,4 +5,4 @@ description: Orquesta el SDD opcional de GlyphLog cuando el usuario lo pide o ac
 
 # Adaptador Codex
 
-Lee completamente `../../../.opencode/skills/sdd/SKILL.md` y sigue ese workflow. Las reglas de GlyphLog prevalecen sobre cualquier workflow genérico generado por Gentle AI.
+Lee completamente `../../../.opencode/skills/sdd/SKILL.md` y sigue ese workflow.
