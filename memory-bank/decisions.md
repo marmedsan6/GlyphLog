@@ -988,14 +988,16 @@ ADR-015 introdujo specs formales, pero dejó el flujo como `spec → plan → ta
 
 ---
 
-## ADR-018
+## ADR-019
 
 ### Migrar a Rust por etapas con contrato A/B
 
-**Estado:** Aceptada para el piloto
+**Estado:** Aceptada para el piloto y las rutas de colección
 
 GlyphLog migrará backend, web y extensión por etapas. El primer tramo usa Axum, Tokio y SQLx para portar dos rutas sobre el esquema PostgreSQL que ya gestiona Alembic. Comparar ambos servidores en bases gemelas detecta diferencias de validación y de persistencia antes de cambiar qué servidor recibe tráfico.
 
 SQLx deja explícitos el alcance de la transacción, el filtro por propietario y el bloqueo de la fila. Un ORM facilitaría el CRUD repetitivo, pero para este tramo añadiría una capa entre el código del repositorio y las consultas que necesitamos verificar. La web y la extensión podrán compartir código Rust compilado a Wasm. La elección del framework de UI y del puente de Companion se hará en sus pilotos.
 
 El [blueprint](../docs/migration/rust-blueprint.md) contiene el orden de portado, las invariantes y el plan de pruebas.
+
+La colección usa el extractor multipart de Axum y la publicación de archivos estáticos de Tower HTTP. Las portadas conservan el directorio, ruta pública y límite de 5 MiB de FastAPI. Rust limita el cuerpo completo de los formularios a 12 MiB para acotar la memoria. Ante un fallo de persistencia, la portada nueva se elimina. El catálogo externo se porta en su tramo de integraciones y se sustituye por una respuesta vacía en la comparación.

@@ -9,10 +9,13 @@ use serde::Serialize;
 
 #[derive(Debug)]
 pub(crate) enum ApiError {
+    BadRequest(&'static str),
+    Conflict(&'static str),
     Unauthorized(&'static str),
     NotFound,
     Invalid(String),
     Internal,
+    UploadPermissions,
 }
 
 #[derive(Serialize)]
@@ -23,10 +26,16 @@ struct ErrorBody<'a> {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, detail) = match &self {
+            Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, *detail),
+            Self::Conflict(detail) => (StatusCode::CONFLICT, *detail),
             Self::Unauthorized(detail) => (StatusCode::UNAUTHORIZED, *detail),
             Self::NotFound => (StatusCode::NOT_FOUND, "Entrada no encontrada"),
             Self::Invalid(detail) => (StatusCode::UNPROCESSABLE_ENTITY, detail.as_str()),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error"),
+            Self::UploadPermissions => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Error de permisos al crear directorio de uploads. Contacta al administrador.",
+            ),
         };
         (status, Json(ErrorBody { detail })).into_response()
     }

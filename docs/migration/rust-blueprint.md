@@ -38,7 +38,7 @@ Medir las mismas solicitudes de lectura y escritura, con la misma versión de Po
 ## 6. Orden de ejecución
 
 1. **API, primer tramo.** Lectura de una entrada y actualización de progreso con historial y credenciales reales de prueba.
-2. **API de colección y cuenta.** Autenticación, dispositivos, perfil, CRUD completo, imágenes, reset, historial, importación y estadísticas. Probar compatibilidad de datos existentes antes de transferir la responsabilidad de las migraciones a Rust.
+2. **API de colección y cuenta.** El [portado de entradas](../tasks/REFACTOR-rust-coleccion.md) cubre CRUD, portadas, historial y reinicio. Quedan autenticación, dispositivos, perfil, importación y estadísticas. Probar compatibilidad de datos existentes antes de transferir la responsabilidad de las migraciones a Rust.
 3. **API de integraciones.** Búsqueda externa, recomendaciones, descubrimiento y chat. Conservar esquemas y semántica de streaming. Revalidar los prompts cuando se porten mediante la skill `prompt-engineering`.
 4. **Web en Rust/Wasm.** Probar una pantalla de la colección con API real, después migrar rutas y flujos. Verificar accesibilidad, carga inicial y navegación antes de adoptar el framework Rust de UI.
 5. **Companion en Rust/Wasm.** Portar adaptadores y después popup, almacenamiento y mensajería. Conservar Manifest V3 y el puente que use las API del navegador. Verificar cada sitio y reinicios del service worker en navegadores soportados.

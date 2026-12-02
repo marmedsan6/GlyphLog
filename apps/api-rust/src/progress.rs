@@ -95,20 +95,24 @@ pub(crate) fn progress_unit(unit: Option<ProgressUnit>) -> Result<ProgressUnit, 
 }
 
 fn parse_number(value: Option<&Value>) -> Result<f64, &'static str> {
+    let value = parse_nonnegative_float(value.ok_or("Field required")?)?;
+    if format!("{value:.2}").parse::<f64>().ok() != Some(value) {
+        return Err(PRECISION);
+    }
+    Ok(value)
+}
+
+pub(crate) fn parse_nonnegative_float(value: &Value) -> Result<f64, &'static str> {
     let value = match value {
-        Some(Value::Number(number)) => number.as_f64(),
-        Some(Value::String(number)) => parse_number_string(number),
-        Some(Value::Bool(value)) => Some(f64::from(u8::from(*value))),
-        Some(_) => return Err("Input should be a valid number"),
-        None => return Err("Field required"),
+        Value::Number(number) => number.as_f64(),
+        Value::String(number) => parse_number_string(number),
+        Value::Bool(value) => Some(f64::from(u8::from(*value))),
+        _ => return Err("Input should be a valid number"),
     }
     .ok_or("Input should be a valid number, unable to parse string as a number")?;
 
     if value.is_nan() || value < 0.0 {
         return Err(NONNEGATIVE);
-    }
-    if format!("{value:.2}").parse::<f64>().ok() != Some(value) {
-        return Err(PRECISION);
     }
     Ok(value)
 }

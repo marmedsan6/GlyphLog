@@ -93,9 +93,18 @@ pub(crate) async fn authenticate(
     if token.starts_with("dt_") {
         return authenticate_device(db, token).await;
     }
+    let id = authenticate_jwt(db, jwt, token).await?;
+    Ok(AuthenticatedUser { id, source: "web" })
+}
+
+pub(crate) async fn authenticate_jwt(
+    db: &mut PgConnection,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<Uuid, ApiError> {
     let id = jwt.verify(token)?;
     assert_user_exists(db, id).await?;
-    Ok(AuthenticatedUser { id, source: "web" })
+    Ok(id)
 }
 
 async fn authenticate_device(

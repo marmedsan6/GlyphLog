@@ -2,6 +2,8 @@
 
 El [diseño](rust-blueprint.md) cubre el backend, la web y la extensión. Este piloto ejecuta de forma independiente la lectura de una entrada y el registro de su progreso. La autenticación de la web y de Companion usa el mismo esquema PostgreSQL que FastAPI.
 
+El segundo tramo amplía el servidor Rust a las rutas de colección de `/api/v1/entries/`. Cubre listado y filtros, creación, edición, borrado, portadas e historial con reinicio. El [registro de la tarea](../tasks/REFACTOR-rust-coleccion.md) recoge el alcance y las pruebas de este tramo.
+
 ## Ejecutar la comparación
 
 Desde la raíz del checkout, prepara un entorno Python 3.11 con `python -m pip install -r apps/api/requirements-dev.txt` y ten Docker y Cargo disponibles. Los valores de ejemplo son exclusivos de las bases de prueba.
@@ -12,7 +14,7 @@ export GLYPHLOG_PARITY_SECRET=glyphlog-parity-fixture-key-only-2026
 docker run --rm -d --name glyphlog-rust-parity \
   -e POSTGRES_USER=glyphlog -e POSTGRES_PASSWORD=glyphlog-parity-local \
   -e POSTGRES_DB=glyphlog_python -p 127.0.0.1::5432 postgres:15-alpine
-until docker exec glyphlog-rust-parity pg_isready -U glyphlog; do sleep 1; done
+until docker exec glyphlog-rust-parity pg_isready -h 127.0.0.1 -U glyphlog; do sleep 1; done
 docker exec glyphlog-rust-parity createdb -U glyphlog glyphlog_rust
 port=$(docker port glyphlog-rust-parity 5432/tcp | cut -d: -f2)
 export GLYPHLOG_PARITY_PYTHON_DSN="postgresql://glyphlog:glyphlog-parity-local@127.0.0.1:${port}/glyphlog_python"
@@ -49,6 +51,49 @@ cargo test --locked --manifest-path apps/api-rust/Cargo.toml --doc
 ```
 
 Para repetir la medición Linux, pasa `--backend python --benchmark-pid PID` o `--backend rust --benchmark-pid PID`. Especifica el PID del servidor HTTP correspondiente. Detén los dos servidores y ejecuta `docker stop glyphlog-rust-parity` cuando termines.
+
+## Comparar el contrato de colección
+
+Para que las portadas de prueba queden fuera del checkout, arranca cada servidor desde un directorio temporal distinto. Tras aplicar las migraciones a ambas bases, usa estos arranques en lugar de los del piloto.
+
+```bash
+project_dir="$PWD"
+python_parity_dir=$(mktemp -d)
+
+cat > "$python_parity_dir/reference.py" <<'PY'
+from app.core.dependencies import get_catalog_enrichment_service
+from app.main import app
+
+class EmptyCatalog:
+    async def find_genres(self, title: str, entry_type: object) -> list[str]:
+        return []
+
+app.dependency_overrides[get_catalog_enrichment_service] = EmptyCatalog
+PY
+
+(cd "$python_parity_dir" && PYTHONPATH="$project_dir/apps/api" \
+  DATABASE_URL="postgresql+asyncpg://${GLYPHLOG_PARITY_PYTHON_DSN#postgresql://}" \
+  SECRET_KEY="$GLYPHLOG_PARITY_SECRET" ALGORITHM=HS256 \
+  python -m uvicorn reference:app --host 127.0.0.1 --port 18451 --no-access-log)
+```
+
+En un segundo terminal desde la raíz, con las variables de la prueba exportadas, arranca Rust.
+
+```bash
+project_dir="$PWD"
+rust_parity_dir=$(mktemp -d)
+(cd "$rust_parity_dir" && DATABASE_URL="$GLYPHLOG_PARITY_RUST_DSN" \
+  SECRET_KEY="$GLYPHLOG_PARITY_SECRET" ALGORITHM=HS256 \
+  GLYPHLOG_RUST_BIND=127.0.0.1:18452 \
+  cargo run --release --locked --manifest-path "$project_dir/apps/api-rust/Cargo.toml")
+```
+
+```bash
+python scripts/migration/entries_parity.py
+python scripts/migration/collection_parity.py
+```
+
+El arnés compara respuestas HTTP y estado en PostgreSQL. Las portadas persisten en `uploads/covers` dentro del directorio de trabajo de cada servidor. Detén los servidores y elimina los directorios temporales al terminar. El proveedor de catálogo vacío mantiene reproducible la comparación mientras se porta la integración externa.
 
 ## Leer el código con Aprende Rust
 

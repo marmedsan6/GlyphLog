@@ -4,17 +4,24 @@
 
 mod auth;
 mod auth_repository;
+mod collection;
+mod collection_service;
+mod cover;
+mod entry_form;
 mod entry_repository;
 mod entry_service;
 mod error;
 mod http;
 mod progress;
+mod progress_history;
+mod progress_history_cursor;
+mod progress_history_repository;
 
 use axum::{Router, http::HeaderValue};
 use jsonwebtoken::Algorithm;
 use sqlx::PgPool;
 
-/// Construye las rutas del piloto con un pool y credenciales de firma ya configurados.
+/// Construye las rutas de colección con un pool y credenciales de firma ya configurados.
 ///
 /// El pool puede iniciarse de forma diferida, sin contactar con PostgreSQL al crear el router.
 ///
