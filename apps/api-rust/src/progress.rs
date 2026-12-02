@@ -117,7 +117,7 @@ pub(crate) fn parse_nonnegative_float(value: &Value) -> Result<f64, &'static str
     Ok(value)
 }
 
-fn parse_number_string(value: &str) -> Option<f64> {
+pub(crate) fn parse_number_string(value: &str) -> Option<f64> {
     let value = value.trim();
     if !value.contains('_') {
         return value.parse().ok();

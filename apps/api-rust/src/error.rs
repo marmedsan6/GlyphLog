@@ -21,6 +21,7 @@ pub(crate) enum ApiError {
     Internal,
     UploadPermissions,
     AvatarPermissions,
+    ImportParseFailed,
 }
 
 #[derive(Serialize)]
@@ -50,6 +51,10 @@ impl IntoResponse for ApiError {
             Self::NotFound => (StatusCode::NOT_FOUND, "Entrada no encontrada"),
             Self::Invalid(detail) => (StatusCode::UNPROCESSABLE_ENTITY, detail.as_str()),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error"),
+            Self::ImportParseFailed => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Error interno al procesar la importación",
+            ),
             Self::UploadPermissions => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Error de permisos al crear directorio de uploads. Contacta al administrador.",

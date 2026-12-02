@@ -1005,3 +1005,5 @@ La colección usa el extractor multipart de Axum y la publicación de archivos e
 El [tramo de cuenta](../docs/tasks/REFACTOR-rust-cuenta.md) usa `bcrypt` por compatibilidad con los hashes existentes y reutiliza `jsonwebtoken` para JWT de GlyphLog y la verificación RS256 de Google. `reqwest` con Rustls descarga las JWKS con caché según `Cache-Control` para evitar una consulta externa por login. Las cuotas continúan usando ventanas fijas en memoria por IP TCP y ruta, sin infraestructura compartida.
 
 El [tramo de perfil y estadísticas](../docs/tasks/REFACTOR-rust-perfil-stats.md) usa `image` con códecs Rust de JPEG, PNG y WebP para producir el avatar WebP RGB sin añadir una dependencia nativa de Pillow o libwebp.
+
+El [tramo de importación](../docs/tasks/REFACTOR-rust-importacion.md) comparte `JsonLlm::invoke_json` para generación estructurada. Usa `aws-sdk-bedrockruntime` para conservar `InvokeModel`, firma y credenciales estándar de AWS, y reutiliza `reqwest` para el proveedor compatible con OpenAI.

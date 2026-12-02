@@ -3,7 +3,7 @@
 use chrono::{DateTime, SecondsFormat, Timelike, Utc};
 use rust_decimal::Decimal;
 use serde::{Serialize, Serializer};
-use sqlx::{Encode, PgConnection, Postgres, QueryBuilder, Type, types::Json};
+use sqlx::{Encode, PgConnection, PgPool, Postgres, QueryBuilder, Type, types::Json};
 use uuid::Uuid;
 
 use crate::{
@@ -181,6 +181,16 @@ pub(crate) async fn insert_entry(
     data: EntryCreate,
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
+    insert_entry_with_id(db, id, user_id, &data).await?;
+    Ok(id)
+}
+
+pub(crate) async fn insert_entry_with_id(
+    db: &mut PgConnection,
+    id: Uuid,
+    user_id: Uuid,
+    data: &EntryCreate,
+) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO entries
             (id, user_id, title, type, status, rating, year, notes, cover_image,
@@ -189,18 +199,45 @@ pub(crate) async fn insert_entry(
     )
     .bind(id)
     .bind(user_id)
-    .bind(data.title)
+    .bind(&data.title)
     .bind(data.entry_type)
     .bind(data.status)
     .bind(data.rating.map(float_to_numeric))
     .bind(data.year)
-    .bind(data.notes)
-    .bind(data.cover_image)
+    .bind(data.notes.as_deref())
+    .bind(data.cover_image.as_deref())
     .bind(data.progress_unit)
     .bind(data.progress_total.map(float_to_numeric))
     .execute(db)
     .await?;
-    Ok(id)
+    Ok(())
+}
+
+pub(crate) async fn import_titles(
+    pool: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT title FROM entries WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_all(pool)
+        .await
+}
+
+pub(crate) async fn import_title_count(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    normalized_title: &str,
+) -> Result<i64, sqlx::Error> {
+    // Dos coincidencias bastan para reproducir scalar_one_or_none del repositorio Python.
+    sqlx::query_scalar(
+        "SELECT count(*) FROM (
+            SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 LIMIT 2
+         ) AS matching",
+    )
+    .bind(user_id)
+    .bind(normalized_title)
+    .fetch_one(db)
+    .await
 }
 
 pub(crate) async fn modify_entry(

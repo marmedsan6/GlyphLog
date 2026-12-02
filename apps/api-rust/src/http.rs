@@ -1,6 +1,7 @@
 //! Adaptación de las peticiones y respuestas HTTP a los servicios.
 
 use std::{
+    borrow::Cow,
     collections::HashMap,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     sync::Arc,
@@ -18,6 +19,7 @@ use axum::{
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
+use tokio::sync::OnceCell;
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::ServeDir,
@@ -27,7 +29,7 @@ use uuid::Uuid;
 use crate::{
     account_input::{Activation, Credentials, device_uuid, google_token},
     account_service::{AccountService, RegisterResponse, TokenResponse},
-    auth::{JwtVerifier, bearer_token},
+    auth::{JwtVerifier, authenticate_jwt, bearer_token},
     avatar,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
     collection_service, cover,
@@ -36,6 +38,9 @@ use crate::{
     entry_repository::Entry,
     entry_service,
     error::ApiError,
+    import_input::{ParseRequest, execute_request},
+    import_service::{self, ExecuteResponse, ParseResponse},
+    llm::{JsonLlm, LlmError},
     profile_service::{self, AvatarResponse, ProfileResponse},
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
@@ -48,6 +53,7 @@ struct AppState {
     pool: PgPool,
     jwt: JwtVerifier,
     account: Arc<AccountService>,
+    llm: Arc<OnceCell<Result<JsonLlm, LlmError>>>,
 }
 
 pub(crate) fn router(
@@ -129,6 +135,14 @@ pub(crate) fn router(
                 .layer(DefaultBodyLimit::disable()),
         )
         .route("/api/v1/stats/overview", get(stats_overview))
+        .route(
+            "/api/v1/import/parse",
+            post(import_parse).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/v1/import/execute",
+            post(import_execute).layer(DefaultBodyLimit::disable()),
+        )
         .nest_service("/uploads/covers", ServeDir::new(cover::DIRECTORY))
         .nest(
             "/uploads/avatars",
@@ -141,6 +155,7 @@ pub(crate) fn router(
             pool,
             jwt,
             account: Arc::new(account),
+            llm: Arc::default(),
         })
 }
 
@@ -490,6 +505,50 @@ async fn stats_overview(
         .map(Json)
 }
 
+async fn import_parse(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<ParseResponse>, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let token = bearer_token(&headers)?;
+    let user_id = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
+    let llm = import_client(&state).await?;
+    let request = ParseRequest::parse(body).map_err(ApiError::Invalid)?;
+    import_service::parse(&state.pool, llm, user_id, request)
+        .await
+        .map(Json)
+}
+
+async fn import_execute(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<ExecuteResponse>, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let token = bearer_token(&headers)?;
+    let mut db = state.pool.acquire().await?;
+    let user_id = authenticate_jwt(&mut db, &state.jwt, token).await?;
+    // FastAPI resuelve esta dependencia en ambas rutas, aunque execute no invoque el modelo.
+    import_client(&state).await?;
+    let entries = execute_request(body).map_err(ApiError::Invalid)?;
+    Ok(Json(
+        import_service::execute(&mut db, user_id, entries).await,
+    ))
+}
+
+async fn import_client(state: &AppState) -> Result<&JsonLlm, ApiError> {
+    state
+        .llm
+        .get_or_init(JsonLlm::from_env)
+        .await
+        .as_ref()
+        .map_err(|error| {
+            eprintln!("Configuración de importación: {error}");
+            ApiError::Internal
+        })
+}
+
 async fn avatar_static(request: Request, next: Next) -> Response {
     let mut response = next.run(request).await;
     if response.status() == StatusCode::NOT_FOUND {
@@ -523,8 +582,79 @@ fn parse_json(headers: &HeaderMap, body: &[u8]) -> Result<Value, ApiError> {
     if body.is_empty() {
         return Ok(Value::Null);
     }
-    let is_json = headers.get(header::CONTENT_TYPE).is_none_or(|value| {
-        value.to_str().ok().is_some_and(|content_type| {
+    if headers.contains_key(header::CONTENT_TYPE) && !json_content_type(headers) {
+        return Ok(Value::Bool(false));
+    }
+    serde_json::from_slice(body).map_err(|_| ApiError::Invalid("JSON decode error".into()))
+}
+
+fn strict_json(headers: &HeaderMap, body: &[u8]) -> Result<Value, ApiError> {
+    if body.is_empty() {
+        return Ok(Value::Null);
+    }
+    if !json_content_type(headers) {
+        return Ok(Value::Bool(false));
+    }
+    let text = import_json_text(body)
+        .ok_or(ApiError::BadRequest("There was an error parsing the body"))?;
+    serde_json::from_str(&text).map_err(|_| ApiError::Invalid("JSON decode error".into()))
+}
+
+fn import_json_text(body: &[u8]) -> Option<Cow<'_, str>> {
+    // json.loads(bytes) de FastAPI detecta el BOM y también UTF-16/32 sin BOM.
+    let (body, width, little_endian) = match body {
+        [0xff, 0xfe, 0, 0, rest @ ..] => (rest, 4, true),
+        [0, 0, 0xfe, 0xff, rest @ ..] => (rest, 4, false),
+        [0xff, 0xfe, rest @ ..] => (rest, 2, true),
+        [0xfe, 0xff, rest @ ..] => (rest, 2, false),
+        [0, 0, _, _, ..] => (body, 4, false),
+        [_, 0, 0, 0, ..] => (body, 4, true),
+        [0, _, ..] => (body, 2, false),
+        [_, 0, ..] => (body, 2, true),
+        _ => {
+            let body = body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(body);
+            return std::str::from_utf8(body).ok().map(Cow::Borrowed);
+        }
+    };
+    if width == 2 {
+        let (units, remaining) = body.as_chunks::<2>();
+        if !remaining.is_empty() {
+            return None;
+        }
+        let decode = if little_endian {
+            u16::from_le_bytes
+        } else {
+            u16::from_be_bytes
+        };
+        char::decode_utf16(units.iter().copied().map(decode))
+            .collect::<Result<String, _>>()
+            .ok()
+            .map(Cow::Owned)
+    } else {
+        let (units, remaining) = body.as_chunks::<4>();
+        if !remaining.is_empty() {
+            return None;
+        }
+        let decode = if little_endian {
+            u32::from_le_bytes
+        } else {
+            u32::from_be_bytes
+        };
+        units
+            .iter()
+            .copied()
+            .map(decode)
+            .map(char::from_u32)
+            .collect::<Option<String>>()
+            .map(Cow::Owned)
+    }
+}
+
+fn json_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|content_type| {
             let mime = content_type
                 .split(';')
                 .next()
@@ -534,11 +664,6 @@ fn parse_json(headers: &HeaderMap, body: &[u8]) -> Result<Value, ApiError> {
             mime.strip_prefix("application/")
                 .is_some_and(|subtype| subtype == "json" || subtype.ends_with("+json"))
         })
-    });
-    if !is_json {
-        return Ok(Value::Bool(false));
-    }
-    serde_json::from_slice(body).map_err(|_| ApiError::Invalid("JSON decode error".into()))
 }
 
 fn with_entry_id<T>(id: &str, content: Result<T, ApiError>) -> Result<(Uuid, T), ApiError> {

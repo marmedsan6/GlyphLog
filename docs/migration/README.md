@@ -116,6 +116,14 @@ bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py acco
 
 La comparación decodifica avatares en directorios temporales separados y siembra entradas y eventos alrededor de los cambios de día y mes. El corte de 365 días y «hoy» usan la zona del proceso. PostgreSQL agrupa los meses y las fechas de eventos con la zona de sesión. Configura `TZ` y, si FastAPI usa una zona SQL distinta de UTC, `PGTZ` para que Rust mantenga esos valores. [Tarea de perfil y estadísticas](../tasks/REFACTOR-rust-perfil-stats.md)
 
+## Comparar la importación de listas
+
+```bash
+bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py account_parity.py profile_stats_parity.py import_parity.py
+```
+
+El arnés configura ambos servidores con el proveedor `openai`, un endpoint local y credenciales sintéticas. Compara los cuerpos HTTP, las peticiones al LLM y el estado de PostgreSQL. El endpoint falso responde con JSON válido, JSON truncado, errores HTTP y demoras que superan el timeout de prueba. Bedrock se prueba por separado con el SDK y un endpoint local. [Tarea de importación](../tasks/REFACTOR-rust-importacion.md)
+
 ## Leer el código con Aprende Rust
 
 - Sigue cómo se propaga un error de dominio hasta la respuesta HTTP. [Result y `?`](https://aprenderust.dev/manejo-de-errores)

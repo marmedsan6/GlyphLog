@@ -28,8 +28,8 @@ Cada tramo tiene un solo escritor, porque todos modifican `http.rs` y `lib.rs`. 
 | T2 | Devices: pair, activate, list y delete | hecho (junto a T1) |
 | T3 | Perfil y avatar | hecho |
 | T4 | Stats overview | hecho (junto a T3) |
-| T5 | Import parse/execute | pendiente |
-| T6 | Búsqueda externa y playtime, con fixtures grabadas | pendiente |
+| T5 | Import parse/execute | hecho |
+| T6 | Búsqueda externa y playtime, con fixtures grabadas | en curso |
 | T7 | Recomendaciones y YouTube discovery | pendiente |
 | T8 | GlyphAI: decisión y port (chat SSE, agente, conversaciones) | pendiente |
 | T9 | Cutover: Dockerfile Rust, compose dev/prod, `/uploads` y reversión | pendiente |

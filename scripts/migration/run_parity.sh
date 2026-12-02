@@ -4,7 +4,8 @@
 # Uso: bash scripts/migration/run_parity.sh [script.py ...]
 #      (por defecto: entries_parity.py collection_parity.py)
 # Variables opcionales: PYTHON (intérprete con requirements-dev de apps/api),
-# GLYPHLOG_PARITY_GOOGLE_MODE=configured (usa un client ID sintético).
+# GLYPHLOG_PARITY_GOOGLE_MODE=configured (usa un client ID sintético),
+# GLYPHLOG_PARITY_LLM_MODE=invalid o no-key (con import_parity.py).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -37,9 +38,11 @@ PY
 )
 export GLYPHLOG_PARITY_PG_TZ
 uvicorn_pid=""
+llm_pid=""
 
 cleanup() {
   [ -n "$uvicorn_pid" ] && kill "$uvicorn_pid" 2>/dev/null || true
+  [ -n "$llm_pid" ] && kill "$llm_pid" 2>/dev/null || true
   docker rm -f "$rust_name" "$pg_name" >/dev/null 2>&1 || true
   rm -rf "$work_dir"
 }
@@ -72,9 +75,40 @@ if [ "${GLYPHLOG_PARITY_GOOGLE_MODE:-}" = "configured" ]; then
   export GLYPHLOG_PARITY_GOOGLE_CLIENT_ID="glyphlog-parity.apps.googleusercontent.com"
 fi
 export GLYPHLOG_PARITY_QUOTA=12
+export AI_COMPLETION_PROVIDER=openai
+export OPENAI_API_KEY=glyphlog-parity-llm
+unset OPENAI_ADMIN_KEY OPENAI_ORG_ID OPENAI_PROJECT_ID
+export OPENAI_MODEL=glyphlog-parity-model
+export OPENAI_BASE_URL=http://127.0.0.1:18453/fixture/v1
+export GLYPHLOG_OPENAI_READ_TIMEOUT_MS=200
+export GLYPHLOG_PARITY_LLM_MODE="${GLYPHLOG_PARITY_LLM_MODE:-openai}"
+case "$GLYPHLOG_PARITY_LLM_MODE" in
+  openai) ;;
+  invalid) export AI_COMPLETION_PROVIDER=glyphlog-parity-invalid ;;
+  no-key) export OPENAI_API_KEY="" ;;
+  *) echo "Modo LLM de paridad desconocido" >&2; exit 1 ;;
+esac
+export AWS_ACCESS_KEY_ID=glyphlog-parity-aws
+export AWS_SECRET_ACCESS_KEY=glyphlog-parity-aws
+export AWS_SESSION_TOKEN=glyphlog-parity-aws
+export AWS_EC2_METADATA_DISABLED=true
+unset AWS_PROFILE AWS_DEFAULT_PROFILE
+export AWS_CONFIG_FILE="$host_work_dir/aws-config-fixture"
+export AWS_SHARED_CREDENTIALS_FILE="$host_work_dir/aws-credentials-fixture"
 
 bash "$root/scripts/migration/cargo.sh" build --release --locked \
   --manifest-path apps/api-rust/Cargo.toml
+
+"$python_bin" "$root/scripts/migration/import_parity.py" --serve >"$work_dir/llm.log" 2>&1 &
+llm_pid=$!
+for _ in $(seq 1 10); do
+  curl -fsS http://127.0.0.1:18453/requests >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fsS http://127.0.0.1:18453/requests >/dev/null || {
+  cat "$work_dir/llm.log" >&2
+  exit 1
+}
 
 # Rust corre en un contenedor; alcanza Postgres por el puerto publicado en el host.
 MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
@@ -84,23 +118,42 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -e SECRET_KEY="$GLYPHLOG_PARITY_SECRET" -e ALGORITHM=HS256 \
   -e ACCESS_TOKEN_EXPIRE_MINUTES=42 -e RATE_LIMIT_REGISTER=12/minute -e RATE_LIMIT_LOGIN=12/minute \
   -e GOOGLE_CLIENT_ID="$GLYPHLOG_PARITY_GOOGLE_CLIENT_ID" \
+  -e AI_COMPLETION_PROVIDER -e OPENAI_API_KEY -e OPENAI_MODEL \
+  -e OPENAI_BASE_URL=http://host.docker.internal:18453/fixture/v1 \
+  -e GLYPHLOG_OPENAI_READ_TIMEOUT_MS \
   -e GLYPHLOG_RUST_BIND=0.0.0.0:18452 -e TZ="$rust_tz" -e PGTZ="$GLYPHLOG_PARITY_PG_TZ" \
   "$image" /target/release/glyphlog-api-rust >/dev/null
 
 # Catálogo vacío para que la comparación no dependa de proveedores externos.
 cat > "$work_dir/reference.py" <<'PY'
+import os
 from unittest.mock import patch
 
+import httpx
+from openai import OpenAI
+
 from app.core.dependencies import get_catalog_enrichment_service
+from app.integrations import llm
 from app.main import app
+from app.services.catalog_enrichment_service import CatalogEnrichment
 
 
 class EmptyCatalog:
     async def find_genres(self, title: str, entry_type: object) -> list[str]:
         return []
 
+    async def find_enrichment(self, title: str, entry_type: object) -> CatalogEnrichment:
+        return CatalogEnrichment()
+
+
+class FixtureOpenAI(OpenAI):
+    def __init__(self, **kwargs: str) -> None:
+        seconds = int(os.environ["GLYPHLOG_OPENAI_READ_TIMEOUT_MS"]) / 1000
+        super().__init__(timeout=httpx.Timeout(600, connect=5, read=seconds), **kwargs)
+
 
 app.dependency_overrides[get_catalog_enrichment_service] = EmptyCatalog
+llm.OpenAI = FixtureOpenAI
 # Google descarga certificados antes de parsear el JWT. Solo se sustituye el I/O.
 patch("google.oauth2.id_token._fetch_certs", return_value={}).start()
 PY
@@ -130,6 +183,11 @@ done
 status=0
 for script in "${scripts[@]}"; do
   echo "== $script"
-  "$python_bin" "$root/scripts/migration/$script" || status=1
+  if ! "$python_bin" "$root/scripts/migration/$script"; then
+    status=1
+    if [ "$script" = import_parity.py ]; then
+      tail -n 25 "$work_dir/uvicorn.log" "$work_dir/llm.log" >&2
+    fi
+  fi
 done
 exit "$status"

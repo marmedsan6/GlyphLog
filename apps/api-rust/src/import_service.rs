@@ -1,0 +1,262 @@
+//! Orquesta la importación sin alterar las reglas de persistencia del catálogo.
+
+use std::{collections::HashSet, sync::LazyLock};
+
+use regex::Regex;
+use serde::Serialize;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{
+    collection::EntryUpdate,
+    entry_repository::{self, EntryType},
+    error::ApiError,
+    import_db_error,
+    import_input::{ParseRequest, ParsedEntry, Source, python_trim},
+    llm::JsonLlm,
+};
+
+const CHUNK_ENTRIES: usize = 30;
+const MAX_CONTENT_CHARS: usize = 120_000;
+const SYSTEM: &str =
+    "You are a parser for anime/manga/game lists. Extract structured data accurately.";
+
+#[derive(Serialize)]
+pub(crate) struct ParseResponse {
+    entries: Vec<ParsedEntry>,
+    warnings: Vec<String>,
+}
+
+#[derive(Serialize, Default)]
+pub(crate) struct ExecuteResponse {
+    created: usize,
+    skipped: usize,
+    errors: Vec<ImportError>,
+}
+
+#[derive(Serialize)]
+struct ImportError {
+    title: String,
+    error: String,
+}
+
+pub(crate) async fn parse(
+    pool: &PgPool,
+    llm: &JsonLlm,
+    user_id: Uuid,
+    request: ParseRequest,
+) -> Result<ParseResponse, ApiError> {
+    let chunks = split_content(request.source, &request.content);
+    let mut entries = Vec::new();
+    let mut warnings = Vec::new();
+    for (index, content) in chunks.iter().enumerate() {
+        let prompt = parse_prompt(request.source, content);
+        match llm.invoke_json(&prompt, 0.3, Some(SYSTEM)).await {
+            Ok(serde_json::Value::Array(items)) => {
+                for item in &items {
+                    match ParsedEntry::parse(item) {
+                        Ok(entry) => entries.push(entry),
+                        Err(error) => eprintln!("Entrada descartada en la importación: {error}"),
+                    }
+                }
+            }
+            result => {
+                if let Err(error) = result {
+                    eprintln!("Fallo del LLM durante la importación: {error}");
+                }
+                warnings.push(format!(
+                    "Error al analizar el bloque {} de {}: no se pudieron extraer sus entradas.",
+                    index + 1,
+                    chunks.len(),
+                ));
+            }
+        }
+    }
+
+    let titles = entry_repository::import_titles(pool, user_id)
+        .await
+        .map_err(|error| {
+            let _ = ApiError::from(error);
+            ApiError::ImportParseFailed
+        })?;
+    let titles: HashSet<_> = titles
+        .iter()
+        .map(|title| python_trim(title).to_lowercase())
+        .collect();
+    // Solo se cuentan los duplicados de la colección, incluso si un bloque repite un título.
+    let duplicates = entries
+        .iter()
+        .filter(|entry| titles.contains(&python_trim(&entry.title).to_lowercase()))
+        .count();
+    if duplicates > 0 {
+        warnings.push(format!(
+            "{duplicates} entradas ya existen en tu colección y serán omitidas"
+        ));
+    }
+    Ok(ParseResponse { entries, warnings })
+}
+
+pub(crate) async fn execute(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    entries: Vec<ParsedEntry>,
+) -> ExecuteResponse {
+    let mut response = ExecuteResponse::default();
+    let mut failure = None;
+    for entry in entries {
+        match import_entry(db, user_id, &entry, &mut failure).await {
+            Ok(true) => response.created += 1,
+            Ok(false) => response.skipped += 1,
+            Err(error) => response.errors.push(ImportError {
+                title: entry.title,
+                error: format!("Error al crear: {error}"),
+            }),
+        }
+    }
+    response
+}
+
+enum SessionFailure {
+    Lookup,
+    Insert(String),
+}
+
+async fn import_entry(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    entry: &ParsedEntry,
+    failure: &mut Option<SessionFailure>,
+) -> Result<bool, String> {
+    let normalized = python_trim(&entry.title).to_lowercase();
+    // Los errores SQL dejan inservible la sesión de FastAPI durante el resto
+    // del lote, salvo las violaciones de integridad que el repositorio revierte.
+    match failure {
+        Some(SessionFailure::Lookup) => {
+            return Err(import_db_error::aborted_lookup(&normalized, user_id));
+        }
+        Some(SessionFailure::Insert(reason)) => {
+            return Err(import_db_error::pending_rollback(reason));
+        }
+        None => (),
+    }
+    let count = entry_repository::import_title_count(db, user_id, &normalized)
+        .await
+        .map_err(|error| {
+            *failure = Some(SessionFailure::Lookup);
+            import_db_error::lookup(&error, &normalized, user_id)
+        })?;
+    match count {
+        0 => (),
+        1 => return Ok(false),
+        _ => return Err("Multiple rows were found when one or none was required".into()),
+    }
+    let data = entry.to_entry_create()?;
+    let entry_id = Uuid::new_v4();
+    // Cada INSERT se confirma por separado, con progreso cero y sin emitir eventos.
+    entry_repository::insert_entry_with_id(db, entry_id, user_id, &data)
+        .await
+        .map_err(|error| {
+            let reason = import_db_error::insert(&error, entry_id, user_id, &data);
+            if !import_db_error::is_integrity_error(&error) {
+                *failure = Some(SessionFailure::Insert(reason.clone()));
+            }
+            reason
+        })?;
+    if let Some(update) = catalog_enrichment(&data.title, data.entry_type)
+        && let Err(error) = enrich_entry(db, user_id, entry_id, update).await
+    {
+        eprintln!("Fallo de enriquecimiento de la entrada importada: {error}");
+    }
+    Ok(true)
+}
+
+fn catalog_enrichment(_title: &str, _entry_type: EntryType) -> Option<EntryUpdate> {
+    // T6 añadirá la búsqueda de géneros y portada, con la entrada ya confirmada.
+    None
+}
+
+async fn enrich_entry(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    entry_id: Uuid,
+    update: EntryUpdate,
+) -> Result<(), sqlx::Error> {
+    if let Some(entry) = entry_repository::find_owned(db, entry_id, user_id).await? {
+        entry_repository::modify_entry(db, &entry, update).await?;
+    }
+    Ok(())
+}
+
+fn split_content(source: Source, content: &str) -> Vec<String> {
+    static MAL_BLOCK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?s)<anime>.*?</anime>").expect("regex de bloque MAL"));
+    if source == Source::Mal {
+        let blocks: Vec<_> = MAL_BLOCK
+            .find_iter(content)
+            .map(|block| block.as_str())
+            .collect();
+        if !blocks.is_empty() {
+            let header = content
+                .split_once("<anime>")
+                .map_or("", |(header, _)| header);
+            return blocks
+                .chunks(CHUNK_ENTRIES)
+                .map(|chunk| format!("{header}{}\n", chunk.join("\n")))
+                .collect();
+        }
+    }
+    // str.splitlines() de Python reconoce separadores adicionales y consume CRLF como uno.
+    static LINE_BREAK: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\r\n|[\n\r\x0B\x0C\x1C-\x1E\x85\u{2028}\u{2029}]")
+            .expect("regex de saltos de línea")
+    });
+    let lines: Vec<_> = LINE_BREAK
+        .split(content)
+        .filter(|line| !python_trim(line).is_empty())
+        .collect();
+    if lines.len() <= CHUNK_ENTRIES {
+        vec![content.into()]
+    } else {
+        lines
+            .chunks(CHUNK_ENTRIES)
+            .map(|chunk| chunk.join("\n"))
+            .collect()
+    }
+}
+
+fn parse_prompt(source: Source, content: &str) -> String {
+    let format_description = match source {
+        Source::Mal => "MyAnimeList XML export or HTML table copied from the web interface",
+        Source::Anilist => "AniList JSON export from settings",
+        Source::Kitsu => "Kitsu JSON export",
+        Source::Steam => "Steam library list copied from the Steam client",
+        Source::Text => "Free-form text (e.g., 'Death Note - Completed - 9/10')",
+    };
+    let end = content
+        .char_indices()
+        .nth(MAX_CONTENT_CHARS)
+        .map_or(content.len(), |(end, _)| end);
+    let content = &content[..end];
+    let source = source.as_str();
+    format!(
+        "You are a parser for anime/manga/game lists. Parse this {source} list and extract entries.
+
+Input format: {format_description}
+
+For each entry, extract:
+- title (string, canonical English name if possible)
+- type (anime | manga | game)
+- status (watching | completed | on_hold | dropped | plan_to_watch)
+- rating (integer 1-10, null if not present)
+- current_progress (decimal, null if not present)
+- progress_total (decimal, null if not present)
+- year (integer, null if not present)
+- notes (string, null if not present)
+- confidence (float 0.0-1.0, how confident you are in this parse)
+
+Return ONLY a JSON array of entries, no additional text.
+
+List content:
+{content}"
+    )
+}

@@ -1,6 +1,6 @@
 # Contrato de comportamiento Python: importación de listas
 
-Fuente: código Python actual de GlyphLog. Todas las rutas de citas son relativas a la raíz del repo `C:/Users/mario/OneDrive/Escritorio/Gestiones/Mias/GlyphLog`, formato `ruta:línea`. Las librerías se leyeron en `apps/api/.venv/Lib/site-packages` (versiones de `apps/api/requirements.txt`: FastAPI 0.136.3, Pydantic 2.13.4, openai 2.53.0). Con el venv del proyecto se ejecutaron comprobaciones puntuales: validación de los esquemas reales (Pydantic), serialización JSON de `ImportParseResponse`, y el constructor del SDK de OpenAI con clave vacía. No se ejecutó ninguna llamada a un LLM, a AniList/IGDB ni a PostgreSQL, ni ningún test. Los puntos marcados como UNCLEAR o NOT FOUND son lo que no se pudo confirmar leyendo el código.
+Fuente primaria. Código de FastAPI y librerías del venv del proyecto, con FastAPI 0.136.3, Pydantic 2.13.4, openai 2.53.0 y botocore 1.43.127. Las citas de código son relativas a la raíz del repositorio. El [arnés de importación](../../../scripts/migration/import_parity.py) contrasta el inventario con peticiones HTTP, PostgreSQL desechable y un endpoint compatible con OpenAI local. Las pruebas de Bedrock usan también un endpoint local. La extracción de un modelo real y el catálogo externo quedan fuera de esta verificación.
 
 Rutas documentadas: 2 (`POST /api/v1/import/parse` y `POST /api/v1/import/execute`).
 
@@ -237,14 +237,14 @@ Cada `ParsedEntry` (`import_schema.py:21-41`), serializado por Pydantic (S.9 par
 
 **Proveedor y modelo:** S.7. Por defecto Bedrock con `us.anthropic.claude-haiku-4-5-20251001-v1:0` (`config.py:44`), región `us-east-1` (`config.py:45`). Con `AI_COMPLETION_PROVIDER=openai`, `gpt-4o-mini` (`config.py:66`).
 
-**Llamadas:** una por chunk, **secuenciales** (`import_service.py:81-91`). Nº de llamadas = `ceil(N_bloques_o_líneas / 30)`. El contenido nunca llega vacío: el esquema exige al menos 10 caracteres (`import_schema.py:50`), así que siempre hay al menos un chunk.
+**Llamadas:** una invocación por bloque, en orden (`import_service.py:81-91`). Hay `ceil(N / 30)` invocaciones para `N` bloques MAL o más de 30 líneas no vacías. Sin bloques MAL y con hasta 30 líneas no vacías, incluido el caso de solo espacios, se invoca una vez con el contenido original. Cada invocación puede reintentar en el SDK.
 
 **Parámetros de la llamada:**
 - Temperatura: `0.3` (`import_service.py:113`).
 - `max_tokens`: 4096 en ambos proveedores (valor por defecto del cliente, no se sobrescribe desde `dependencies.py`): Bedrock `bedrock/client.py:27` (enviado en `client.py:79`); OpenAI `llm.py:63` (enviado en `llm.py:87`).
 - Bedrock: `anthropic_version="bedrock-2023-05-31"` (`bedrock/client.py:78`). Llamada síncrona `invoke_model` (`bedrock/client.py:122-125`).
-- Bedrock timeouts: `connect_timeout=10`, `read_timeout=25`, `retries={"max_attempts": 2, "mode": "standard"}` (`bedrock/client.py:54-56`). Semántica exacta de `max_attempts` según botocore: UNCLEAR (U-4).
-- OpenAI: `chat.completions.create(model, messages, temperature, max_tokens)` (`llm.py:83-88`). Sin `response_format`. Sin timeout ni `max_retries` explícitos: valores del SDK instalado (`timeout` connect 5.0 / read 600, `max_retries` 2; comprobado con `openai` 2.53.0, `requirements.txt:37`).
+- Bedrock configura conexión de 10 s y lectura de 25 s (`bedrock/client.py:54-56`). Botocore 1.43.127 traduce `retries={"max_attempts": 2, "mode": "standard"}` a modo estándar con `total_max_attempts=3`, comprobado por introspección local.
+- OpenAI invoca `chat.completions.create(model, messages, temperature, max_tokens)` (`llm.py:83-88`). Sin `response_format`. El SDK instalado configura 5 s de conexión, 600 s de lectura, escritura y pool, más dos reintentos. Reintenta errores de transporte y 408, 409, 429 y 5xx. Aplica `x-should-retry` y rechaza el reintento si `Retry-After` supera 120 s.
 - Reintentos de la aplicación: **ninguno**. Un chunk fallido no se reintenta.
 - Timeout total de la petición: **ninguno** en `parse_import`.
 
@@ -423,7 +423,7 @@ Ejemplo de forma: `{"created": 2, "skipped": 1, "errors": [{"title": "X", "error
 
 **Transacción y atomicidad:**
 - No hay transacción global. `get_db` no inicia ni confirma (`database.py:39-46`). Cada `create` hace `commit` propio (`entry_repository.py:105`); cada `update` del enriquecimiento hace su propio `commit` (`:123`).
-- **No es todo-o-nada.** Si el proceso falla a mitad, las entradas ya confirmadas permanecen. Si una entrada falla, las demás siguen (`import_service.py:202-262`).
+- Las entradas ya confirmadas permanecen tras un fallo. El servicio sigue recorriendo el lote. Un desbordamiento numérico de PostgreSQL durante la inserción deja la sesión de SQLAlchemy pendiente de rollback e impide las escrituras posteriores del mismo lote. Una búsqueda que aborta la transacción SQL también provoca errores en las búsquedas posteriores. Los errores de validación y las coincidencias múltiples permiten continuar.
 
 **Eventos de progreso:** no se crean. La ruta no llama a `ProgressEventRepository` (`entry_repository.py:89-110` no lo toca). No hay triggers de BD (S.10). Resultado: ninguna fila nueva en `progress_events`.
 
@@ -453,7 +453,7 @@ Comportamiento que parece un error o un riesgo. No son cambios de contrato, pero
 - **H-3 (docstring falso sobre transacción).** `import_router.py:91` dice "Crea las entradas en batch dentro de una transacción". No hay transacción: `create` hace `commit` por entrada (`entry_repository.py:105`) y `update` también (`:123`). Un fallo a mitad deja las anteriores confirmadas. El port debe decidir si mantiene el comportamiento por entrada (el código actual) o pasa a todo-o-nada (lo que promete la docstring).
 - **H-4 (`current_progress` se pierde siempre).** `execute_import` pasa `current_progress` (`import_service.py:224`), pero `EntryCreate` no tiene ese campo (`schemas/entry.py:54-68`, comprobado: `False`), y `EntryRepository.create` fija `current_progress=0` (`entry_repository.py:101`). Todas las entradas importadas quedan con progreso 0, aunque el LLM lo haya extraído. Sí se validan `progress_total` y su coherencia (`EntryCreate`, `schemas/entry.py:105-114`), aunque luego no se guarde el progreso.
 - **H-5 (deduplicación solo por título, ignora tipo).** `find_by_title_and_user` compara `lower(title)` sin `type` (`entry_repository.py:152-153`), y `_mark_duplicates` también (`import_service.py:310-315`). Un anime "Dune" y un manga "Dune" no pueden coexistir por importación: el segundo se cuenta como `skipped`. La BD permite ambos (índice `(user_id, title, type)` sensible a mayúsculas, `entry.py:100`, migración `2026_06_12_1912_adc57cb8eb31...:23`). La comparación de la app es case-insensitive y el índice es case-sensitive; la app omite más casos de los que la BD prohibiría.
-- **H-6 (posible 422/`errors` por duplicados múltiples).** `find_by_title_and_user` usa `scalar_one_or_none()` (`entry_repository.py:155-156`). Si el usuario ya tiene dos entradas cuyo título coincide en minúsculas (lo permite el índice, por ejemplo "Dune" anime y "DUNE" manga), la búsqueda lanza `MultipleResultsFound`, que se convierte en `errors` con `Error al crear: ...` (`import_service.py:258-262`). Lectura de código; no reproducido en BD.
+- **H-6 (varios duplicados producen un error por entrada).** `find_by_title_and_user` usa `scalar_one_or_none()` (`entry_repository.py:155-156`). Dos coincidencias existentes devuelven 200 con `Error al crear: Multiple rows were found when one or none was required` en `errors`. El arnés lo reproduce con dos tipos y títulos que solo difieren en mayúsculas.
 - **H-7 (rango de año incompatible).** `ParsedEntry.year` admite 1900-2100 (`import_schema.py:30`), pero `EntryCreate.year` exige 1950-2100 (`schemas/entry.py:59`). Una entrada de 1900-1949 pasa `/parse` y `/execute` la marca como error `Error al crear: ...`. Comprobado con el venv (S.9).
 - **H-8 (título sin límite en parse).** `ParsedEntry.title` no tiene longitud máxima (`import_schema.py:24`), pero `EntryCreate` rechaza más de 500 (`schemas/entry.py:76-77`). Comprobado: 600 caracteres pasan `/parse` y fallan en `/execute`.
 - **H-9 (fallo de enriquecimiento invisible).** Un error al actualizar géneros/portada se registra en debug (`import_service.py:252-256`) y la entrada cuenta como `created`. No hay forma de saber en la respuesta que faltan géneros.
@@ -476,16 +476,15 @@ Comportamiento que parece un error o un riesgo. No son cambios de contrato, pero
 
 ---
 
-## UNCLEAR / NOT FOUND (resumen)
+## Resolución de UNCLEAR y NOT FOUND
 
-- **U-1 NOT FOUND tests de rutas de importación.** No hay tests de `/import/parse` ni de `/import/execute` en `apps/api/tests` (búsqueda por `import_router`, `ImportParse`, `/import/`: sin coincidencias fuera de `test_import_service_chunking.py`).
-- **U-2 UNCLEAR formato de `errors[].error`** cuando la causa es un `pydantic.ValidationError`: `str(e)` es multilínea y su texto depende de Pydantic 2.13.4. No se ejecutó un caso completo de `EntryCreate` inválido en la ruta.
-- **U-3 UNCLEAR camino de `Error al parsear la lista`** (`import_router.py:45-50`, 422). No encontré ninguna excepción `ValueError` que escape de `parse_import`: los `ValueError` de los clientes se capturan por chunk. Posible caso: `_mark_duplicates`, sin identificar.
-- **U-4 UNCLEAR reintentos de botocore** con `retries={"max_attempts": 2, "mode": "standard"}` (`bedrock/client.py:56`): la semántica exacta (si `max_attempts` cuenta el intento inicial) la define botocore; no verificada.
-- **U-5 UNCLEAR calidad de la salida del LLM.** Qué devuelven realmente Claude Haiku 4.5 o `gpt-4o-mini` con este prompt (formato, claves, `confidence`) no se puede saber leyendo el código; no se ejecutó ninguna llamada.
-- **U-6 UNCLEAR `Bedrock content[0].text`.** Si la respuesta trae varios bloques de contenido, solo se usa el primero (`bedrock/client.py:90-92`). No verificado con respuestas reales.
-- **U-7 NOT FOUND timeout total de `/parse`.** No hay límite de tiempo global en `parse_import` ni en la ruta (`import_service.py:54-102`, `import_router.py:58-79`).
-- **U-8 NOT FOUND triggers o procedimientos de BD** que creen `progress_events` o toquen `entries` (búsqueda en `apps/api/alembic`: ninguna coincidencia).
-- **U-9 NOT FOUND sanitización o normalización del contenido** antes del LLM (no hay strip, filtro de caracteres de control, ni límite por línea).
-- **U-10 UNCLEAR comportamiento del formato `text` con el LLM.** El backend solo pasa el texto libre; cómo interpreta el modelo "Death Note - Completed - 9/10" depende del modelo, no del código.
-- **U-11 UNCLEAR `openai_base_url` no vacío.** `base_url` se pasa al SDK (`dependencies.py:140`, `llm.py:68-69`); no se comprobó el comportamiento con un endpoint compatible real.
+- **U-1.** El arnés añade cobertura HTTP de las dos rutas fuera de `apps/api/tests`.
+- **U-2.** HTTP 200 conserva la representación Pydantic 2.13 multilínea en `errors[].error`. Se verificaron título vacío, título largo, año inferior a 1950 y total fraccionario para capítulos.
+- **U-3.** El 422 `Error al parsear la lista` sigue sin disparador ordinario identificado. Los errores de salida del LLM ejercitados se convierten en avisos de bloque. La validación del cuerpo genera su propio 422 antes del servicio.
+- **U-4.** Botocore confirmó tres intentos totales. El test de Bedrock comprueba tres peticiones firmadas a un endpoint local.
+- **U-5 y U-10.** Sigue abierta la calidad de la extracción real, incluido el texto libre. El arnés valida la petición y la interpretación de fixtures.
+- **U-6.** `BedrockClient._extract_text` de Python devolvió el texto del primer bloque en una prueba directa con dos bloques. El cliente Rust consumió también solo el primero desde el endpoint local.
+- **U-7.** El código de la ruta carece de timeout global. El timeout por intento de OpenAI produce el aviso cuando se agotan los tres intentos.
+- **U-8.** `pg_trigger` mostró cero triggers de aplicación para `entries` y `progress_events` en el esquema de prueba. El alta de importación deja cero eventos.
+- **U-9.** Se comprobó el envío de espacios, texto libre e instrucciones incluidas en el propio contenido. El arnés observa el corte por caracteres Unicode.
+- **U-11.** FastAPI y Rust llegan a la ruta local `/fixture/v1/chat/completions`, conservando el prefijo configurado en `OPENAI_BASE_URL`.

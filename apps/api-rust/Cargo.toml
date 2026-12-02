@@ -5,6 +5,8 @@ edition = "2024"
 publish = false
 
 [dependencies]
+aws-config = "1"
+aws-sdk-bedrockruntime = "1"
 axum = { version = "0.8", features = ["multipart"] }
 bcrypt = "0.17"
 chrono = { version = "0.4", features = ["serde"] }
@@ -21,7 +23,7 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_urlencoded = "0.7"
 sha2 = "0.10"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "derive", "uuid", "chrono", "json", "rust_decimal"] }
-tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync", "time"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 webp = { version = "0.3", default-features = false }
