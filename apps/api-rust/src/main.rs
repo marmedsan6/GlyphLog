@@ -2,10 +2,10 @@
 
 #![forbid(unsafe_code)]
 
-use std::{env, error::Error, io};
+use std::{env, error::Error, io, net::SocketAddr};
 
 use axum::http::HeaderValue;
-use glyphlog_api_rust::router;
+use glyphlog_api_rust::{AccountConfig, router_with_account_config};
 use jsonwebtoken::Algorithm;
 use sqlx::postgres::PgPoolOptions;
 
@@ -26,6 +26,18 @@ async fn main() -> Result<(), Box<dyn Error>> {
         _ => return Err(config_error("ALGORITHM debe ser HS256, HS384 o HS512").into()),
     };
     let origins = allowed_origins()?;
+    let defaults = AccountConfig::default();
+    let account = AccountConfig {
+        access_token_expire_minutes: env::var("ACCESS_TOKEN_EXPIRE_MINUTES")
+            .map_or(Ok(defaults.access_token_expire_minutes), |value| {
+                value.trim().parse()
+            })?,
+        rate_limit_register: env::var("RATE_LIMIT_REGISTER")
+            .unwrap_or(defaults.rate_limit_register),
+        rate_limit_login: env::var("RATE_LIMIT_LOGIN").unwrap_or(defaults.rate_limit_login),
+        google_client_id: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
+        google_jwks_url: env::var("GOOGLE_JWKS_URL").unwrap_or(defaults.google_jwks_url),
+    };
     let pool = PgPoolOptions::new()
         .max_connections(15)
         .connect(&database_url)
@@ -33,7 +45,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("GLYPHLOG_RUST_BIND").unwrap_or_else(|_| "127.0.0.1:8001".into());
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("GlyphLog Rust escucha en {}", listener.local_addr()?);
-    axum::serve(listener, router(pool, &secret, algorithm, origins)).await?;
+    let app = router_with_account_config(pool, &secret, algorithm, origins, account);
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await?;
     Ok(())
 }
 

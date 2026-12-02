@@ -1001,3 +1001,5 @@ SQLx deja explícitos el alcance de la transacción, el filtro por propietario y
 El [blueprint](../docs/migration/rust-blueprint.md) contiene el orden de portado, las invariantes y el plan de pruebas.
 
 La colección usa el extractor multipart de Axum y la publicación de archivos estáticos de Tower HTTP. Las portadas conservan el directorio, ruta pública y límite de 5 MiB de FastAPI. Rust limita el cuerpo completo de los formularios a 12 MiB para acotar la memoria. Ante un fallo de persistencia, la portada nueva se elimina. El catálogo externo se porta en su tramo de integraciones y se sustituye por una respuesta vacía en la comparación.
+
+El [tramo de cuenta](../docs/tasks/REFACTOR-rust-cuenta.md) usa `bcrypt` por compatibilidad con los hashes existentes y reutiliza `jsonwebtoken` para JWT de GlyphLog y la verificación RS256 de Google. `reqwest` con Rustls descarga las JWKS con caché según `Cache-Control` para evitar una consulta externa por login. Las cuotas continúan usando ventanas fijas en memoria por IP TCP y ruta, sin infraestructura compartida.

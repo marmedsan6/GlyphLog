@@ -95,6 +95,19 @@ python scripts/migration/collection_parity.py
 
 El arnés compara respuestas HTTP y estado en PostgreSQL. Las portadas persisten en `uploads/covers` dentro del directorio de trabajo de cada servidor. Detén los servidores y elimina los directorios temporales al terminar. El proveedor de catálogo vacío mantiene reproducible la comparación mientras se porta la integración externa.
 
+## Comparar el contrato de cuenta
+
+El arnés inicia dos servidores sobre bases gemelas y usa credenciales sintéticas. Ejecuta las regresiones de progreso y colección junto con las siete rutas de cuenta.
+
+```bash
+bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py account_parity.py
+GLYPHLOG_PARITY_GOOGLE_MODE=configured bash scripts/migration/run_parity.sh account_parity.py
+```
+
+La primera ejecución prueba Google sin configurar y la segunda comprueba el rechazo de un token malformado sin salir a Internet. Cada ejecución arranca procesos nuevos para reiniciar las cuotas. Los tests de Rust prueban firma, claims y caché contra un servidor JWKS local.
+
+Rust lee `ACCESS_TOKEN_EXPIRE_MINUTES`, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LOGIN` y `GOOGLE_CLIENT_ID`. `GOOGLE_JWKS_URL` permite sustituir la URL pública por un servidor de pruebas. Los resultados y diferencias están registrados en la [tarea de cuenta](../tasks/REFACTOR-rust-cuenta.md).
+
 ## Leer el código con Aprende Rust
 
 - Sigue cómo se propaga un error de dominio hasta la respuesta HTTP. [Result y `?`](https://aprenderust.dev/manejo-de-errores)

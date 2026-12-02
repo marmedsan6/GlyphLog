@@ -6,17 +6,25 @@ publish = false
 
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
+bcrypt = "0.17"
 chrono = { version = "0.4", features = ["serde"] }
+getrandom = "0.4"
+hex = "0.4"
+idna = "1"
 jsonwebtoken = { version = "10", default-features = false, features = ["rust_crypto"] }
+regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 rust_decimal = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_urlencoded = "0.7"
 sha2 = "0.10"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "derive", "uuid", "chrono", "json", "rust_decimal"] }
-tokio = { version = "1", features = ["fs", "macros", "net", "rt"] }
+tokio = { version = "1", features = ["fs", "macros", "net", "rt", "sync"] }
 tower-http = { version = "0.6", features = ["cors", "fs"] }
 uuid = { version = "1", features = ["serde", "v4"] }
+unicode-normalization = "0.1"
 
 [dev-dependencies]
+base64 = "0.22"
 proptest = "1"

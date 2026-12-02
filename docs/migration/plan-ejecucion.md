@@ -24,10 +24,10 @@ Cada tramo tiene un solo escritor, porque todos modifican `http.rs` y `lib.rs`. 
 | # | Tramo | Estado |
 | --- | --- | --- |
 | T0 | Toolchain en Docker y línea base verde (117 + 210 comprobaciones, 18 tests Rust) | hecho |
-| T1 | Auth: register, login, Google, bcrypt, emisión de JWT y rate limit | en curso |
-| T2 | Devices: pair, activate, list y delete | en curso (junto a T1) |
-| T3 | Perfil y avatar | pendiente |
-| T4 | Stats overview | pendiente |
+| T1 | Auth: register, login, Google, bcrypt, emisión de JWT y rate limit | hecho |
+| T2 | Devices: pair, activate, list y delete | hecho (junto a T1) |
+| T3 | Perfil y avatar | en curso |
+| T4 | Stats overview | en curso (junto a T3) |
 | T5 | Import parse/execute | pendiente |
 | T6 | Búsqueda externa y playtime, con fixtures grabadas | pendiente |
 | T7 | Recomendaciones y YouTube discovery | pendiente |

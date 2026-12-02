@@ -3,7 +3,8 @@
 # creadas con Alembic y ejecuta los scripts de paridad indicados.
 # Uso: bash scripts/migration/run_parity.sh [script.py ...]
 #      (por defecto: entries_parity.py collection_parity.py)
-# Variables opcionales: PYTHON (intérprete con requirements-dev de apps/api).
+# Variables opcionales: PYTHON (intérprete con requirements-dev de apps/api),
+# GLYPHLOG_PARITY_GOOGLE_MODE=configured (usa un client ID sintético).
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -37,10 +38,21 @@ creds="glyphlog:glyphlog-parity-local"
 export GLYPHLOG_PARITY_PYTHON_DSN="postgresql://${creds}@127.0.0.1:${port}/glyphlog_python"
 export GLYPHLOG_PARITY_RUST_DSN="postgresql://${creds}@127.0.0.1:${port}/glyphlog_rust"
 
+api_path="$root/apps/api"
+command -v cygpath >/dev/null && api_path="$(cygpath -m "$api_path")"
+# Alembic y Uvicorn arrancan fuera del checkout, sin cargar su .env.
+sed "s|^script_location = alembic$|script_location = $api_path/alembic|" \
+  "$root/apps/api/alembic.ini" > "$work_dir/alembic.ini"
 for dsn in "$GLYPHLOG_PARITY_PYTHON_DSN" "$GLYPHLOG_PARITY_RUST_DSN"; do
-  (cd "$root/apps/api" && DATABASE_URL="postgresql+asyncpg://${dsn#postgresql://}" \
+  (cd "$work_dir" && DATABASE_URL="postgresql+asyncpg://${dsn#postgresql://}" \
     SECRET_KEY="$GLYPHLOG_PARITY_SECRET" "$python_bin" -m alembic upgrade head >/dev/null)
 done
+
+export GLYPHLOG_PARITY_GOOGLE_CLIENT_ID=""
+if [ "${GLYPHLOG_PARITY_GOOGLE_MODE:-}" = "configured" ]; then
+  export GLYPHLOG_PARITY_GOOGLE_CLIENT_ID="glyphlog-parity.apps.googleusercontent.com"
+fi
+export GLYPHLOG_PARITY_QUOTA=12
 
 bash "$root/scripts/migration/cargo.sh" build --release --locked \
   --manifest-path apps/api-rust/Cargo.toml
@@ -51,11 +63,15 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -p 127.0.0.1:18452:18452 \
   -e DATABASE_URL="postgresql://${creds}@host.docker.internal:${port}/glyphlog_rust" \
   -e SECRET_KEY="$GLYPHLOG_PARITY_SECRET" -e ALGORITHM=HS256 \
+  -e ACCESS_TOKEN_EXPIRE_MINUTES=42 -e RATE_LIMIT_REGISTER=12/minute -e RATE_LIMIT_LOGIN=12/minute \
+  -e GOOGLE_CLIENT_ID="$GLYPHLOG_PARITY_GOOGLE_CLIENT_ID" \
   -e GLYPHLOG_RUST_BIND=0.0.0.0:18452 \
   "$image" /target/release/glyphlog-api-rust >/dev/null
 
 # Catálogo vacío para que la comparación no dependa de proveedores externos.
 cat > "$work_dir/reference.py" <<'PY'
+from unittest.mock import patch
+
 from app.core.dependencies import get_catalog_enrichment_service
 from app.main import app
 
@@ -66,14 +82,16 @@ class EmptyCatalog:
 
 
 app.dependency_overrides[get_catalog_enrichment_service] = EmptyCatalog
+# Google descarga certificados antes de parsear el JWT. Solo se sustituye el I/O.
+patch("google.oauth2.id_token._fetch_certs", return_value={}).start()
 PY
 
-api_path="$root/apps/api"
-command -v cygpath >/dev/null && api_path="$(cygpath -w "$api_path")"
 (cd "$work_dir" && PYTHONPATH="$api_path" \
   DATABASE_URL="postgresql+asyncpg://${GLYPHLOG_PARITY_PYTHON_DSN#postgresql://}" \
   SECRET_KEY="$GLYPHLOG_PARITY_SECRET" ALGORITHM=HS256 \
-  exec "$python_bin" -m uvicorn reference:app --host 127.0.0.1 --port 18451 \
+  ACCESS_TOKEN_EXPIRE_MINUTES=42 RATE_LIMIT_REGISTER=12/minute RATE_LIMIT_LOGIN=12/minute \
+  GOOGLE_CLIENT_ID="$GLYPHLOG_PARITY_GOOGLE_CLIENT_ID" DEBUG=false \
+  exec "$python_bin" -m uvicorn reference:app --host 127.0.0.1 --port 18451 --no-proxy-headers \
   --no-access-log >"$work_dir/uvicorn.log" 2>&1) &
 uvicorn_pid=$!
 

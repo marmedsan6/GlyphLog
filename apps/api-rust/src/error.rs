@@ -2,7 +2,7 @@
 
 use axum::{
     Json,
-    http::StatusCode,
+    http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
@@ -12,6 +12,10 @@ pub(crate) enum ApiError {
     BadRequest(&'static str),
     Conflict(&'static str),
     Unauthorized(&'static str),
+    Missing(&'static str),
+    Gone(&'static str),
+    Unavailable(&'static str),
+    RateLimited(u64),
     NotFound,
     Invalid(String),
     Internal,
@@ -25,10 +29,23 @@ struct ErrorBody<'a> {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
+        if let Self::RateLimited(seconds) = self {
+            let detail = format!("Demasiadas peticiones. Intenta de nuevo en {seconds} segundos.");
+            return (
+                StatusCode::TOO_MANY_REQUESTS,
+                [(header::RETRY_AFTER, seconds.to_string())],
+                Json(ErrorBody { detail: &detail }),
+            )
+                .into_response();
+        }
         let (status, detail) = match &self {
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, *detail),
             Self::Conflict(detail) => (StatusCode::CONFLICT, *detail),
             Self::Unauthorized(detail) => (StatusCode::UNAUTHORIZED, *detail),
+            Self::Missing(detail) => (StatusCode::NOT_FOUND, *detail),
+            Self::Gone(detail) => (StatusCode::GONE, *detail),
+            Self::Unavailable(detail) => (StatusCode::SERVICE_UNAVAILABLE, *detail),
+            Self::RateLimited(_) => unreachable!(),
             Self::NotFound => (StatusCode::NOT_FOUND, "Entrada no encontrada"),
             Self::Invalid(detail) => (StatusCode::UNPROCESSABLE_ENTITY, detail.as_str()),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error"),

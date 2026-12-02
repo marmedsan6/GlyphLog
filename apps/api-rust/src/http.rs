@@ -1,14 +1,18 @@
-//! Adaptación de las peticiones y respuestas HTTP al servicio de entradas.
+//! Adaptación de las peticiones y respuestas HTTP a los servicios.
 
-use std::collections::HashMap;
+use std::{
+    collections::HashMap,
+    net::{IpAddr, Ipv4Addr, SocketAddr},
+    sync::Arc,
+};
 
 use axum::{
-    Json, Router,
+    Extension, Json, Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, OriginalUri, Path, Request, State},
+    extract::{ConnectInfo, DefaultBodyLimit, OriginalUri, Path, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     response::Redirect,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -20,24 +24,34 @@ use tower_http::{
 use uuid::Uuid;
 
 use crate::{
+    account_input::{Activation, Credentials, device_uuid, google_token},
+    account_service::{AccountService, RegisterResponse, TokenResponse},
     auth::{JwtVerifier, bearer_token},
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
     collection_service, cover,
+    device_service::{self, ActivationResponse, DeviceList, PairingResponse},
     entry_form::{EntryForm, MAX_BODY_SIZE},
     entry_repository::Entry,
     entry_service,
     error::ApiError,
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
+    rate_limit,
 };
 
 #[derive(Clone)]
 struct AppState {
     pool: PgPool,
     jwt: JwtVerifier,
+    account: Arc<AccountService>,
 }
 
-pub(crate) fn router(pool: PgPool, jwt: JwtVerifier, allowed_origins: Vec<HeaderValue>) -> Router {
+pub(crate) fn router(
+    pool: PgPool,
+    jwt: JwtVerifier,
+    allowed_origins: Vec<HeaderValue>,
+    account: AccountService,
+) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed_origins))
         .allow_credentials(true)
@@ -57,6 +71,20 @@ pub(crate) fn router(pool: PgPool, jwt: JwtVerifier, allowed_origins: Vec<Header
         ]);
     Router::new()
         .route("/health", get(health))
+        .route("/api/v1/auth/register", post(register))
+        .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/google", post(google))
+        .route("/api/v1/devices", get(devices_redirect))
+        .route("/api/v1/devices/", get(list_devices))
+        .route("/api/v1/devices/{device_id}", delete(revoke_device))
+        .route(
+            "/api/v1/devices/pair",
+            post(pair_device).delete(revoke_reserved_device),
+        )
+        .route(
+            "/api/v1/devices/activate",
+            post(activate_device).delete(revoke_reserved_device),
+        )
         .route(
             "/api/v1/entries",
             get(collection_redirect).post(collection_redirect),
@@ -86,7 +114,11 @@ pub(crate) fn router(pool: PgPool, jwt: JwtVerifier, allowed_origins: Vec<Header
         )
         .nest_service("/uploads/covers", ServeDir::new(cover::DIRECTORY))
         .layer(cors)
-        .with_state(AppState { pool, jwt })
+        .with_state(AppState {
+            pool,
+            jwt,
+            account: Arc::new(account),
+        })
 }
 
 #[derive(Serialize)]
@@ -96,6 +128,134 @@ struct Health {
 
 async fn health() -> Json<Health> {
     Json(Health { status: "ok" })
+}
+
+async fn register(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<RegisterResponse>), ApiError> {
+    let credentials = Credentials::parse(parse_json(&headers, &body)?, true)?;
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Register, peer_ip(peer))?;
+    let response = state.account.register(&state.pool, credentials).await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+async fn login(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<TokenResponse>, ApiError> {
+    let credentials = Credentials::parse(parse_json(&headers, &body)?, false)?;
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Login, peer_ip(peer))?;
+    state
+        .account
+        .login(&state.pool, credentials)
+        .await
+        .map(Json)
+}
+
+async fn google(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<RegisterResponse>, ApiError> {
+    let token = google_token(parse_json(&headers, &body)?)?;
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Google, peer_ip(peer))?;
+    state.account.google(&state.pool, &token).await.map(Json)
+}
+
+fn peer_ip(peer: Option<Extension<ConnectInfo<SocketAddr>>>) -> IpAddr {
+    peer.map_or(
+        Ipv4Addr::LOCALHOST.into(),
+        |Extension(ConnectInfo(addr))| addr.ip(),
+    )
+}
+
+async fn devices_redirect(OriginalUri(uri): OriginalUri, headers: HeaderMap) -> Redirect {
+    let path = "/api/v1/devices/";
+    let path = uri
+        .query()
+        .map_or_else(|| path.to_owned(), |query| format!("{path}?{query}"));
+    let host = headers
+        .get(header::HOST)
+        .and_then(|host| host.to_str().ok());
+    let location = host.map_or_else(
+        || path.clone(),
+        |host| {
+            let scheme = uri.scheme_str().unwrap_or("http");
+            format!("{scheme}://{host}{path}")
+        },
+    );
+    Redirect::temporary(&location)
+}
+
+async fn pair_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, Json<PairingResponse>), ApiError> {
+    let response = device_service::pair(&state.pool, &state.jwt, bearer_token(&headers)?).await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+async fn activate_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<ActivationResponse>, ApiError> {
+    let activation = Activation::parse(parse_json(&headers, &body)?)?;
+    device_service::activate(&state.pool, activation)
+        .await
+        .map(Json)
+}
+
+async fn list_devices(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<DeviceList>, ApiError> {
+    device_service::list(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+async fn revoke_device(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    revoke_device_id(&state, &headers, &id).await
+}
+
+async fn revoke_reserved_device(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    // Axum prioriza las rutas estáticas. FastAPI delega este DELETE en {device_id}.
+    let id = uri.path().rsplit('/').next().unwrap_or_default();
+    revoke_device_id(&state, &headers, id).await
+}
+
+async fn revoke_device_id(
+    state: &AppState,
+    headers: &HeaderMap,
+    raw: &str,
+) -> Result<StatusCode, ApiError> {
+    let id = device_uuid(raw);
+    device_service::revoke(&state.pool, &state.jwt, bearer_token(headers)?, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn collection_redirect(OriginalUri(uri): OriginalUri) -> Redirect {

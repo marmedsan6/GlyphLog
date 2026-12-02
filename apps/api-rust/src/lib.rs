@@ -1,27 +1,54 @@
-//! Primer tramo de la API Rust de GlyphLog, compatible con PostgreSQL y el contrato existente.
+//! API Rust de GlyphLog, compatible con PostgreSQL y el contrato existente.
 
 #![forbid(unsafe_code)]
 
+mod account_input;
+mod account_service;
 mod auth;
 mod auth_repository;
 mod collection;
 mod collection_service;
 mod cover;
+mod device_repository;
+mod device_service;
 mod entry_form;
 mod entry_repository;
 mod entry_service;
 mod error;
+mod google_auth;
 mod http;
 mod progress;
 mod progress_history;
 mod progress_history_cursor;
 mod progress_history_repository;
+mod rate_limit;
 
 use axum::{Router, http::HeaderValue};
 use jsonwebtoken::Algorithm;
 use sqlx::PgPool;
 
-/// Construye las rutas de colección con un pool y credenciales de firma ya configurados.
+/// Configuración de la emisión de JWT, las cuotas de cuenta y el inicio de sesión con Google.
+pub struct AccountConfig {
+    pub access_token_expire_minutes: i64,
+    pub rate_limit_register: String,
+    pub rate_limit_login: String,
+    pub google_client_id: String,
+    pub google_jwks_url: String,
+}
+
+impl Default for AccountConfig {
+    fn default() -> Self {
+        Self {
+            access_token_expire_minutes: 60,
+            rate_limit_register: "3/minute".into(),
+            rate_limit_login: "5/minute".into(),
+            google_client_id: String::new(),
+            google_jwks_url: google_auth::DEFAULT_JWKS_URL.into(),
+        }
+    }
+}
+
+/// Construye el router con los valores por defecto de cuenta.
 ///
 /// El pool puede iniciarse de forma diferida, sin contactar con PostgreSQL al crear el router.
 ///
@@ -49,9 +76,27 @@ pub fn router(
     algorithm: Algorithm,
     allowed_origins: Vec<HeaderValue>,
 ) -> Router {
+    router_with_account_config(
+        pool,
+        signing_key,
+        algorithm,
+        allowed_origins,
+        AccountConfig::default(),
+    )
+}
+
+/// Construye el router con la configuración de cuenta que le proporciona el servidor.
+pub fn router_with_account_config(
+    pool: PgPool,
+    signing_key: &str,
+    algorithm: Algorithm,
+    allowed_origins: Vec<HeaderValue>,
+    account: AccountConfig,
+) -> Router {
     http::router(
         pool,
         auth::JwtVerifier::new(signing_key, algorithm),
         allowed_origins,
+        account_service::AccountService::new(signing_key, algorithm, account),
     )
 }
