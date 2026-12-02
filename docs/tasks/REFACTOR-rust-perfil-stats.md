@@ -81,7 +81,7 @@ Diferencias deliberadas y límites de la verificación.
 
 - Rust devuelve los 500 equivalentes mediante `ApiError`. El caso de varias coincidencias se verifica por HTTP. La carrera del índice se conserva mediante la propagación de SQLx y queda sin ensayo concurrente.
 - El 500 de Pillow al codificar 16384 × 1 queda controlado en Rust. El rechazo conserva la referencia en BD y deja el archivo ausente tras el borrado previo.
-- Rust genera WebP sin pérdida. Pillow usa calidad 85 con pérdida. La verificación compara formato, dimensiones y color con tolerancia para las diferencias de compresión. [WebPEncoder](https://docs.rs/image/0.25.10/image/codecs/webp/struct.WebPEncoder.html)
+- Rust codifica con libwebp (crate `webp`) con `quality=85, method=6`, como Pillow. Los bytes no coinciden; la verificación compara formato, dimensiones y color con tolerancia.
 - Rust consume el multipart antes de autenticar y retiene como máximo 2 MiB + 1 byte del archivo `avatar`. El nombre en BD se valida como nombre de archivo. El bloqueo en PostgreSQL serializa las mutaciones de avatar por usuario entre procesos Rust.
 - `PGTZ` configura la zona de sesión Rust. SQLx abre sesiones en UTC cuando la variable está ausente. La paridad de fechas requiere igualar `TZ` del proceso y `PGTZ` de la sesión a los valores usados por FastAPI. Quedan por ensayar las transiciones de horario de verano y los límites de los decodificadores con imágenes extremas.
 

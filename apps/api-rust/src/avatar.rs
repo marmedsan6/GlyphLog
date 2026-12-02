@@ -8,10 +8,7 @@ use std::{
 };
 
 use axum::body::Bytes;
-use image::{
-    AnimationDecoder, DynamicImage, ExtendedColorType, ImageEncoder, ImageFormat, ImageResult,
-    codecs::webp::{WebPDecoder, WebPEncoder},
-};
+use image::{AnimationDecoder, DynamicImage, ImageFormat, ImageResult, codecs::webp::WebPDecoder};
 use uuid::Uuid;
 
 use crate::error::ApiError;
@@ -72,20 +69,26 @@ pub(crate) async fn save(id: Uuid, content: Bytes) -> Result<String, ApiError> {
             return Err(ApiError::Internal);
         }
         let filename = format!("{id}.webp");
-        let mut encoded = Vec::new();
-        WebPEncoder::new_lossless(&mut encoded)
-            .write_image(
-                rgb.as_raw(),
-                rgb.width(),
-                rgb.height(),
-                ExtendedColorType::Rgb8,
-            )
+        let encoded = encode_lossy(&rgb)?;
+        fs::write(Path::new(DIRECTORY).join(&filename), &*encoded)
             .map_err(|_| ApiError::Internal)?;
-        fs::write(Path::new(DIRECTORY).join(&filename), encoded).map_err(|_| ApiError::Internal)?;
         Ok(filename)
     })
     .await
     .map_err(|_| ApiError::Internal)?
+}
+
+/// Codifica con libwebp, la misma librería que usa Pillow, con `quality=85, method=6`.
+///
+/// `image` solo codifica WebP sin pérdida. Como el avatar conserva las dimensiones
+/// originales, una foto sin pérdida ocuparía varias veces más que la de FastAPI.
+fn encode_lossy(rgb: &image::RgbImage) -> Result<webp::WebPMemory, ApiError> {
+    let mut config = webp::WebPConfig::new().map_err(|()| ApiError::Internal)?;
+    config.quality = 85.0;
+    config.method = 6;
+    webp::Encoder::from_rgb(rgb.as_raw(), rgb.width(), rgb.height())
+        .encode_advanced(&config)
+        .map_err(|_| ApiError::Internal)
 }
 
 fn decode(content: &[u8], format: ImageFormat) -> ImageResult<DynamicImage> {
@@ -99,4 +102,21 @@ fn decode(content: &[u8], format: ImageFormat) -> ImageResult<DynamicImage> {
         }
     }
     image::load_from_memory_with_format(content, format)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_lossy_webp_like_pillow() {
+        let rgb =
+            image::RgbImage::from_fn(64, 48, |x, y| image::Rgb([x as u8 * 4, y as u8 * 5, 90]));
+        let encoded = encode_lossy(&rgb).unwrap();
+        // "VP8 " es el bitstream con pérdida; "VP8L" sería el sin pérdida.
+        assert_eq!(&encoded[0..4], b"RIFF");
+        assert_eq!(&encoded[12..16], b"VP8 ");
+        let decoded = image::load_from_memory_with_format(&encoded, ImageFormat::WebP).unwrap();
+        assert_eq!((decoded.width(), decoded.height()), (64, 48));
+    }
 }
