@@ -11,7 +11,8 @@ use axum::{
     body::Bytes,
     extract::{ConnectInfo, DefaultBodyLimit, OriginalUri, Path, Request, State},
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
-    response::Redirect,
+    middleware::{self, Next},
+    response::{IntoResponse, Redirect, Response},
     routing::{delete, get, post},
 };
 use serde::Serialize;
@@ -27,6 +28,7 @@ use crate::{
     account_input::{Activation, Credentials, device_uuid, google_token},
     account_service::{AccountService, RegisterResponse, TokenResponse},
     auth::{JwtVerifier, bearer_token},
+    avatar,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
     collection_service, cover,
     device_service::{self, ActivationResponse, DeviceList, PairingResponse},
@@ -34,9 +36,11 @@ use crate::{
     entry_repository::Entry,
     entry_service,
     error::ApiError,
+    profile_service::{self, AvatarResponse, ProfileResponse},
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
     rate_limit,
+    stats_service::{self, Overview},
 };
 
 #[derive(Clone)]
@@ -112,7 +116,26 @@ pub(crate) fn router(
             "/api/v1/entries/{entry_id}/progress/history",
             get(get_history),
         )
+        .route(
+            "/api/v1/users/me",
+            get(get_profile)
+                .patch(update_profile)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/v1/users/me/avatar",
+            post(upload_avatar)
+                .delete(delete_avatar)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route("/api/v1/stats/overview", get(stats_overview))
         .nest_service("/uploads/covers", ServeDir::new(cover::DIRECTORY))
+        .nest(
+            "/uploads/avatars",
+            Router::new()
+                .fallback_service(ServeDir::new(avatar::DIRECTORY))
+                .layer(middleware::from_fn(avatar_static)),
+        )
         .layer(cors)
         .with_state(AppState {
             pool,
@@ -285,7 +308,7 @@ async fn create_entry(
 ) -> Result<(StatusCode, Json<Entry>), ApiError> {
     let mut form = EntryForm::read(request).await?;
     let token = bearer_token(&headers)?;
-    let cover = form.take_cover();
+    let cover = form.take_file();
     let fields = EntryCreate::parse(form.fields).and_then(|data| Ok((data, cover?)));
     collection_service::create_entry(&state.pool, &state.jwt, token, fields)
         .await
@@ -338,7 +361,7 @@ async fn upload_cover(
     let mut form = EntryForm::read(request).await?;
     let token = bearer_token(&headers)?;
     let content = form
-        .take_cover()
+        .take_file()
         .and_then(|cover| cover.ok_or_else(|| ApiError::Invalid("Field required".into())));
     let fields = with_entry_id(&id, content);
     cover::replace(&state.pool, &state.jwt, token, fields)
@@ -398,6 +421,93 @@ async fn get_history(
     )
     .await
     .map(Json)
+}
+
+async fn get_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ProfileResponse>, ApiError> {
+    profile_service::get(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+async fn update_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<ProfileResponse>, ApiError> {
+    // Esta ruta de FastAPI exige un Content-Type JSON antes de activar el parser.
+    // Los bytes sin ese encabezado llegan a la validación del modelo tras el JWT.
+    let body = if !body.is_empty()
+        && headers
+            .get(header::CONTENT_TYPE)
+            .is_none_or(|v| v.is_empty())
+    {
+        Value::Bool(false)
+    } else {
+        parse_json(
+            &headers,
+            body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body),
+        )?
+    };
+    profile_service::update(&state.pool, &state.jwt, bearer_token(&headers)?, body)
+        .await
+        .map(Json)
+}
+
+async fn upload_avatar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Request,
+) -> Result<Json<AvatarResponse>, ApiError> {
+    let mut form = EntryForm::read_with_file(request, "avatar", Some(avatar::MAX_SIZE + 1)).await?;
+    profile_service::upload_avatar(
+        &state.pool,
+        &state.jwt,
+        bearer_token(&headers)?,
+        form.take_file(),
+    )
+    .await
+    .map(Json)
+}
+
+async fn delete_avatar(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ProfileResponse>, ApiError> {
+    profile_service::delete_avatar(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+async fn stats_overview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<Overview>, ApiError> {
+    stats_service::overview(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+async fn avatar_static(request: Request, next: Next) -> Response {
+    let mut response = next.run(request).await;
+    if response.status() == StatusCode::NOT_FOUND {
+        return ApiError::Missing("Not Found").into_response();
+    }
+    // Starlette usa la tabla MIME del entorno; el runtime Python de GlyphLog
+    // no registra .webp y lo sirve como octet-stream.
+    let headers = response.headers_mut();
+    if headers
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|value| value == "image/webp")
+    {
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/octet-stream"),
+        );
+    }
+    response
 }
 
 fn query_params(query: Option<&str>) -> Result<HashMap<String, String>, ApiError> {

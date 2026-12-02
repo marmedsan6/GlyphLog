@@ -18,6 +18,24 @@ scripts=("$@")
 
 export GLYPHLOG_PARITY_SECRET="glyphlog-parity-fixture-key-only-2026"
 work_dir="$(mktemp -d)"
+mkdir -p "$work_dir/rust"
+host_work_dir="$work_dir"
+command -v cygpath >/dev/null && host_work_dir="$(cygpath -m "$work_dir")"
+export GLYPHLOG_PARITY_PYTHON_UPLOADS="$host_work_dir/uploads"
+export GLYPHLOG_PARITY_RUST_UPLOADS="$host_work_dir/rust/uploads"
+# Elige una zona en la que la fecha civil difiera de la de los procesos.
+read -r rust_tz GLYPHLOG_PARITY_PG_TZ < <("$python_bin" - <<'PY' | tr -d '\r'
+from datetime import datetime, timedelta, timezone
+
+local = datetime.now().astimezone()
+offset = local.strftime("%z")
+rust_tz = "PAR" + ("-" if offset[0] == "+" else "+") + offset[1:3] + ":" + offset[3:5]
+pg_zone = "Etc/GMT+12" if local.astimezone(timezone(timedelta(hours=-12))).date() != local.date() \
+    else "Pacific/Kiritimati"
+print(rust_tz, pg_zone)
+PY
+)
+export GLYPHLOG_PARITY_PG_TZ
 uvicorn_pid=""
 
 cleanup() {
@@ -30,7 +48,8 @@ trap cleanup EXIT
 docker rm -f "$rust_name" "$pg_name" >/dev/null 2>&1 || true
 docker run --rm -d --name "$pg_name" \
   -e POSTGRES_USER=glyphlog -e POSTGRES_PASSWORD=glyphlog-parity-local \
-  -e POSTGRES_DB=glyphlog_python -p 127.0.0.1::5432 postgres:15-alpine >/dev/null
+  -e POSTGRES_DB=glyphlog_python -p 127.0.0.1::5432 postgres:15-alpine \
+  -c "timezone=$GLYPHLOG_PARITY_PG_TZ" >/dev/null
 until docker exec "$pg_name" pg_isready -h 127.0.0.1 -U glyphlog >/dev/null 2>&1; do sleep 1; done
 docker exec "$pg_name" createdb -U glyphlog glyphlog_rust
 port="$(docker port "$pg_name" 5432/tcp | head -1 | cut -d: -f2)"
@@ -59,13 +78,13 @@ bash "$root/scripts/migration/cargo.sh" build --release --locked \
 
 # Rust corre en un contenedor; alcanza Postgres por el puerto publicado en el host.
 MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
-  -v glyphlog-rust-target:/target -w /tmp \
+  -v glyphlog-rust-target:/target -v "$host_work_dir/rust:/parity" -w /parity \
   -p 127.0.0.1:18452:18452 \
   -e DATABASE_URL="postgresql://${creds}@host.docker.internal:${port}/glyphlog_rust" \
   -e SECRET_KEY="$GLYPHLOG_PARITY_SECRET" -e ALGORITHM=HS256 \
   -e ACCESS_TOKEN_EXPIRE_MINUTES=42 -e RATE_LIMIT_REGISTER=12/minute -e RATE_LIMIT_LOGIN=12/minute \
   -e GOOGLE_CLIENT_ID="$GLYPHLOG_PARITY_GOOGLE_CLIENT_ID" \
-  -e GLYPHLOG_RUST_BIND=0.0.0.0:18452 \
+  -e GLYPHLOG_RUST_BIND=0.0.0.0:18452 -e TZ="$rust_tz" -e PGTZ="$GLYPHLOG_PARITY_PG_TZ" \
   "$image" /target/release/glyphlog-api-rust >/dev/null
 
 # Catálogo vacío para que la comparación no dependa de proveedores externos.

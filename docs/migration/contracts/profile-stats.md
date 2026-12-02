@@ -1,10 +1,10 @@
 # Contrato de comportamiento Python: perfil y estadísticas
 
-Fuente: código Python actual de GlyphLog. Todas las rutas de citas son relativas a la raíz del repo `C:/Users/mario/OneDrive/Escritorio/Gestiones/Mias/GlyphLog`, formato `ruta:línea`. Las librerías se leyeron en `apps/api/.venv/Lib/site-packages` (versiones de `apps/api/requirements.txt`: FastAPI 0.136.3, Pydantic 2.13.4, Pillow 11.2.1, asyncpg 0.31.0). Nada se ha ejecutado contra una base de datos ni se han lanzado tests; los puntos marcados como UNCLEAR o NOT FOUND son lo que no se pudo confirmar leyendo el código.
+Fuente: código Python de GlyphLog y [comparación HTTP con PostgreSQL y Pillow](../../../scripts/migration/profile_stats_parity.py). Las citas `ruta:línea` son relativas a la raíz del repositorio. La referencia usa FastAPI 0.136.3, Pydantic 2.13.4, Pillow 11.2.1 y asyncpg 0.31.0.
 
 Rutas documentadas: 5 (4 de perfil en `/api/v1/users/me`, 1 de estadísticas en `/api/v1/stats/overview`).
 
-Convención: "422 (Pydantic)" significa que el cuerpo o los parámetros fallan la validación de FastAPI/Pydantic. El handler global de `apps/api/app/main.py:73-83` devuelve `{"detail": "<msg1>; <msg2>"}` usando solo el campo `msg` de cada error (`main.py:79-82`). Los textos `msg` de Pydantic son las plantillas en inglés de `pydantic_core` (confirmadas en `apps/api/.venv/Lib/site-packages/pydantic_core/_pydantic_core.cp311-win_amd64.pyd`), no ejecutadas.
+Convención: "422 (Pydantic)" significa que el cuerpo o los parámetros fallan la validación de FastAPI/Pydantic. El handler global de `apps/api/app/main.py:73-83` devuelve `{"detail": "<msg1>; <msg2>"}` usando solo el campo `msg` de cada error (`main.py:79-82`).
 
 ---
 
@@ -22,7 +22,7 @@ Ningún límite de tasa (rate limit) aplica a estas rutas (ver S.8).
 ### S.2 Autenticación JWT de usuario (`apps/api/app/core/security.py`)
 
 - Esquema: `OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")` (`security.py:16`). Sin cabecera `Authorization: Bearer <token>` FastAPI responde 401 `"Not authenticated"` (`apps/api/.venv/Lib/site-packages/fastapi/security/oauth2.py:419-420, 539`, comportamiento de la librería).
-- `decode_access_token` (`security.py:58-80`): `jwt.decode(token, secret_key, algorithms=[algorithm])` (HS256). Expirado -> 401 `"Token expirado"` (`security.py:69-74`). Cualquier `jwt.InvalidTokenError` (incluye un device token `dt_...`, que no es un JWT) -> 401 `"Token inválido"` (`security.py:75-80`). Inferencia: `jwt.DecodeError` hereda de `InvalidTokenError`; no ejecutado.
+- `decode_access_token` (`security.py:58-80`): `jwt.decode(token, secret_key, algorithms=[algorithm])` (HS256). Expirado -> 401 `"Token expirado"` (`security.py:69-74`). Cualquier `jwt.InvalidTokenError`, incluido el fallo al decodificar un device token `dt_...`, produce 401 `"Token inválido"` (`security.py:75-80`).
 - `get_current_user` (`security.py:83-123`), la dependencia que usan **todas** las rutas de perfil:
   - `sub` ausente o vacío -> 401 `"Token inválido: falta el subject"` (`security.py:97-102`).
   - `sub` no es UUID -> 401 `"Token inválido: subject no es un UUID válido"` (`security.py:104-111`).
@@ -48,7 +48,7 @@ Ningún límite de tasa (rate limit) aplica a estas rutas (ver S.8).
 - `HTTPException` (incluidas las de perfil/estadísticas) -> `JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})` (`main.py:51-57`). **No se reenvían `exc.headers`**, así que `WWW-Authenticate` no llega al cliente aunque se defina (`security.py:72-79`, etc.).
 - `RequestValidationError` -> 422, `{"detail": "<msg>; <msg>"}` (`main.py:73-83`).
 - Cualquier otra excepción no capturada -> 500, `{"detail": "Internal server error"}` o traceback si `DEBUG=true` (`main.py:86-93`). Incluye `IntegrityError` de SQLAlchemy y errores de disco no capturados.
-- El orden de errores para una petición sin token y con cuerpo inválido: FastAPI resuelve primero las dependencias (`apps/api/.venv/Lib/site-packages/fastapi/dependencies/utils.py:628-662`) y valida el cuerpo después (`utils.py:706-712`). Una excepción de la dependencia de auth se propaga antes que el 422. Conclusión de lectura de código, no ejecutada.
+- Ante campos inválidos o ausentes sin JWT, la dependencia de autenticación devuelve 401 antes de la validación de campos. El parser se ejecuta antes de esa dependencia. JSON malformado produce 422 `"JSON decode error"` y multipart sin boundary produce 400 `"Missing boundary in multipart."` incluso sin JWT.
 
 ### S.5 Sesión de base de datos (`apps/api/app/core/database.py`)
 
@@ -104,6 +104,7 @@ Ningún límite de tasa (rate limit) aplica a estas rutas (ver S.8).
 - `_uploads_dir = Path("uploads")`, creado al importar (`main.py:119-120`).
 - `app.mount("/uploads", StaticFiles(directory="uploads"), name="uploads")` (`main.py:121`). Ruta relativa al directorio de trabajo del proceso.
 - Se sirve sin autenticación. Ningún middleware ni dependencia protege `/uploads`.
+- Starlette deduce el tipo MIME de la tabla del entorno. Sirvió el archivo WebP como `application/octet-stream` en la referencia de Windows sin el registro `.webp`. La imagen local de FastAPI también carece de ese registro.
 - En Docker: `WORKDIR /app` (`apps/api/Dockerfile:7`). Volumen de desarrollo `./apps/api/uploads:/app/uploads` (`docker-compose.yml:37`, `docker-compose.dev.yml:52`). Producción: volumen nombrado `uploads:/app/uploads` (`docker-compose.prod.yml:45`, `:82`).
 
 ### S.10 Constantes de subida (`apps/api/app/core/uploads.py`)
@@ -130,7 +131,7 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
 - `apps/api/tests/routers/test_stats.py`: 4 tests (ver Ruta 5).
 - `apps/api/tests/services/test_profile_service.py`: 12 tests, con `ProfileRepository` mockeado (`AsyncMock`). Ver Ruta 2 y H-1.
 - `apps/api/tests/services/test_stats_service.py`: 11 tests, con sesión real (`db_session`).
-- La subida de avatar (`test_profile.py:190-218`) ejecuta `save_avatar` real con un PNG 1x1, sin mock. No hay tests de JPEG, WebP ni de tamaño máximo (ver U-3).
+- La subida de avatar (`test_profile.py:190-218`) ejecuta `save_avatar` real con un PNG 1x1, sin mock. El arnés de paridad añade JPEG, WebP y límites de tamaño (ver U-3).
 
 ---
 
@@ -185,10 +186,10 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
      - `max_length=500` (`schemas/profile.py:199`). Se aplica al valor **sin recortar** (las restricciones de `Field` se evalúan antes del validador `after`).
      - Validador `strip_bio` (`schemas/profile.py:210-217`): `None` -> `None` (`:213-214`); si `v.strip()` queda vacío -> `None` (`:215-217`); si no, devuelve el valor recortado.
    - **Omitido vs null vs vacío:**
-     - Omitido, `null`, `""` y solo espacios producen `None` en el esquema (`schemas/profile.py:190`, `:214`, `:216`).
+     - Omitir un campo o pasarle `null` produce `None`. En `bio`, `""` y solo espacios también producen `None`. En `username`, esos valores dan 422 por longitud o patrón.
      - En el servicio, `username is None` no provoca comprobación ni cambio (`profile_service.py:87-88`).
      - En el repositorio, `username is None` y `bio is None` no escriben nada (`profile_repository.py:155-158`).
-     - Resultado: **ni omitir ni enviar `null` ni enviar `""` cambia el valor almacenado**. No hay forma de borrar `username` ni `bio` (ver H-1 y H-2).
+     - Resultado: los campos que llegan como `None` conservan su valor almacenado. No hay forma de borrar `username` ni `bio` (ver H-1 y H-2).
 
 3. **Lógica** (`profile_service.py:79-100`):
    1. Carga el usuario por id (`profile_repository.py:146`). Si no existe -> 404 (`profile_service.py:81-85`).
@@ -204,8 +205,7 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
      - `username` > 20 caracteres: `String should have at most {max_length} characters`.
      - `username` con caracteres fuera del patrón: `String should match pattern '^[a-zA-Z0-9_]+$'`.
      - `bio` > 500 caracteres (contando el valor original, sin recortar): `String should have at most 500 characters`.
-     - Tipo incorrecto (p. ej. número en `username`): mensaje de tipo de Pydantic (no verificado; UNCLEAR U-4).
-     - Textos de plantilla de pydantic_core (no ejecutado). Ver U-4.
+     - Tipo incorrecto (p. ej. número en `username`): `Input should be a valid string`. Los errores se ordenan por campo, primero `username` y luego `bio`, aunque el cuerpo los envíe en otro orden.
    - **401** del JWT (S.2).
    - **404** `"Usuario no encontrado"` (`profile_service.py:82-85`). Inalcanzable en la práctica, igual que la Ruta 1.
    - **409** `"Este nombre de usuario ya está en uso"` (`profile_service.py:90-93`). Se lanza si `ProfileRepository.username_exists` devuelve `True`. La consulta es `SELECT users.id FROM users WHERE users.username ILIKE :param` (`profile_repository.py:150`), con `scalar_one_or_none()` (`:152`). Ver H-3 y H-4 para los fallos de esta consulta.
@@ -215,8 +215,7 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
 6. **Efectos secundarios:**
    - `SELECT` de `users` por id (`profile_repository.py:146`).
    - Si se pide cambiar `username` a un valor distinto del actual: `SELECT id FROM users WHERE username ILIKE <valor>` (`profile_repository.py:150`).
-   - `UPDATE users SET username = :u, updated_at = now()` si `username` no es `None` (`profile_repository.py:155-156`). `updated_at` se actualiza por `onupdate=func.now()` (`models/base.py:19-23`).
-   - `UPDATE users SET bio = :b, updated_at = now()` si `bio` no es `None` (`profile_repository.py:157-158`).
+   - El `UPDATE` escribe los campos no nulos cuyo valor cambió (`profile_repository.py:155-158`). `updated_at` se actualiza por `onupdate=func.now()` (`models/base.py:19-23`). Si todos los valores se conservan, también se conserva `updated_at`.
    - `commit()` y `refresh()` (`profile_repository.py:159-160`) siempre.
    - Sin llamadas externas.
 
@@ -235,7 +234,7 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
    - Sin `Content-Type` del archivo validado: el tipo que declare el cliente se ignora (S.11).
    - Tamaño máximo: **2 MiB = 2 097 152 bytes** (`uploads.py:17`), comparado con `>` (`uploads.py:62`).
    - Tipos aceptados por firma binaria: **JPEG, PNG, WebP** (S.11, `uploads.py:42-50`).
-   - Sin campos extra en el formulario.
+   - Los demás campos del formulario se ignoran.
 
 3. **Respuesta:** `200 OK`, `response_model=AvatarUploadResponse` (`profile.py:33`; `schemas/profile.py:220-221`):
    - `avatar_url`: `str` = `"/uploads/avatars/{user_id}.webp"` (ruta relativa). Se construye con `_avatar_url(updated_user)` (`profile_service.py:118`, `:53`) a partir de `avatar_filename` = `f"{user_id}.webp"`.
@@ -251,8 +250,8 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
       - Procesado con Pillow (`uploads.py:92-99`):
         - `Image.open(BytesIO(content))` y `convert("RGB")` (`uploads.py:93-94`). Cualquier excepción -> 422 (`uploads.py:95-99`).
         - **No hay redimensionado, recorte ni cambio de dimensiones.** Las dimensiones de salida son las de entrada.
-        - Se conserva solo el primer fotograma de imágenes animadas (`Image.open` y `convert` cargan el primer frame; comportamiento de Pillow, no ejecutado).
-        - La transparencia se pierde al pasar a RGB: `convert("RGB")` descarta el canal alfa (comportamiento de Pillow, no ejecutado).
+        - Se conserva solo la imagen inicial. Comprobado con PNG animado y WebP animado de dos fotogramas. GIF se rechaza por firma.
+        - `convert("RGB")` descarta el canal alfa. El color de una región semitransparente se conserva dentro de la tolerancia de la compresión.
       - Nombre de fichero: `f"{user_id}.webp"` (`uploads.py:101`). Ruta: `AVATAR_DIR / filename` (`uploads.py:102`) = `uploads/avatars/{user_id}.webp`.
       - Escritura: `rgb_image.save(filepath, format="WEBP", quality=85, method=6)` (`uploads.py:104`).
         - Formato de salida: **WebP, calidad 85, método 6**, con pérdida (no `lossless`).
@@ -277,7 +276,7 @@ El `Content-Type` declarado por el cliente y el nombre de fichero **no se leen**
    - Lectura de `users` por id (`profile_repository.py:146`).
    - **Borrado de fichero** `uploads/avatars/<avatar_filename anterior>` si existía (`uploads.py:109-113`). Ocurre **antes** de validar la nueva imagen.
    - **Escritura de fichero** `uploads/avatars/{user_id}.webp` (`uploads.py:104`). Si ya existía un fichero con ese nombre (avatar previo del mismo usuario), se sobrescribe. Como el nombre es fijo por usuario, el borrado previo y la escritura afectan al mismo nombre cuando el avatar anterior ya era `{user_id}.webp`.
-   - `UPDATE users SET avatar_filename = '{user_id}.webp', updated_at = now()` (`profile_repository.py:164`), `commit()` (`:165`), `refresh()` (`:166`).
+   - Si cambia el nombre en BD, se escribe `avatar_filename = '{user_id}.webp'` y se actualiza `updated_at`. La sustitución con el mismo nombre cambia el archivo y conserva `updated_at` en BD. Se ejecutan `commit()` y `refresh()` (`profile_repository.py:163-167`).
    - Sin llamadas externas.
    - Directorio: `uploads/avatars` relativo al directorio de trabajo (`uploads.py:13`), con el montaje `/uploads` de S.9.
 
@@ -475,9 +474,9 @@ Comportamiento que parece un error o un riesgo. No son cambios de contrato, pero
 - **H-1 (bio no se puede borrar).** `UserProfileUpdate.strip_bio` convierte `""` y `"   "` en `None` (`apps/api/app/schemas/profile.py:213-217`). El repositorio solo escribe si `bio is not None` (`apps/api/app/repositories/profile_repository.py:157-158`). Resultado: `PATCH {"bio": ""}` y `{"bio": "   "}` no cambian la bio, aunque el comentario de `schemas/profile.py:216` dice "Permitir string vacío explícitamente para limpiar la bio". El test `apps/api/tests/services/test_profile_service.py:141-157` ("clear bio") mockea el repositorio, así que no detecta el fallo.
 - **H-2 (username no se puede borrar y omitido = null).** Ni omitir ni `null` cambian `username` o `bio` (`profile_service.py:87-88`, `profile_repository.py:155-158`). No hay forma de volver `username` a NULL. Ver también el punto de `null` frente a omitido en Ruta 2.
 - **H-3 (ILIKE con comodín `_`).** `username_exists` usa `User.username.ilike(username)` (`profile_repository.py:150`). En ILIKE, `_` es comodín de un carácter, y el patrón de `username` permite `_` (`schemas/profile.py:194`). Ejemplo: pedir `a_c` da 409 si existe `abc`. Riesgo de falso 409.
-- **H-4 (MultipleResultsFound -> 500).** `scalar_one_or_none()` (`profile_repository.py:152`) lanza `MultipleResultsFound` si la consulta `ILIKE` de H-3 devuelve más de una fila (por ejemplo `___` con dos usuarios de 3 caracteres en `username`). El resultado es 500 `"Internal server error"` (`main.py:86-93`). Lectura de código; no reproducido.
+- **H-4 (MultipleResultsFound -> 500).** `scalar_one_or_none()` (`profile_repository.py:152`) lanza `MultipleResultsFound` si la consulta `ILIKE` de H-3 devuelve más de una fila. La prueba `patch-multiple-matches` siembra dos usuarios con un nombre de tres caracteres y confirma el 500 `"Internal server error"` para `___`.
 - **H-5 (carrera de unicidad -> 500).** La comprobación de `username_exists` no es atómica con el `UPDATE`. Dos peticiones simultáneas pueden pasar la comprobación; la segunda falla en `commit()` con `IntegrityError` de `ix_users_username_lower` (`user.py:78`) y el usuario recibe 500 genérico, no 409.
-- **H-6 (avatar: borrado antes de validar).** En `upload_avatar`, el archivo anterior se borra (`profile_service.py:110-112`) **antes** de `save_avatar` (`profile_service.py:114`), que es donde se valida formato y tamaño (`uploads.py:89`). Si la nueva imagen es inválida (422), el avatar anterior ya está borrado del disco mientras `users.avatar_filename` sigue apuntando a él. El `avatar_url` queda roto. Lo mismo ocurre si `unlink` falla en `delete_avatar` (`uploads.py:112-113`).
+- **H-6 (avatar: borrado antes de validar).** En `upload_avatar`, el archivo anterior se borra (`profile_service.py:110-112`) **antes** de `save_avatar` (`profile_service.py:114`), que es donde se valida formato y tamaño (`uploads.py:89`). Si la nueva imagen es inválida (422), el avatar anterior ya está borrado del disco mientras `users.avatar_filename` sigue apuntando a él. El `avatar_url` queda roto. Si el propio `unlink` falla, la operación se interrumpe antes del cambio en la BD.
 - **H-7 (avatar: lectura completa sin límite de streaming y sin límite de píxeles propio).**
   - `await file.read()` (`uploads.py:88`) carga todo el archivo en memoria antes de comprobar `MAX_AVATAR_SIZE` (`uploads.py:89`). No hay respuesta 413 ni límite de cuerpo en la capa de la app.
   - No hay límite de dimensiones propio. Pillow 11.2.1 avisa por encima de `MAX_IMAGE_PIXELS` (`PIL/Image.py:81`, 89 478 485 píxeles) y lanza error por encima del doble (`PIL/Image.py:3429-3441`). Una imagen de 2 MB con muchos píxeles puede consumir mucha memoria al decodificar y dará 422 solo si supera el doble.
@@ -487,7 +486,7 @@ Comportamiento que parece un error o un riesgo. No son cambios de contrato, pero
 - **H-11 (redondeo y ratings fuera de rango).**
   - `round()` de Python usa redondeo mitad hacia par (`stats_service.py:159`): `5.5 -> 6`, `6.5 -> 6`, `7.5 -> 8`, `8.5 -> 8`. Un usuario que espera redondeo "clásico" verá resultados distintos.
   - Un rating cuyo redondeo cae fuera de 1..10 desaparece de `rating_distribution` pero entra en `avg_rating` (`:112-115`). Fuera de alcance para la API (`schemas/entry.py:58` valida 1..10), pero sí si hay datos fuera de la API.
-- **H-12 (renovación de device token no se persiste en estadísticas).** `update_last_used` ejecuta el `UPDATE` sin `commit` (`apps/api/app/repositories/device_token_repository.py:122-133`) y `get_db` no hace commit (`apps/api/app/core/database.py:39-46`). Al cerrar la sesión, el `UPDATE` se revierte. Así, `last_used_at` y la renovación de 90 días de un device token no se guardan cuando se usa en `/stats/overview` (ni en otras rutas que usan la misma dependencia, fuera de alcance). El comentario de `device_token_repository.py:133` dice "se ejecuta tras la respuesta", que no coincide con el código. Lectura de código; no verificado en BD.
+- **H-12 (renovación de device token no se persiste en estadísticas).** `update_last_used` ejecuta el `UPDATE` sin `commit` (`apps/api/app/repositories/device_token_repository.py:122-133`) y `get_db` no hace commit (`apps/api/app/core/database.py:39-46`). Al cerrar la sesión, el `UPDATE` se revierte. Así, `last_used_at` y la renovación de 90 días de un device token no se guardan cuando se usa en `/stats/overview` (ni en otras rutas que usan la misma dependencia, fuera de alcance). El comentario de `device_token_repository.py:133` dice "se ejecuta tras la respuesta", que no coincide con el código. La sonda `stats-device-db` compara la fila antes y después y confirma que ambos valores se conservan.
 - **H-13 (zona horaria mezclada).** `datetime.now()` (naïve, zona local del proceso Python: `stats_service.py:178, 220`) se compara con `created_at` y `recorded_at` (timestamptz) y se usa para agrupar con `to_char` y `date()` en la zona de la sesión PostgreSQL (`:183, :205`). Si el proceso Python y PostgreSQL no comparten zona horaria, los meses, la ventana de 365 días y la racha pueden desplazarse. Ver U-1.
 - **H-14 (ventana de 365 días, no 12 meses).** `entries_by_month` usa `timedelta(days=365)` (`stats_service.py:178`), así que el primer mes puede ser parcial y no hay relleno de meses vacíos (`:181-189`).
 - **H-15 (carga completa en memoria).** `get_user_stats` carga todas las entradas del usuario (`stats_service.py:37-39`) y calcula en Python. El docstring de `stats.py:31` promete "<100ms con hasta 1000 entradas" sin medición en el código.
@@ -496,14 +495,11 @@ Comportamiento que parece un error o un riesgo. No son cambios de contrato, pero
 
 ---
 
-## UNCLEAR / NOT FOUND (resumen)
+## Resolución de dudas
 
-- **U-1 UNCLEAR zona horaria.** `datetime.now()` (naïve, zona local del proceso) en `stats_service.py:178, 220`; `to_char` y `date()` en la zona de sesión de PostgreSQL (`stats_service.py:183, 205`); no hay `SET TIME ZONE` ni `timezone` en `apps/api/app/core/database.py`. Además, la comparación `Entry.created_at >= <datetime naïve>` (`stats_service.py:186`) con asyncpg 0.31.0 depende de cómo asyncpg codifica un `datetime` naïve para `timestamptz`. No verificado; requiere la configuración real del servidor PostgreSQL.
-- **U-2 UNCLEAR orden exacto de validación** en `PATCH /me` cuando el token es válido y el cuerpo tiene varios errores: Pydantic acumula los errores de cada campo; el formato exacto no se ejecutó.
-- **U-3 NOT FOUND tests de JPEG/WebP, tamaño máximo y errores de Pillow en avatar.** No hay ningún test de subida de JPEG ni WebP, de tamaño máximo de 2 MB, ni del 422 de Pillow (`uploads.py:96-99`) en `apps/api/tests/routers/test_profile.py` ni en `apps/api/tests/services/test_profile_service.py`. El test de éxito (`test_profile.py:190-218`) ejecuta `save_avatar` real con PNG 1x1 y mockea el repositorio. El caso de formato (`test_profile.py:220-240`) solo comprueba 422. Los tests de servicio de avatar (`test_profile_service.py:163-209`) mockean `save_avatar` y `delete_avatar_file`.
-- **U-4 UNCLEAR textos de Pydantic.** Los `msg` de 422 para `username`, `bio` y campo `avatar` se toman de las plantillas de `pydantic_core` (`_pydantic_core.cp311-win_amd64.pyd`). El texto final no se ejecutó; en especial, la plantilla `Field required` y los mensajes de tipo.
-- **U-5 UNCLEAR MultipleResultsFound.** Que `scalar_one_or_none` falle en `profile_repository.py:152` depende de que la consulta ILIKE encuentre más de una fila (H-4). Sin ejecutar contra BD.
-- **U-6 UNCLEAR Pillow WebP y transparencia.** `convert("RGB")` sin composición sobre fondo (`uploads.py:94`) y el manejo del primer fotograma en GIF/WebP animado son comportamiento de Pillow 11.2.1, no ejecutado.
-- **U-7 UNCLEAR orden de dependencias FastAPI.** La conclusión de S.4 (401 antes que 422 sin token) se basa en `fastapi/dependencies/utils.py:628-712`; no ejecutada.
-- **NOT FOUND límite de tamaño en la capa HTTP** (`MAX_AVATAR_SIZE` solo se valida después de `file.read()`, `uploads.py:88-89`). No hay configuración de tamaño máximo de cuerpo en `apps/api/app/main.py` ni en `apps/api/app/core/config.py`.
-- **NOT FOUND ratelimit en perfil/estadísticas.** Ninguno en `routers/profile.py` ni `routers/stats.py`.
+- **U-1 · Zona horaria.** El límite de 365 días se interpreta en la zona local del proceso cuando asyncpg codifica el `datetime` naïve como `timestamptz`. Meses y fechas de los eventos se agrupan en la zona de sesión PostgreSQL. «Hoy» procede del reloj local del proceso. La sonda coloca entradas a ambos lados de los 365 días y del cambio de mes, y eventos a ambos lados de medianoche con fechas civiles distintas en el proceso y PostgreSQL.
+- **U-2 y U-4 · Validación.** Pydantic ordena los mensajes por campo del esquema y los concatena con `; `. Los tipos incorrectos de `username` y `bio` producen `Input should be a valid string`. Un avatar ausente o vacío como campo de texto produce `Field required`. Un campo de texto no vacío produce `Value error, Expected UploadFile, received: <class 'str'>`.
+- **U-3 · Subida.** La sonda cubre JPEG (incluido CMYK), PNG y WebP, exactitud del límite de 2 MiB, el rechazo a 2 MiB + 1 byte, firma inválida que prima sobre tamaño e imagen con firma válida pero dañada. Un PNG de 16384 × 1 se decodifica, pero la codificación WebP en Pillow falla con 500.
+- **U-5 · Consulta de nombre.** Dos coincidencias del comodín `_` producen 500 y conservan la fila en PostgreSQL.
+- **U-6 · Pillow.** PNG y WebP con alfa se convierten a RGB. APNG y WebP animado conservan la imagen inicial. La sonda comprueba formato, dimensiones y color de la salida decodificada.
+- **U-7 · Orden.** Los fallos del parser preceden al JWT. Las validaciones de los campos, incluidos los requeridos, se ejecutan tras la autenticación. Véase S.4.

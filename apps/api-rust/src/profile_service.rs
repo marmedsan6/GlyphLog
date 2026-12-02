@@ -1,0 +1,221 @@
+//! Lectura y edición del perfil con el contrato de FastAPI.
+
+use axum::body::Bytes;
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
+
+use crate::{
+    account_input::{body_object, trim_python},
+    auth::{self, JwtVerifier},
+    avatar,
+    error::ApiError,
+    profile_repository::{self, Profile},
+};
+
+const USER_MISSING: ApiError = ApiError::Missing("Usuario no encontrado");
+const USERNAME_CONFLICT: ApiError = ApiError::Conflict("Este nombre de usuario ya está en uso");
+
+#[derive(Serialize)]
+pub(crate) struct ProfileResponse {
+    id: Uuid,
+    email: String,
+    username: Option<String>,
+    avatar_url: String,
+    bio: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct AvatarResponse {
+    avatar_url: String,
+}
+
+struct Changes<'a> {
+    username: Option<String>,
+    bio: Option<&'a str>,
+}
+
+impl<'a> Changes<'a> {
+    fn parse(body: &'a Value) -> Result<Self, ApiError> {
+        let fields = body_object(body)?;
+        let username = optional_string(fields.get("username")).and_then(|value| {
+            value
+                .map(|name| {
+                    let length = name.chars().count();
+                    if length < 3 {
+                        Err("String should have at least 3 characters")
+                    } else if length > 20 {
+                        Err("String should have at most 20 characters")
+                    } else if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+                        Err("String should match pattern '^[a-zA-Z0-9_]+$'")
+                    } else {
+                        Ok(name.to_ascii_lowercase())
+                    }
+                })
+                .transpose()
+        });
+        let bio = optional_string(fields.get("bio")).and_then(|value| {
+            if value.is_some_and(|text| text.chars().count() > 500) {
+                return Err("String should have at most 500 characters");
+            }
+            Ok(value.map(trim_python).filter(|text| !text.is_empty()))
+        });
+        match (username, bio) {
+            (Ok(username), Ok(bio)) => Ok(Self { username, bio }),
+            (username, bio) => Err(ApiError::Invalid(
+                [username.err(), bio.err()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )),
+        }
+    }
+}
+
+fn optional_string(value: Option<&Value>) -> Result<Option<&str>, &'static str> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(value)) => Ok(Some(value.as_str())),
+        _ => Err("Input should be a valid string"),
+    }
+}
+
+impl Profile {
+    fn avatar_url(&self) -> String {
+        if let Some(filename) = self
+            .avatar_filename
+            .as_deref()
+            .filter(|name| !name.is_empty())
+        {
+            format!("/{}/{filename}", avatar::DIRECTORY)
+        } else {
+            format!(
+                "https://api.dicebear.com/9.x/pixel-art/svg?seed={}",
+                self.id
+            )
+        }
+    }
+
+    fn response(self) -> ProfileResponse {
+        ProfileResponse {
+            avatar_url: self.avatar_url(),
+            id: self.id,
+            email: self.email,
+            username: self.username,
+            bio: self.bio,
+        }
+    }
+}
+
+pub(crate) async fn get(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<ProfileResponse, ApiError> {
+    let mut db = pool.acquire().await?;
+    let id = auth::authenticate_jwt(&mut db, jwt, token).await?;
+    let profile = profile_repository::find(&mut db, id, false)
+        .await?
+        .ok_or(USER_MISSING)?;
+    Ok(profile.response())
+}
+
+pub(crate) async fn update(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    body: Value,
+) -> Result<ProfileResponse, ApiError> {
+    let mut tx = pool.begin().await?;
+    let id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let changes = Changes::parse(&body)?;
+    let current = profile_repository::find(&mut tx, id, false)
+        .await?
+        .ok_or(USER_MISSING)?;
+    // SQLAlchemy solo aplica onupdate cuando cambia algún valor. Null y bio vacía
+    // se omiten, por lo que también se conserva updated_at en esos casos.
+    let username = changes
+        .username
+        .as_deref()
+        .filter(|name| Some(*name) != current.username.as_deref());
+    let bio = changes
+        .bio
+        .filter(|text| Some(*text) != current.bio.as_deref());
+    if let Some(name) = username {
+        match profile_repository::username_matches(&mut tx, name).await? {
+            0 => (),
+            1 => return Err(USERNAME_CONFLICT),
+            _ => return Err(ApiError::Internal),
+        }
+    }
+    let result = if username.is_some() || bio.is_some() {
+        profile_repository::update(&mut tx, id, username, bio).await?
+    } else {
+        current
+    };
+    tx.commit().await?;
+    Ok(result.response())
+}
+
+pub(crate) async fn upload_avatar(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    file: Result<Option<Bytes>, ApiError>,
+) -> Result<AvatarResponse, ApiError> {
+    let mut tx = pool.begin().await?;
+    let id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let content = file?.ok_or_else(|| ApiError::Invalid("Field required".into()))?;
+    let profile = avatar_profile(&mut tx, id).await?;
+    // El borrado precede a la validación para conservar el estado que deja FastAPI
+    // si una sustitución falla: la BD sigue apuntando al nombre anterior.
+    let filename = avatar::save(id, content).await?;
+    let result = if profile.avatar_filename.as_deref() == Some(filename.as_str()) {
+        profile
+    } else {
+        profile_repository::update_avatar(&mut tx, id, Some(&filename)).await?
+    };
+    tx.commit().await?;
+    Ok(AvatarResponse {
+        avatar_url: result.avatar_url(),
+    })
+}
+
+pub(crate) async fn delete_avatar(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<ProfileResponse, ApiError> {
+    let mut tx = pool.begin().await?;
+    let id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let profile = avatar_profile(&mut tx, id).await?;
+    let result = if profile
+        .avatar_filename
+        .as_deref()
+        .is_some_and(|name| !name.is_empty())
+    {
+        profile_repository::update_avatar(&mut tx, id, None).await?
+    } else {
+        profile
+    };
+    tx.commit().await?;
+    Ok(result.response())
+}
+
+async fn avatar_profile(db: &mut PgConnection, id: Uuid) -> Result<Profile, ApiError> {
+    // El archivo tiene un nombre fijo por usuario. El bloqueo serializa las mutaciones
+    // de Rust sobre ese archivo mientras cambia la referencia en la BD.
+    let profile = profile_repository::find(db, id, true)
+        .await?
+        .ok_or(USER_MISSING)?;
+    if let Some(filename) = profile
+        .avatar_filename
+        .as_deref()
+        .filter(|name| !name.is_empty())
+    {
+        avatar::remove(filename).await?;
+    }
+    Ok(profile)
+}

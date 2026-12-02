@@ -75,7 +75,7 @@ pub(crate) fn google_token(value: Value) -> Result<String, ApiError> {
         .map_err(|detail| ApiError::Invalid(detail.into()))
 }
 
-fn body_object(value: &Value) -> Result<&Map<String, Value>, ApiError> {
+pub(crate) fn body_object(value: &Value) -> Result<&Map<String, Value>, ApiError> {
     value.as_object().ok_or_else(|| {
         let message = if value.is_null() {
             "Field required"
@@ -181,7 +181,7 @@ fn validate_password(password: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
-fn trim_python(value: &str) -> &str {
+pub(crate) fn trim_python(value: &str) -> &str {
     value.trim_matches(|c: char| c.is_whitespace() || matches!(c, '\u{001c}'..='\u{001f}'))
 }
 

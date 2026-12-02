@@ -11,21 +11,31 @@ use axum::{
 use crate::error::ApiError;
 
 pub(crate) const MAX_BODY_SIZE: usize = 12 * 1024 * 1024;
+const MAX_FORM_PARTS: usize = 1000;
+const MAX_TEXT_PART_BYTES: usize = 1024 * 1024;
 const BAD_FORM: ApiError = ApiError::BadRequest("There was an error parsing the body");
 
 #[derive(Default)]
 pub(crate) struct EntryForm {
     pub(crate) fields: HashMap<String, String>,
-    cover: Option<CoverField>,
+    file: Option<FileField>,
 }
 
-enum CoverField {
+enum FileField {
     File(Bytes),
     Text,
 }
 
 impl EntryForm {
     pub(crate) async fn read(request: Request) -> Result<Self, ApiError> {
+        Self::read_with_file(request, "cover_image", None).await
+    }
+
+    pub(crate) async fn read_with_file(
+        request: Request,
+        file_field: &str,
+        retain_bytes: Option<usize>,
+    ) -> Result<Self, ApiError> {
         let content_type = request
             .headers()
             .get(header::CONTENT_TYPE)
@@ -42,11 +52,11 @@ impl EntryForm {
                 .map_err(|_| BAD_FORM)?;
             let mut fields: HashMap<String, String> =
                 serde_urlencoded::from_bytes(&bytes).map_err(|_| BAD_FORM)?;
-            let cover = fields
-                .remove("cover_image")
+            let file = fields
+                .remove(file_field)
                 .filter(|text| !text.is_empty())
-                .map(|_| CoverField::Text);
-            return Ok(Self { fields, cover });
+                .map(|_| FileField::Text);
+            return Ok(Self { fields, file });
         }
 
         if !content_type.eq_ignore_ascii_case("multipart/form-data") {
@@ -57,14 +67,59 @@ impl EntryForm {
             .await
             .map_err(|_| ApiError::BadRequest("Missing boundary in multipart."))?;
         let mut form = Self::default();
-        while let Some(field) = multipart.next_field().await.map_err(|_| BAD_FORM)? {
+        let mut files = 0;
+        let mut fields = 0;
+        while let Some(mut field) = multipart.next_field().await.map_err(|_| BAD_FORM)? {
             let name = field.name().ok_or(BAD_FORM)?.to_owned();
             let file = field.file_name().is_some();
-            if name == "cover_image" && file {
-                form.cover = Some(CoverField::File(field.bytes().await.map_err(|_| BAD_FORM)?));
-            } else if name == "cover_image" {
-                form.cover = (!field.text().await.map_err(|_| BAD_FORM)?.is_empty())
-                    .then_some(CoverField::Text);
+            if retain_bytes.is_some() {
+                if file {
+                    files += 1;
+                    if files > MAX_FORM_PARTS {
+                        return Err(ApiError::BadRequest(
+                            "Too many files. Maximum number of files is 1000.",
+                        ));
+                    }
+                } else {
+                    fields += 1;
+                    if fields > MAX_FORM_PARTS {
+                        return Err(ApiError::BadRequest(
+                            "Too many fields. Maximum number of fields is 1000.",
+                        ));
+                    }
+                    // FastAPI descarta los campos extra tras aplicar los límites del parser.
+                    let mut size = 0;
+                    while let Some(chunk) = field.chunk().await.map_err(|_| BAD_FORM)? {
+                        size += chunk.len();
+                        if size > MAX_TEXT_PART_BYTES {
+                            return Err(ApiError::BadRequest(
+                                "Part exceeded maximum size of 1024KB.",
+                            ));
+                        }
+                    }
+                    if name == file_field {
+                        form.file = (size > 0).then_some(FileField::Text);
+                    }
+                    continue;
+                }
+            }
+            if name == file_field && file {
+                let bytes = if let Some(limit) = retain_bytes {
+                    // Basta conservar la firma y un byte más que el máximo. Se consume el
+                    // multipart completo para detectar fallos de sintaxis antes del JWT.
+                    let mut retained = Vec::new();
+                    while let Some(chunk) = field.chunk().await.map_err(|_| BAD_FORM)? {
+                        let keep = (limit - retained.len()).min(chunk.len());
+                        retained.extend_from_slice(&chunk[..keep]);
+                    }
+                    Bytes::from(retained)
+                } else {
+                    field.bytes().await.map_err(|_| BAD_FORM)?
+                };
+                form.file = Some(FileField::File(bytes));
+            } else if name == file_field {
+                form.file = (!field.text().await.map_err(|_| BAD_FORM)?.is_empty())
+                    .then_some(FileField::Text);
             } else if !file {
                 form.fields
                     .insert(name, field.text().await.map_err(|_| BAD_FORM)?);
@@ -73,11 +128,11 @@ impl EntryForm {
         Ok(form)
     }
 
-    pub(crate) fn take_cover(&mut self) -> Result<Option<Bytes>, ApiError> {
-        match self.cover.take() {
-            Some(CoverField::File(content)) => Ok(Some(content)),
+    pub(crate) fn take_file(&mut self) -> Result<Option<Bytes>, ApiError> {
+        match self.file.take() {
+            Some(FileField::File(content)) => Ok(Some(content)),
             None => Ok(None),
-            Some(CoverField::Text) => Err(ApiError::Invalid(
+            Some(FileField::Text) => Err(ApiError::Invalid(
                 "Value error, Expected UploadFile, received: <class 'str'>".into(),
             )),
         }

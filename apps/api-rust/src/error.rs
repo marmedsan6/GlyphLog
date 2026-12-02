@@ -20,6 +20,7 @@ pub(crate) enum ApiError {
     Invalid(String),
     Internal,
     UploadPermissions,
+    AvatarPermissions,
 }
 
 #[derive(Serialize)]
@@ -52,6 +53,10 @@ impl IntoResponse for ApiError {
             Self::UploadPermissions => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "Error de permisos al crear directorio de uploads. Contacta al administrador.",
+            ),
+            Self::AvatarPermissions => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Error de permisos al crear directorio de avatares. Contacta al administrador.",
             ),
         };
         (status, Json(ErrorBody { detail })).into_response()

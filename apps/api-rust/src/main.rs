@@ -38,10 +38,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
         google_client_id: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
         google_jwks_url: env::var("GOOGLE_JWKS_URL").unwrap_or(defaults.google_jwks_url),
     };
-    let pool = PgPoolOptions::new()
-        .max_connections(15)
-        .connect(&database_url)
-        .await?;
+    let mut pool_options = PgPoolOptions::new().max_connections(15);
+    if let Ok(zone) = env::var("PGTZ") {
+        // SQLx inicia la sesión en UTC. Las agrupaciones de estadísticas necesitan
+        // la misma zona de sesión que usa FastAPI en el despliegue.
+        pool_options = pool_options.after_connect(move |conn, _| {
+            let zone = zone.clone();
+            Box::pin(async move {
+                sqlx::query("SELECT set_config('TimeZone', $1, false)")
+                    .bind(zone)
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        });
+    }
+    let pool = pool_options.connect(&database_url).await?;
     let address = env::var("GLYPHLOG_RUST_BIND").unwrap_or_else(|_| "127.0.0.1:8001".into());
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("GlyphLog Rust escucha en {}", listener.local_addr()?);

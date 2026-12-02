@@ -108,6 +108,14 @@ La primera ejecución prueba Google sin configurar y la segunda comprueba el rec
 
 Rust lee `ACCESS_TOKEN_EXPIRE_MINUTES`, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LOGIN` y `GOOGLE_CLIENT_ID`. `GOOGLE_JWKS_URL` permite sustituir la URL pública por un servidor de pruebas. Los resultados y diferencias están registrados en la [tarea de cuenta](../tasks/REFACTOR-rust-cuenta.md).
 
+## Comparar perfil, avatares y estadísticas
+
+```bash
+bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py account_parity.py profile_stats_parity.py
+```
+
+La comparación decodifica avatares en directorios temporales separados y siembra entradas y eventos alrededor de los cambios de día y mes. El corte de 365 días y «hoy» usan la zona del proceso. PostgreSQL agrupa los meses y las fechas de eventos con la zona de sesión. Configura `TZ` y, si FastAPI usa una zona SQL distinta de UTC, `PGTZ` para que Rust mantenga esos valores. [Tarea de perfil y estadísticas](../tasks/REFACTOR-rust-perfil-stats.md)
+
 ## Leer el código con Aprende Rust
 
 - Sigue cómo se propaga un error de dominio hasta la respuesta HTTP. [Result y `?`](https://aprenderust.dev/manejo-de-errores)
