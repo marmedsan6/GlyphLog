@@ -61,9 +61,11 @@ brave \
 7. Ingresa el código en el popup
 8. Confirma → el token se guarda automáticamente
 
-### Flujo 2: Testing Rápido con Debug Token (Para Desarrollo)
+### Flujo 2: Testing Rápido con un token local (Para Desarrollo)
 
-Si solo quieres probar la detección rápidamente:
+Si solo quieres probar la detección rápidamente, escribe el token directamente en
+`chrome.storage.local` desde la página del popup. El popup ya no lee tokens de
+`localStorage`: ese atajo de depuración se retiró del código de producción.
 
 ```bash
 python3 << 'EOF'
@@ -74,21 +76,25 @@ import subprocess
 
 # Usa un device token temporal generado para tu entorno local.
 # No reutilices ni comitees tokens reales.
-DEBUG_TOKEN = "<TOKEN_TEMPORAL_LOCAL>"
+LOCAL_TOKEN = "<TOKEN_TEMPORAL_LOCAL>"
 
 result = subprocess.run(["curl", "-s", "http://127.0.0.1:9333/json"], capture_output=True, text=True)
-data = json.loads(result.stdout)
-page_id = data[0]["id"]
+pages = json.loads(result.stdout)
+# Abre antes el popup (chrome-extension://<id>/popup.html) en una pestaña:
+# solo las páginas de la extensión tienen acceso a chrome.storage.
+popup = next(p for p in pages if p["url"].startswith("chrome-extension://") and "popup" in p["url"])
 
 async def inject():
-    ws_url = f"ws://127.0.0.1:9333/devtools/page/{page_id}"
+    ws_url = popup["webSocketDebuggerUrl"]
     async with websockets.connect(ws_url, ping_interval=None) as ws:
-        msg = {"id": 1, "method": "Runtime.evaluate", "params": {
-            "expression": f"localStorage.setItem('__glyphlog_debug_token', '{DEBUG_TOKEN}')"
-        }}
+        expression = (
+            "chrome.storage.local.set({device_token: %s, device_name: 'Local Device'})"
+            % json.dumps(LOCAL_TOKEN)
+        )
+        msg = {"id": 1, "method": "Runtime.evaluate", "params": {"expression": expression}}
         await ws.send(json.dumps(msg))
         await ws.recv()
-        print("✅ Debug token injected")
+        print("✅ Token guardado; recarga el popup")
 
 asyncio.run(inject())
 EOF
