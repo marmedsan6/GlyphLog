@@ -54,20 +54,19 @@ services:
       - ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
     depends_on:
-      api-python:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
-  api-python:
+  migrations:
+    profiles: [migrations]
     build:
       context: ./apps/api
       dockerfile: Dockerfile
-    container_name: glyphlog-dev-api-python
     user: root
-    command: sh -ec 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload'
+    command: alembic upgrade head
     healthcheck:
-      interval: 5s
-      start_period: 60s
+      disable: true
     volumes:
       - ./apps/api:/app
       - /app/.venv
@@ -81,7 +80,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    restart: unless-stopped
 
   api-gateway:
     image: nginx:alpine

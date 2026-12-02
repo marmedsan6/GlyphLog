@@ -13,8 +13,8 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 python_bin="${PYTHON:-$root/apps/api/.venv/Scripts/python.exe}"
 [ -x "$python_bin" ] || python_bin="$root/apps/api/.venv/bin/python"
 image="glyphlog-rust-dev:1.99"
-pg_name="glyphlog-rust-parity"
-rust_name="glyphlog-rust-parity-server"
+pg_name="glyphlog-rust-parity-$$"
+rust_name="glyphlog-rust-parity-server-$$"
 scripts=("$@")
 [ ${#scripts[@]} -gt 0 ] || scripts=(entries_parity.py collection_parity.py)
 
@@ -51,7 +51,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker rm -f "$rust_name" "$pg_name" >/dev/null 2>&1 || true
 docker run --rm -d --name "$pg_name" \
   -e POSTGRES_USER=glyphlog -e POSTGRES_PASSWORD=glyphlog-parity-local \
   -e POSTGRES_DB=glyphlog_python -p 127.0.0.1::5432 postgres:15-alpine \
@@ -99,20 +98,18 @@ export AWS_SECRET_ACCESS_KEY=glyphlog-parity-aws
 export AWS_SESSION_TOKEN=glyphlog-parity-aws
 export AWS_EC2_METADATA_DISABLED=true
 export AWS_ENDPOINT_URL_BEDROCK_RUNTIME=http://127.0.0.1:18454
-export BEDROCK_MODEL_ID=us.anthropic.fixture-haiku-v1:0
+export BEDROCK_MODEL_ID=us.anthropic.claude-haiku-4-5-fixture-v1:0
 export BEDROCK_REGION=us-east-1
+export LANGGRAPH_DEFAULT_RECURSION_LIMIT=5
 export YOUTUBE_API_KEY=glyphlog-parity-youtube
 if [ "${GLYPHLOG_PARITY_YOUTUBE_MODE:-}" = "unconfigured" ]; then
   export YOUTUBE_API_KEY=""
 fi
 export GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS=400
 export GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS=400
-unset AWS_PROFILE AWS_DEFAULT_PROFILE
+unset AWS_PROFILE AWS_DEFAULT_PROFILE AWS_BEARER_TOKEN_BEDROCK
 export AWS_CONFIG_FILE="$host_work_dir/aws-config-fixture"
 export AWS_SHARED_CREDENTIALS_FILE="$host_work_dir/aws-credentials-fixture"
-
-bash "$root/scripts/migration/cargo.sh" build --release --locked \
-  --manifest-path apps/api-rust/Cargo.toml
 
 "$python_bin" "$root/scripts/migration/import_parity.py" --serve >"$work_dir/llm.log" 2>&1 &
 llm_pid=$!
@@ -136,6 +133,11 @@ curl -fsS http://127.0.0.1:18454/requests >/dev/null || {
   exit 1
 }
 
+urls=(http://127.0.0.1:18451/health)
+if [ "${GLYPHLOG_PARITY_REFERENCE_ONLY:-0}" != "1" ]; then
+  bash "$root/scripts/migration/cargo.sh" build --release --locked \
+    --manifest-path apps/api-rust/Cargo.toml
+  urls+=(http://127.0.0.1:18452/health)
 # Rust corre en un contenedor; alcanza Postgres por el puerto publicado en el host.
 MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -v glyphlog-rust-target:/target -v "$host_work_dir/rust:/parity" -w /parity \
@@ -150,6 +152,7 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_EC2_METADATA_DISABLED \
   -e AWS_ENDPOINT_URL_BEDROCK_RUNTIME=http://host.docker.internal:18454 \
   -e BEDROCK_MODEL_ID -e BEDROCK_REGION \
+  -e GLYPHLOG_BEDROCK_CHAT_READ_TIMEOUT_MS=900 -e LANGGRAPH_DEFAULT_RECURSION_LIMIT \
   -e YOUTUBE_API_KEY -e GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS -e GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS \
   -e YOUTUBE_DATA_API_BASE_URL=http://host.docker.internal:18454/youtube/v3/ \
   -e YOUTUBE_TRANSCRIPT_BASE_URL=http://host.docker.internal:18454/transcript/ \
@@ -160,6 +163,7 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -e HLTB_BASE_URL=http://host.docker.internal:18454/hltb/ \
   -e GLYPHLOG_RUST_BIND=0.0.0.0:18452 -e TZ="$rust_tz" -e PGTZ="$GLYPHLOG_PARITY_PG_TZ" \
   "$image" /target/release/glyphlog-api-rust >/dev/null
+fi
 
 # El catálogo real de FastAPI y el de Rust reciben los mismos fixtures locales.
 cat > "$work_dir/reference.py" <<'PY'
@@ -170,14 +174,17 @@ from typing import Any
 from unittest.mock import patch
 
 import httplib2
+import boto3
 import httpx
 import requests
+from botocore.config import Config
 from googleapiclient.discovery import Resource, build_from_document
 from googleapiclient.discovery_cache import get_static_doc
 from howlongtobeatpy.HTMLRequests import HTMLRequests
 from openai import OpenAI
 from youtube_transcript_api import _api as transcript_api, _transcripts
 
+from app.core.dependencies import get_chat_model
 from app.integrations import igdb_client, llm
 from app.integrations.anilist_client import AniListClient
 from app.integrations.youtube import client as youtube_client
@@ -191,6 +198,13 @@ class FixtureOpenAI(OpenAI):
 
 
 base = "http://127.0.0.1:18454"
+
+get_chat_model().client = boto3.client(
+    "bedrock-runtime", endpoint_url=base, region_name=os.environ["BEDROCK_REGION"],
+    aws_access_key_id=os.environ["AWS_ACCESS_KEY_ID"],
+    aws_secret_access_key=os.environ["AWS_SECRET_ACCESS_KEY"],
+    config=Config(read_timeout=0.9),
+)
 
 
 def build_youtube(service: str, version: str, *, developerKey: str) -> Resource:
@@ -233,7 +247,7 @@ PY
   --no-access-log >"$work_dir/uvicorn.log" 2>&1) &
 uvicorn_pid=$!
 
-for url in http://127.0.0.1:18451/health http://127.0.0.1:18452/health; do
+for url in "${urls[@]}"; do
   for _ in $(seq 1 60); do
     curl -fsS "$url" >/dev/null 2>&1 && break
     sleep 1
@@ -254,9 +268,9 @@ for script in "${scripts[@]}"; do
     if [ "$script" = import_parity.py ]; then
       tail -n 25 "$work_dir/uvicorn.log" "$work_dir/llm.log" >&2
     fi
-    if [ "$script" = external_search_parity.py ] || [ "$script" = recommendations_youtube_parity.py ]; then
+    if [ "$script" = external_search_parity.py ] || [ "$script" = recommendations_youtube_parity.py ] || [ "$script" = glyphai_parity.py ]; then
       tail -n 25 "$work_dir/uvicorn.log" "$work_dir/catalog.log" >&2
-      docker logs --tail 25 "$rust_name" >&2
+      docker logs --tail 25 "$rust_name" >&2 || true
     fi
   fi
 done

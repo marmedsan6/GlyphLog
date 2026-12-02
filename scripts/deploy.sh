@@ -84,7 +84,7 @@ else
 fi
 
 echo "🐳 Construyendo las imágenes de producción..."
-"${COMPOSE[@]}" build api-python api nginx
+"${COMPOSE[@]}" build migrations api nginx
 "${COMPOSE[@]}" up -d --wait postgres
 
 echo "📁 Preparando el volumen de subidas..."
@@ -101,9 +101,12 @@ echo "📁 Preparando el volumen de subidas..."
 '
 
 echo "🗄️ Ejecutando migraciones..."
-"${COMPOSE[@]}" run --rm --no-deps -T api-python alembic upgrade head
+"${COMPOSE[@]}" run --rm --no-deps -T migrations alembic upgrade head
 
-echo "🐳 Levantando las API y nginx..."
+echo "🐳 Levantando la API y nginx..."
+# Para el api-python del cutover anterior por su nombre. --remove-orphans podría
+# retirar contenedores del proyecto definidos fuera de este archivo (p. ej. cloudflared).
+docker stop glyphlog-api-python-prod >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --wait --no-build
 
 echo "✅ Despliegue completado. Verificando salud..."

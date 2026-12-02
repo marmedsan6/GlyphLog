@@ -122,10 +122,10 @@ pub(crate) async fn enrich_owned(
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(crate) struct EntryListItem {
-    id: Uuid,
-    title: String,
-    r#type: EntryType,
-    status: EntryStatus,
+    pub(crate) id: Uuid,
+    pub(crate) title: String,
+    pub(crate) r#type: EntryType,
+    pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
     rating: Option<Decimal>,
     cover_image: Option<String>,
@@ -137,6 +137,30 @@ pub(crate) struct EntryListItem {
     current_progress: Option<Decimal>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct ChatEntry {
+    pub(crate) title: String,
+    pub(crate) r#type: EntryType,
+    pub(crate) status: EntryStatus,
+    pub(crate) genres: Option<Json<Vec<String>>>,
+    pub(crate) rating: Option<Decimal>,
+    pub(crate) year: Option<i32>,
+    pub(crate) current_progress: Option<Decimal>,
+    pub(crate) progress_total: Option<Decimal>,
+    pub(crate) notes: Option<String>,
+}
+
+pub(crate) async fn chat_entries(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<ChatEntry>> {
+    sqlx::query_as(
+        "SELECT title, type, status, NULLIF(genres::jsonb, 'null'::jsonb) AS genres, rating,
+                year, current_progress, progress_total, notes
+         FROM entries WHERE user_id = $1 ORDER BY created_at DESC",
+    )
+    .bind(user)
+    .fetch_all(db)
+    .await
 }
 
 #[derive(sqlx::FromRow)]

@@ -630,6 +630,8 @@ GlyphAI separa la interfaz de proveedor de IA de la lógica del servicio, soport
 
 Esta decisión mantiene el backend sustituible entre proveedores, evita enviar datos de otros usuarios y permite respuestas progresivas tanto en el widget global como en `/chat`.
 
+**T8 (diciembre 2026):** el chat usa un bucle modelo → herramientas → modelo en Rust, sin LangGraph, con el presupuesto de pasos de LangGraph y el mismo transporte Anthropic Messages de Bedrock.
+
 ---
 
 ## ADR-012

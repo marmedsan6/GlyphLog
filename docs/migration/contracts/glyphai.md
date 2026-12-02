@@ -8,7 +8,7 @@ Verificaciones ejecutadas (scripts temporales fuera del repo, en el scratchpad, 
 - Equivalencia de `str(HTTPException)` de Starlette (`apps/api/.venv/Lib/site-packages/starlette/exceptions.py:15-16`).
 - Defaults de `ChatBedrock`, de `create_react_agent` y del límite de recursión de LangGraph (ver secciones Agente y Model settings).
 
-No se hizo ninguna llamada de red a Bedrock, OpenAI ni a ningún otro proveedor. No se leyó ningún valor de `.env` (solo nombres de variables de `config.py`). No se ejecutó ningún test; los nombres y contenidos de los tests se leyeron, no se corrieron.
+El inventario inicial fue estático salvo los sondeos anteriores. T8 contrastó FastAPI en ejecución con PostgreSQL desechable y el proveedor sintético de `scripts/migration/run_parity.sh`, que sirve `InvokeModelWithResponseStream` con AWS event-stream (longitudes, CRC32 de preludio y de mensaje). No se usaron credenciales, `.env` ni proveedores reales. La [matriz de T8](../../tasks/REFACTOR-rust-glyphai.md) separa las observaciones de los casos pendientes.
 
 Rutas documentadas: 6 (4 de la tarea `/chat`, `GET /conversations`, `GET /conversations/{id}`, `DELETE /conversations/{id}`, más las dos POST `/recommendations` y `/youtube`).
 Herramientas del agente documentadas: 3 (`search_collection`, `create_entry`, `update_entry`).
@@ -49,9 +49,9 @@ Las 6 rutas usan `auth: User = Depends(get_current_user)`: `ai.py:88, 180, 203, 
 | 401 | `Token inválido: subject no es un UUID válido` | `sub` no es UUID | `apps/api/app/core/security.py:104-111` (detail en `:109`) |
 | 401 | `Usuario no encontrado` | El usuario del JWT no existe | `apps/api/app/core/security.py:116-121` (detail en `:119`) |
 
-Todas las 401 llevan `headers={"WWW-Authenticate": "Bearer"}` (`security.py:101, 110, 120`; la de `Not authenticated` la añade la librería).
+La dependencia añade `WWW-Authenticate: Bearer` a sus excepciones, pero el handler global (`main.py:51-57`) no reenvía `exc.headers`. Las respuestas 401 del arnés no incluyen esa cabecera.
 
-Orden de resolución: la dependencia de auth se resuelve antes que la validación del body. Sin token válido, la respuesta es 401 aunque el body sea inválido (mecanismo estándar de FastAPI; no se ha ejecutado contra este endpoint: UNCLEAR, ver pendientes).
+El JSON sintácticamente roto produce 422 `JSON decode error` antes de resolver auth. Si el JSON se decodifica, auth precede a la validación del esquema: `{}` y `[]` con JWT inválido producen 401.
 
 ### S.3 Rate limiting
 
@@ -450,7 +450,7 @@ Formato de texto persistido (`youtube_discovery_service.py:317-326`):
 | 404 | `Conversación no encontrada` | `conversation_id` ajeno o inexistente | `ai.py:355-359` |
 | 422 | Pydantic | `channel_urls` vacío o > 5 | `schemas/youtube_discovery.py:128-133` |
 | 503 | `YouTube discovery no está disponible en este momento. Configure YOUTUBE_API_KEY para habilitar esta funcionalidad.` | `YOUTUBE_API_KEY` vacía. Se lanza en la **dependencia**, antes del cuerpo de la ruta, así que no se persiste nada | `apps/api/app/routers/youtube_discovery.py:28-36` (literal en `:33-34`) |
-| 400 | `str(e)` | `ValueError` en `analyze_channels` | `ai.py:377-381`. UNCLEAR: alcanzabilidad (ver pendientes) |
+| 400 | `str(e)` | `ValueError` en `analyze_channels`, incluido `ValidationError` de una sugerencia fuera del bloque que captura errores de Bedrock | `ai.py:377-381`; fixture con rating 11 |
 | 500 | `Error al analizar canales de YouTube. Verifica que las URLs sean válidas.` | Otra excepción en el análisis o en la construcción de `YoutubeSuggestion` | `ai.py:382-387` |
 
 Los fallos del LLM dentro de `_analyze_with_claude` **no llegan a estos errores**: se capturan y devuelven `[]` (`youtube_discovery_service.py:305-307`), así que la respuesta es 200 con `suggestions: []` (ver H-17).
@@ -464,7 +464,7 @@ Los fallos del LLM dentro de `_analyze_with_claude` **no llegan a estos errores*
 - `media_type="text/event-stream"` (`apps/api/app/routers/ai.py:170`).
 - Cabeceras: `Cache-Control: no-cache` y `X-Accel-Buffering: no` (`ai.py:171-174`). La segunda desactiva el buffering de nginx.
 - Status 200 (no hay `status_code` explícito en `StreamingResponse`).
-- Charset: UNCLEAR si Starlette añade `; charset=utf-8` al `Content-Type`. El test solo comprueba el prefijo `text/event-stream` (`apps/api/tests/routers/test_ai_router.py:104`).
+- `Content-Type: text/event-stream; charset=utf-8`, confirmado por HTTP.
 - Keep-alives: NOT FOUND. No hay comentarios `:` ni eventos de ping en `ai.py` ni en `agent_service.py`.
 - Sin `event:`, sin `id:`, sin `retry:`. Solo líneas `data: <payload>` seguidas de una línea vacía.
 
@@ -571,7 +571,7 @@ Bucle ReAct: `agent` → (con tool calls) `tools` → `agent` … hasta un `AIMe
 - GlyphLog no fija `recursion_limit`. `agent.astream` se llama sin ese campo (`agent_service.py:103-109`).
 - El valor por defecto de LangGraph es `DEFAULT_RECURSION_LIMIT = 10007`, sobrescribible con la variable de entorno `LANGGRAPH_DEFAULT_RECURSION_LIMIT` (`apps/api/.venv/Lib/site-packages/langgraph/_internal/_config.py:32`, aplicado en `:335`). Ese límite se usa para `stop = step + recursion_limit + 1` (`langgraph/pregel/_loop.py:1701`).
 - Consecuencia: **no hay tope práctico de iteraciones del bucle de herramientas** (H-09).
-- El campo `remaining_steps` tiene un default de 25 en `AgentStatePydantic` (`chat_agent_executor.py:74`), pero el valor real lo proporciona LangGraph como managed value. Si quedan menos de 2 pasos y hay tool calls, `call_model` devuelve el mensaje `Sorry, need more steps to process this request.` (`chat_agent_executor.py:620-635, 684-690, 711-717`). UNCLEAR: si ese texto llega como `delta` al cliente, porque `stream_mode="messages"` emite tokens del LLM y no está verificado que incluya ese mensaje de nodo. Con el límite de 10007 es poco probable que se alcance.
+- El prebuilt contiene `Sorry, need more steps to process this request.` (`chat_agent_executor.py:620-635, 684-690, 711-717`). En FastAPI, con el mismo bucle y límite de prueba de 5 pasos, se observaron 3 llamadas al modelo, 2 eventos de herramienta y el error SSE genérico sin `[DONE]`; el texto interno no llegó al cliente. H-09 en Rust convierte el agotamiento en salida explícita con ese texto y `[DONE]`; no ejecuta las herramientas del último turno.
 
 ### Historial
 
@@ -583,7 +583,7 @@ Bucle ReAct: `agent` → (con tool calls) `tools` → `agent` … hasta un `AIMe
 ### Entrada al modelo: system prompt
 
 - Se pasa como `prompt=system_prompt` a `create_react_agent` (`agent_service.py:79-80`), construido una vez por request en `ai.py:126` (`build_system_prompt`), antes de abrir el stream. No se reconstruye después de las herramientas: si `create_entry` añade una entrada, el system prompt del mismo turno sigue mostrando la colección anterior.
-- Cómo LangGraph convierte un `prompt` de tipo `str` en mensaje (SystemMessage u otro): UNCLEAR, no releído.
+- El prompt sale al proveedor como campo superior `system` y no como elemento de `messages`. El tráfico local confirmó que se agrupan roles `user` consecutivos en bloques, y los roles `assistant` y `system` del cliente salen como `assistant` con bloques de texto. LangChain recorta el whitespace final solo del último turno de asistente.
 
 ### Streaming del agente
 
@@ -610,7 +610,7 @@ Bucle ReAct: `agent` → (con tool calls) `tools` → `agent` … hasta un `AIMe
 
 ### Desconexión del cliente
 
-- UNCLEAR. El `except Exception` (`ai.py:153`) no captura `asyncio.CancelledError` (que es `BaseException`), así que no se envía evento de error. El `finally` (`ai.py:162-166`) intenta guardar el texto parcial. Que el `await` del `add_message` dentro del `finally` se complete tras una cancelación de anyio/Starlette **no está verificado** en este código ni ejecutado. Por eso no se documenta como garantía (ver H-07).
+- Con Uvicorn y un cliente que cierra tras el primer `delta` mientras Bedrock aún está respondiendo, la consulta posterior recupera solo el turno `user`. El `finally` intenta guardar el parcial pero la cancelación no permite confirmar la escritura. Un error del proveedor después de un delta, sin desconexión del cliente, sí guarda ese parcial.
 
 ---
 
@@ -988,8 +988,8 @@ Las descripciones y esquemas de herramientas (`tools.py`) también se envían al
 | Max tokens | **No se fija.** Se pasa `self.max_tokens = None` (`llms/bedrock.py:1207-1215`). Con `None`, `prepare_input` para Anthropic usa `max_tokens = 1024` si no hay otro valor (`llms/bedrock.py:384-387`) | | H-12 |
 | Streaming del modelo | `streaming` no se fija: default `False` del campo (`llms/bedrock.py:765`). `astream` usa `_stream` (`chat_models/bedrock.py:899`) porque el opt-out de `_should_stream` solo aplica si `streaming` se ha fijado explícitamente a `False` (`langchain_core/language_models/chat_models.py:530-535`) | | `dependencies.py:150-152` (comentario) |
 | `disable_streaming` | No se pasa; default `False` (`langchain_core/language_models/chat_models.py:325`). El comentario de `dependencies.py:150-152` lo menciona pero no lo fija | | H-11 |
-| Reintentos (chat) | **No se configuran** en GlyphLog. `ChatBedrock.config` es `None` por defecto (`llms/bedrock.py:734`). Modo de reintentos por defecto de botocore: `legacy` (`botocore/config.py:373`). Número máximo de intentos del modo legacy: UNCLEAR, no verificado | | `dependencies.py:153-158` |
-| Timeouts (chat) | **No se configuran.** `langchain_aws` no fija `read_timeout` en `llms/` ni `chat_models/` (grep; `connect_timeout` no comprobado). Timeout por defecto de botocore: 60 s (`botocore/endpoint.py:39`). Que sea ese el valor efectivo: UNCLEAR | | |
+| Reintentos (chat) | **No se configuran** en GlyphLog. Sin overrides, botocore `legacy` hizo cinco intentos (cuatro reintentos) ante HTTP 500 antes de abrir el stream. El SDK de Rust aplica su política de reintentos nativa. | `botocore/data/_retry.json:92-93` | `dependencies.py:153-158` |
+| Timeouts (chat) | Sin configuración externa, el cliente construido tiene `connect_timeout=60`, `read_timeout=60`, confirmado consultando `model.client.meta.config`. La prueba de timeout del transporte configura 900 ms en ambos clientes. | | |
 | Proveedor del chat | **Siempre Bedrock.** `get_agent_service` ignora cualquier switch. `ai_provider` (default `"openai"`), `anthropic_api_key`, `anthropic_model`, `openai_api_key`, `openai_base_url`, `openai_model` no se usan en el camino del chat | | `dependencies.py:174-176`; `config.py:58-68` (ver H-13) |
 | `get_chat_model()` | Definida, sin usos en el código (grep) | | `dependencies.py:161-163` |
 | Límite de pasos del grafo | Default de LangGraph: 10007 | | `langgraph/_internal/_config.py:32` |
@@ -1005,7 +1005,7 @@ Configuración de `AI_COMPLETION_PROVIDER` (`config.py:55`, default `bedrock`) a
 
 ## Hallazgos
 
-Cada hallazgo indica si es un bug probable, un riesgo o una inconsistencia. Se han comprobado por lectura del código; los que dependen de ejecución real se marcan como UNCLEAR.
+Cada hallazgo indica si es un bug probable, un riesgo o una inconsistencia. Las observaciones de runtime se hicieron contra FastAPI con proveedores locales.
 
 **H-01 (bug, alta).** `search_collection` devuelve `{title} [{type}] — {status}` sin el `id` (`apps/api/app/ai/tools.py:53-54`), pero `update_entry` exige `entry_id` como UUID (`tools.py:101-106, 126`) y su descripción dice que el id se obtiene con `search_collection` (`tools.py:112-113`). El modelo no tiene forma de obtener el id, así que `update_entry` depende de que lo invente o falle. El test `test_update_entry_requires_entry_id` (`apps/api/tests/services/test_agent_tools.py:77-99`) pasa un UUID ya conocido y no cubre el flujo real.
 
@@ -1018,21 +1018,21 @@ Cada hallazgo indica si es un bug probable, un riesgo o una inconsistencia. Se h
 
 **H-04 (código muerto e inconsistencia de documentación, media).** `AIService` (`apps/api/app/services/ai_service.py`, 307 líneas) no lo importa ningún router ni dependencia (grep). Sus tests (`apps/api/tests/services/test_ai_service.py`) prueban código no alcanzable desde la API. El docstring del router promete `502` (proveedor) y `503` (no configurado) en `/chat` (`ai.py:14-15`), y el de `config.py:59-60` promete un `503` en modo degradado. Ninguno existe en el camino vivo: el fallo del proveedor llega como evento SSE `error` genérico (`ai.py:153-161`). El docstring también describe el stream con solo `delta` y `[DONE]` (`ai.py:3-4, 95-101`) y omite `conversation_id`, `tool` y `error`.
 
-**H-05 (riesgo, media).** Credenciales o modelo mal configurados no devuelven `503` en `/chat`, sino un error SSE genérico con status 200 (`ai.py:153-161`). El cliente lo muestra como "Error interno durante el streaming". Además, `ChatBedrock` se crea al importar el módulo (`dependencies.py:153-158`) y no se valida hasta la primera llamada (UNCLEAR: si `langchain_aws` falla antes en la construcción).
+**H-05 (riesgo, media).** Credenciales o modelo mal configurados no devuelven `503` en `/chat`, sino un error SSE genérico con status 200 (`ai.py:153-161`). Con la cadena vacía y el acceso a IMDS desactivado, se construyó `ChatBedrock`; al intentar firmar la primera llamada al endpoint local, boto3 dio `NoCredentialsError: Unable to locate credentials`.
 
 **H-06 (inconsistencia de datos, media).** El mensaje `assistant` persistido concatena todos los `delta` de toda la ejecución sin separador (`ai.py:131, 147, 164-166`). Si el modelo habla antes y después de una herramienta, el texto guardado mezcla los turnos (`"Voy a añadirlo.Hecho."`). Además, si no hay texto, no se guarda nada (`ai.py:163`), y el historial queda con el turno del usuario sin respuesta.
 
-**H-07 (UNCLEAR, media).** La desconexión del cliente: `asyncio.CancelledError` no entra en `except Exception` (`ai.py:153`), así que no hay evento de error. El `finally` (`ai.py:162-166`) hace un `await` de BD durante la cancelación; si la cancelación del stream se repite en ese `await`, el texto parcial no se guardará. No verificado ni ejecutado.
+**H-07 (inconsistencia de datos, media).** La prueba de desconexión después del primer delta verificó que se conserva el turno `user`, pero no se escribe el parcial `assistant`. Es distinto del error de proveedor con el cliente conectado.
 
 **H-08 (riesgo, baja).** Sin keep-alives ni ping SSE (NOT FOUND). Un tool-loop largo sin texto puede dejar la conexión sin datos durante mucho tiempo; `X-Accel-Buffering: no` (`ai.py:173`) solo desactiva el buffer de nginx.
 
-**H-09 (riesgo, alta).** No hay tope efectivo de iteraciones del bucle de herramientas: el límite de LangGraph es 10007 (`langgraph/_internal/_config.py:32`) y GlyphLog no lo fija (`agent_service.py:103-109`). Un modelo que encadene `update_entry`/`search_collection` puede consumir tokens y tiempo sin control, y el stream no tiene timeout propio.
+**H-09 (riesgo, alta).** El límite por defecto de LangGraph es 10007 pasos (`langgraph/_internal/_config.py:32`) y GlyphLog no fija uno propio (`agent_service.py:103-109`). Con un límite de cinco, se observaron tres llamadas al modelo y dos lotes ejecutados; FastAPI envió el error SSE genérico al superar el presupuesto. Rust usa el mismo presupuesto de pasos, pero emite el texto de salida de LangGraph (`Sorry, need more steps to process this request.`) como `delta`, seguido de `[DONE]`, y lo persiste. Un bucle largo aún puede consumir tokens y tiempo hasta ese límite.
 
 **H-10 (deuda de migración, media).** `create_react_agent` está deprecado en la librería (`langgraph/prebuilt/chat_agent_executor.py:274-277`) y `AgentState` también (`:53-56`). El mensaje de la librería indica `langchain.agents.create_agent`. Es un punto a decidir en el port a Rust: no es un error hoy, pero el API puede cambiar.
 
 **H-11 (inconsistencia de comentario, baja).** `dependencies.py:150-152` dice `disable_streaming=False` para permitir el streaming, pero ese argumento no se pasa. El streaming funciona porque `streaming` no se fija (`langchain_core/language_models/chat_models.py:530-535`). Si alguien fija `streaming=False` en `ChatBedrock`, el stream de tokens se desactiva en silencio.
 
-**H-12 (riesgo, media).** El chat no fija `max_tokens` ni temperatura (`dependencies.py:153-158`). Por el código de `langchain_aws`, las respuestas del chat quedan limitadas a 1024 tokens de salida (`llms/bedrock.py:384-387`, con `max_tokens=None` desde `llms/bedrock.py:1207-1215`), mientras recomendaciones y YouTube usan 4096 (`bedrock/client.py:27`, `routers/youtube_discovery.py:44`). Verificado por lectura, no ejecutado.
+**H-12 (riesgo, media).** El chat no fija `max_tokens` ni temperatura (`dependencies.py:153-158`). En el tráfico se observó `max_tokens: 1024` y ausencia de `temperature`. Recomendaciones y YouTube usan 4096 (`bedrock/client.py:27`, `routers/youtube_discovery.py:44`).
 
 **H-13 (inconsistencia de configuración, media).** `ai_provider` (default `openai`, `config.py:61`) y las variables `OPENAI_*` y `ANTHROPIC_*` (`config.py:64-68`) se documentan como proveedor del chat, pero el chat siempre usa Bedrock (`dependencies.py:174-176`). `aws_region` (`config.py:48`) y `get_chat_model` (`dependencies.py:161-163`) no tienen usos. Un operador que cambie `AI_PROVIDER` no altera el chat.
 
@@ -1042,15 +1042,15 @@ Cada hallazgo indica si es un bug probable, un riesgo o una inconsistencia. Se h
 
 **H-16 (inconsistencia de datos, media).** Las rutas `/recommendations` y `/youtube` persisten el turno `user` antes de validar y generar (`ai.py:262-271, 366-369`). Si la colección no alcanza el mínimo (422), el análisis falla (400, 500) o el LLM devuelve algo inválido, queda en el listado una conversación con solo un mensaje `user` (el listado la muestra porque tiene un mensaje, `conversation_repository.py:82-85`). Además, en `/youtube` el título es el propio mensaje de disparo, que contiene saltos de línea y las URLs, porque `create_for_chat` usa el primer mensaje `user` recortado a 60 caracteres (`conversation_service.py:28-33`, `ai.py:348-350`).
 
-**H-17 (bug, media).** En `/youtube`, `_analyze_with_claude` captura cualquier excepción y devuelve `[]` (`youtube_discovery_service.py:305-307`), así que un fallo de Bedrock o un JSON inválido se traduce en `200` con `suggestions: []`. El `500` de `ai.py:382-387` solo se alcanza por fallos fuera de ese `try`, por ejemplo la validación `HttpUrl` de `YoutubeSuggestion` (`youtube_discovery_service.py:157-173`, fuera del `try`). El `400` (`ai.py:377-381`) depende de un `ValueError` que `analyze_channels` no lanza de forma explícita (`youtube_discovery_service.py:66-67` lo documenta; `:78-82` solo hace `continue`). UNCLEAR: si algún `ValueError` sale de `YouTubeClient`.
+**H-17 (bug, media).** En `/youtube`, `_analyze_with_claude` captura cualquier excepción y devuelve `[]` (`youtube_discovery_service.py:305-307`), así que un fallo de Bedrock o un JSON inválido se traduce en `200` con `suggestions: []`. Una sugerencia con rating 11 produjo un `ValidationError` fuera de ese bloque (`youtube_discovery_service.py:157-173`); al ser un subtipo de `ValueError`, la ruta devolvió `400` (`ai.py:377-381`). Los demás fallos fuera del bloque se mapean a `500` (`ai.py:382-387`).
 
-**H-18 (inconsistencia, baja).** `GET /conversations` pagina con `OFFSET` sin límite superior en `page` (`ai.py:182`). Una página alta devuelve lista vacía sin error (no ejecutado).
+**H-18 (inconsistencia, baja).** `GET /conversations` pagina con `OFFSET` sin límite superior en `page` (`ai.py:182`). El fixture de `page=99&limit=1` devuelve 200 con lista vacía.
 
 **H-19 (bug, baja).** En `analyze_channels`, la consulta de la colección pasa `sort_by="created_at"` y `sort_order="desc"` como cadenas (`youtube_discovery_service.py:144-152`), pero `SortOrder` es un `Enum` plano (`apps/api/app/schemas/entry.py:19-21`) y el repositorio compara `sort_order == SortOrder.desc` (`apps/api/app/repositories/entry_repository.py:49`). Esa comparación es falsa, así que el orden sale ascendente. Con más de 1000 entradas, el cruce con la colección usa las 1000 más antiguas. Ya documentado en `recommendations-youtube.md`.
 
 **H-20 (riesgo, baja).** El historial no tiene truncado en el camino vivo, con hasta 50 mensajes de hasta 100 000 caracteres cada uno (`schemas/ai.py:16, 36`, `agent_service.py:97-101`). Un request puede llevar varios MB al modelo. El truncado de 20 mensajes solo existe en `AIService` (`ai_service.py:40, 135`), que no se usa.
 
-**H-21 (UNCLEAR, baja).** Timeouts y reintentos del chat: ni `ChatBedrock` ni GlyphLog los fijan (`dependencies.py:153-158`). Mientras tanto, recomendaciones y YouTube usan `connect_timeout=10`, `read_timeout=25`, `max_attempts=2` (`bedrock/client.py:53-57`). Un tool-loop largo puede superar el read timeout por defecto de botocore (60 s) entre fragmentos o no. No verificado.
+**H-21 (riesgo, baja).** El timeout del cliente no limita la duración total del chat. En la prueba sin contenido antes del timeout, el stream devolvió el id y error SSE genérico sin `[DONE]`. El chat no configura la política legacy de botocore; los demás clientes Bedrock sí fijan su perfil de reintentos.
 
 **H-22 (gap, baja).** El evento `tool` se emite (`ai.py:149-150`) con el comentario de que sirve para mostrar "consultando tu colección…" (`agent_service.py:121-122`), pero el cliente no tiene manejador (`ai.service.ts:121-127`). El usuario no ve progreso de herramientas.
 
@@ -1060,22 +1060,13 @@ Cada hallazgo indica si es un bug probable, un riesgo o una inconsistencia. Se h
 
 **H-25 (riesgo, baja).** `get_agent_service` construye un `EntryService` con `progress_event_repo` (`dependencies.py:172`); las herramientas solo usan `get_all`, `create` y `update`, que consultan `progress_event_repo.has_events` (`entry_service.py:99-103, 140`). No es un fallo, pero acopla la lectura de progreso a la ruta de chat.
 
-**H-26 (inconsistencia de comentario, baja).** El docstring de `apps/api/app/schemas/ai.py:29-34` dice que el widget flotante "no envía `conversation_id`". Es cierto para el hook (`useAIChat.ts:7-8`), pero el hook sí envía `conversationIdRef.current` cuando ya existe (`useAIChat.ts:122`), así que el widget también persiste tras el primer mensaje si el id no se resetea (UNCLEAR: no revisado `chat-widget.tsx` línea a línea).
+**H-26 (inconsistencia de comentario, baja).** El widget flotante usa `useAIChat()` sin id inicial (`chat-widget.tsx:18`). Abrir o cerrar solo cambia `isOpen` (`chat-widget.tsx:31`), así que no resetea el hook. Una vez recibido, `conversationIdRef.current` se envía en el siguiente turno (`useAIChat.ts:122-125`). La recarga pierde el estado local, no la conversación persistida.
 
 **H-27 (bug, baja).** `AgentService.astream` solo trata `AIMessageChunk` (`agent_service.py:116`). Un `AIMessage` completo que llegue en `stream_mode="messages"` se descarta sin error y sin evento. Con `streaming` fijado a `False` (H-11) y el `_generate` no streaming, la respuesta entera podría perderse en silencio. Verificado por lectura; no ejecutado.
 
-### Pendientes (UNCLEAR / NOT FOUND)
+### Límites de la comparación
 
-- UNCLEAR: charset en `Content-Type` del SSE (Starlette puede añadirlo; no verificado).
 - NOT FOUND: keep-alives o pings SSE en `ai.py` y `agent_service.py`.
-- UNCLEAR: orden de validación 401 vs 422 para `/chat` (mecanismo de FastAPI, no ejecutado con este endpoint).
-- UNCLEAR: comportamiento exacto ante desconexión del cliente (H-07).
-- UNCLEAR: cómo LangGraph convierte el `prompt` de `create_react_agent` (`agent_service.py:79-80`) en mensaje de sistema.
-- UNCLEAR: si el texto `Sorry, need more steps to process this request.` llega al cliente como `delta` (`chat_agent_executor.py:684-690`).
-- UNCLEAR: máximo de reintentos del modo `legacy` de botocore para el chat (`botocore/config.py:373`).
-- UNCLEAR: timeouts efectivos del chat (read 60 s por defecto de botocore; no confirmado).
-- UNCLEAR: si `ChatBedrock` falla en la construcción con credenciales ausentes o solo en la primera llamada (H-05).
-- UNCLEAR: alcanzabilidad del `400` de `/youtube` (H-17).
-- UNCLEAR: si `ToolNode` de LangGraph convierte una excepción de herramienta en `ToolMessage` o la propaga (`search_collection` no captura excepciones).
-- UNCLEAR: si `chat-widget.tsx` reinicia `conversationId` entre sesiones (H-26).
-- NOT FOUND: tests del grafo real (ejecución de `create_react_agent` con herramientas en tests).
+- `ToolNode` emite un resultado de herramienta para nombre desconocido o argumentos inválidos (casos ejecutados). En el ensayo inicial con búsqueda y escritura simultáneas, la sesión AsyncPG de FastAPI devolvió `cannot perform operation: another operation is in progress`, que se propagó a SSE. SQLx usa conexiones separadas por herramienta; esa carrera específica de la sesión es una diferencia de infraestructura no caracterizada exhaustivamente.
+- Los mensajes de validación de dominio de herramientas y la política completa de reintentos de botocore no se han caracterizado para todas las entradas.
+- Los tests Python unitarios no aíslan el grafo real; el arnés de T8 sí lo ejecuta contra el transporte local.

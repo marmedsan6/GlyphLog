@@ -31,14 +31,16 @@ use crate::{
     account_service::{AccountService, RegisterResponse, TokenResponse},
     auth::{JwtVerifier, authenticate, authenticate_jwt, bearer_token},
     avatar,
+    chat_bedrock::ChatBedrock,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
-    collection_service, cover,
+    collection_service, conversation_service, cover,
     device_service::{self, ActivationResponse, DeviceList, PairingResponse},
     entry_form::{EntryForm, MAX_BODY_SIZE},
     entry_repository::{Entry, EntryType},
     entry_service,
     error::ApiError,
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
+    glyphai_input, glyphai_service,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
     llm::{JsonLlm, LlmError},
@@ -58,6 +60,7 @@ struct AppState {
     jwt: JwtVerifier,
     account: Arc<AccountService>,
     llm: Arc<OnceCell<Result<JsonLlm, LlmError>>>,
+    chat_llm: Arc<OnceCell<Result<ChatBedrock, LlmError>>>,
     catalog: Arc<ExternalSearchService>,
 }
 
@@ -148,6 +151,17 @@ pub(crate) fn router(
         )
         .route("/api/v1/discover/youtube/analyze", post(analyze_youtube))
         .route(
+            "/api/v1/ai/chat",
+            post(glyphai_chat).layer(DefaultBodyLimit::disable()),
+        )
+        .route("/api/v1/ai/conversations", get(glyphai_list))
+        .route(
+            "/api/v1/ai/conversations/{conversation_id}",
+            get(glyphai_detail).delete(glyphai_delete),
+        )
+        .route("/api/v1/ai/recommendations", post(glyphai_recommendations))
+        .route("/api/v1/ai/youtube", post(glyphai_youtube))
+        .route(
             "/api/v1/import/parse",
             post(import_parse).layer(DefaultBodyLimit::disable()),
         )
@@ -168,6 +182,7 @@ pub(crate) fn router(
             jwt,
             account: Arc::new(account),
             llm: Arc::default(),
+            chat_llm: Arc::default(),
             catalog: Arc::new(ExternalSearchService::from_env()),
         })
 }
@@ -649,8 +664,106 @@ async fn analyze_youtube(
     let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
     let client = YoutubeClient::from_env()?;
     let llm = JsonLlm::bedrock_default_chain().await;
-    let channels = youtube_service::channels(body)?;
+    let channels = youtube_service::channels(&body)?;
     youtube_service::analyze(&state.pool, client, &llm, user, channels)
+        .await
+        .map(Json)
+}
+
+async fn glyphai_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiError> {
+    let token = bearer_token(headers)?;
+    authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await
+}
+
+async fn glyphai_chat(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let user = glyphai_user(&state, &headers).await?;
+    let request = glyphai_input::ChatRequest::parse(&body)?;
+    let body = glyphai_service::chat(state.pool, state.chat_llm, user, request).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+            (
+                axum::http::HeaderName::from_static("x-accel-buffering"),
+                "no",
+            ),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+async fn glyphai_list(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<Json<conversation_service::Page>, ApiError> {
+    let user = glyphai_user(&state, &headers).await?;
+    let (page, limit) = glyphai_input::pagination(&query_params(uri.query())?)?;
+    conversation_service::list(&state.pool, user, page, limit)
+        .await
+        .map(Json)
+}
+
+async fn glyphai_detail(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<conversation_service::Detail>, ApiError> {
+    let user = glyphai_user(&state, &headers).await?;
+    conversation_service::detail(&state.pool, user, device_uuid(&id)?)
+        .await
+        .map(Json)
+}
+
+async fn glyphai_delete(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let user = glyphai_user(&state, &headers).await?;
+    conversation_service::delete(&state.pool, user, device_uuid(&id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn glyphai_recommendations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<glyphai_service::WithConversation<recommendation_service::Response>>, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let user = glyphai_user(&state, &headers).await?;
+    let llm = completion_client(&state).await?;
+    let body = recommendation_service::body_object(&body)?;
+    let (kind, id) = glyphai_input::combine(
+        recommendation_service::Request::chat_kind(body.get("type")),
+        glyphai_input::conversation_id(body.get("conversation_id")),
+    )?;
+    glyphai_service::recommendations(&state.pool, llm, &state.catalog, user, id, kind)
+        .await
+        .map(Json)
+}
+
+async fn glyphai_youtube(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<glyphai_service::WithConversation<youtube_service::Response>>, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let user = glyphai_user(&state, &headers).await?;
+    let client = YoutubeClient::from_env()?;
+    let llm = JsonLlm::bedrock_default_chain().await;
+    let fields = recommendation_service::body_object(&body)?;
+    let (channels, id) = glyphai_input::combine(
+        youtube_service::channels(&body),
+        glyphai_input::conversation_id(fields.get("conversation_id")),
+    )?;
+    glyphai_service::youtube(&state.pool, client, &llm, user, id, channels)
         .await
         .map(Json)
 }

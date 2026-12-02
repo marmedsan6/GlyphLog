@@ -10,6 +10,7 @@ aws-sdk-bedrockruntime = "1"
 axum = { version = "0.8", features = ["multipart"] }
 bcrypt = "0.17"
 chrono = { version = "0.4", features = ["serde"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 hex = "0.4"
 html-escape = "0.2"

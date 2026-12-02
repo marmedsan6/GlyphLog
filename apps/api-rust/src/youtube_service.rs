@@ -32,8 +32,8 @@ IMPORTANT:
 
 Return ONLY a JSON array of mentions. No additional text."#;
 
-pub(crate) fn channels(body: Value) -> Result<Vec<String>, ApiError> {
-    let body = body_object(&body)?;
+pub(crate) fn channels(body: &Value) -> Result<Vec<String>, ApiError> {
+    let body = body_object(body)?;
     let channels = body
         .get("channel_urls")
         .ok_or_else(|| ApiError::Invalid("Field required".into()))?;
@@ -69,7 +69,7 @@ pub(crate) fn channels(body: Value) -> Result<Vec<String>, ApiError> {
 
 #[derive(Serialize)]
 pub(crate) struct Response {
-    suggestions: Vec<Suggestion>,
+    pub(crate) suggestions: Vec<Suggestion>,
     metadata: Metadata,
 }
 
@@ -84,7 +84,7 @@ struct Metadata {
 }
 
 #[derive(Serialize)]
-struct Suggestion {
+pub(crate) struct Suggestion {
     title: String,
     r#type: EntryType,
     mentioned_by: String,
@@ -96,6 +96,34 @@ struct Suggestion {
     in_collection: bool,
     external_url: Option<String>,
     cover_image_url: Option<String>,
+}
+
+impl Response {
+    pub(crate) fn chat_text(&self) -> String {
+        if self.suggestions.is_empty() {
+            return "No encontré menciones de anime/manga/videojuegos en esos canales.".into();
+        }
+        let mut text = format!(
+            "Estas son las {} menciones que he encontrado:",
+            self.suggestions.len()
+        );
+        for item in &self.suggestions {
+            let status = if item.in_collection {
+                "ya en tu lista"
+            } else {
+                "nuevo"
+            };
+            let _ = write!(
+                text,
+                "\n- {} ({}, {status}) mencionado por {} en \"{}\"",
+                item.title,
+                item.r#type.as_str(),
+                item.mentioned_by,
+                item.video_title
+            );
+        }
+        text
+    }
 }
 
 pub(crate) async fn analyze(

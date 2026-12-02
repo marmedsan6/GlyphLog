@@ -17,6 +17,7 @@ import asyncpg
 import httpx
 from collection_parity import Probe
 from entries_parity import Fixture, Target, access_token, device_state, with_fixture
+from glyphai_parity import drain_bedrock_requests, stream_bedrock
 
 SEARCH = "/api/v1/external/search"
 PLAYTIME = "/api/v1/external/games/playtime"
@@ -66,6 +67,9 @@ class CatalogFixture(BaseHTTPRequestHandler):
                 requests, self.youtube_requests[:] = self.youtube_requests[:], []
             self.reply(requests)
             return
+        if path == "/glyphai-requests":
+            self.reply(drain_bedrock_requests())
+            return
         if path.startswith(("/youtube/v3/", "/transcript/")):
             self.youtube(path, {key: values[0] for key, values in parse_qs(url.query).items()})
             return
@@ -104,6 +108,8 @@ class CatalogFixture(BaseHTTPRequestHandler):
             self.igdb(body)
         elif url.path == "/hltb/api/find":
             self.hltb(json.loads(body))
+        elif url.path.endswith("/invoke-with-response-stream"):
+            stream_bedrock(self, url.path, json.loads(body))
         elif url.path.startswith("/model/"):
             self.bedrock(url.path, json.loads(body))
         else:
@@ -296,7 +302,7 @@ class CatalogFixture(BaseHTTPRequestHandler):
 
     def bedrock(self, path: str, body: dict[str, Any]) -> None:
         assert self.headers["Authorization"].startswith("AWS4-HMAC-SHA256 Credential=glyphlog-parity-aws/")
-        assert unquote(path) == "/model/us.anthropic.fixture-haiku-v1:0/invoke"
+        assert unquote(path) == f"/model/{os.environ['BEDROCK_MODEL_ID']}/invoke"
         prompt = body["messages"][0]["content"]
         recommendations = prompt.startswith("Analyze this user's collection")
         # El par explícito de recomendaciones no incluye el token de sesión de la cadena AWS.

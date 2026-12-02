@@ -20,10 +20,13 @@ use crate::{
 const SYSTEM: &str = "You are a recommendation engine for anime/manga/videogames.";
 const INVALID_TYPE: &str = "Input should be 'anime', 'manga' or 'game'";
 const INTERNAL: &str = "Error interno al generar recomendaciones";
+pub(crate) const UNEXPECTED: &str =
+    "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.";
 
 pub(crate) struct Request {
     kind: Option<EntryType>,
     limit: usize,
+    strict: bool,
 }
 
 impl Request {
@@ -44,11 +47,28 @@ impl Request {
             (Ok(kind), Ok(limit)) => Ok(Self {
                 kind,
                 limit: limit as usize,
+                strict: false,
             }),
             (Err(kind), Err(limit)) => Err(ApiError::Invalid(format!("{kind}; {limit}"))),
             (Err(kind), _) => Err(ApiError::Invalid(kind.into())),
             (_, Err(limit)) => Err(ApiError::Invalid(limit)),
         }
+    }
+
+    pub(crate) fn for_chat(kind: EntryType) -> Self {
+        Self {
+            kind: Some(kind),
+            limit: 5,
+            strict: true,
+        }
+    }
+
+    pub(crate) fn chat_kind(value: Option<&Value>) -> Result<EntryType, ApiError> {
+        let value = value.ok_or_else(|| ApiError::Invalid("Field required".into()))?;
+        value
+            .as_str()
+            .and_then(EntryType::parse)
+            .ok_or_else(|| ApiError::Invalid(INVALID_TYPE.into()))
     }
 }
 
@@ -67,12 +87,12 @@ pub(crate) fn body_object(body: &Value) -> Result<&serde_json::Map<String, Value
 
 #[derive(Serialize)]
 pub(crate) struct Response {
-    recommendations: Vec<Recommendation>,
+    pub(crate) recommendations: Vec<Recommendation>,
     metadata: Metadata,
 }
 
 #[derive(Serialize)]
-struct Recommendation {
+pub(crate) struct Recommendation {
     title: String,
     r#type: EntryType,
     match_percentage: i32,
@@ -82,6 +102,28 @@ struct Recommendation {
     external_url: Option<String>,
     cover_image_url: Option<String>,
     similar_to: Vec<String>,
+}
+
+impl Response {
+    pub(crate) fn chat_text(&self, kind: EntryType) -> String {
+        let label = match kind {
+            EntryType::Anime => "anime",
+            EntryType::Manga => "manga",
+            EntryType::Game => "videojuegos",
+        };
+        let mut text = format!(
+            "Te he recomendado estos {} {label}:",
+            self.recommendations.len()
+        );
+        for rec in &self.recommendations {
+            let _ = write!(
+                text,
+                "\n- {} ({}% match): {}",
+                rec.title, rec.match_percentage, rec.reason
+            );
+        }
+        text
+    }
 }
 
 impl Recommendation {
@@ -151,7 +193,21 @@ pub(crate) async fn generate(
             eprintln!("No se pudo leer la colección para recomendaciones");
             failure(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL)
         })?;
+    if request.strict && entries.len() < 5 {
+        return Err(ApiError::Invalid(
+            "Necesitas al menos 5 entradas en tu colección para recibir recomendaciones.".into(),
+        ));
+    }
     entries.retain(|entry| request.kind.is_none_or(|kind| entry.r#type == kind));
+    if request.strict
+        && entries.is_empty()
+        && let Some(kind) = request.kind
+    {
+        return Err(ApiError::Invalid(format!(
+            "No tienes entradas de tipo '{}'. Añade alguna antes de pedir recomendaciones de ese tipo.",
+            kind.as_str()
+        )));
+    }
     let mut counts = HashMap::new();
     for genre in entries
         .iter()
@@ -316,10 +372,7 @@ fn failure(status: StatusCode, detail: impl Into<String>) -> ApiError {
 }
 
 fn unexpected_response() -> ApiError {
-    failure(
-        StatusCode::BAD_GATEWAY,
-        "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.",
-    )
+    failure(StatusCode::BAD_GATEWAY, UNEXPECTED)
 }
 
 fn map_llm_error(error: LlmError) -> ApiError {

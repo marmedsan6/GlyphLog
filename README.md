@@ -154,8 +154,9 @@ Edita los archivos `.env` con tus valores locales. Consulta los comentarios dent
 ### 4. Levantar los servicios con Docker Compose
 
 ```bash
-# Inicia la base de datos PostgreSQL local
-docker compose up -d
+# Aplica el esquema y arranca el stack local
+docker compose run --rm --build migrations
+docker compose up -d --build --remove-orphans
 ```
 
 Verifica que los servicios estén corriendo:
@@ -209,7 +210,7 @@ La aplicación estará disponible en `http://localhost:5173` y la API en `http:/
 
 | Comando | Descripción |
 |---|---|
-| `docker compose up -d` | Levanta los servicios de infraestructura (PostgreSQL) en segundo plano |
+| `docker compose up -d postgres` | Levanta solo PostgreSQL en segundo plano |
 | `docker compose down` | Detiene y elimina los contenedores de base de datos |
 | `docker compose logs -f` | Muestra los logs en tiempo real |
 | `docker compose ps` | Lista el estado de los servicios |

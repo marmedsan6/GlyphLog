@@ -216,10 +216,11 @@ GOOGLE_CLIENT_ID="tu-client-id.apps.googleusercontent.com"
 VITE_GOOGLE_CLIENT_ID="tu-client-id.apps.googleusercontent.com"
 ```
 
-Docker Compose leerá este archivo automáticamente y pasará los valores correctos a los contenedores de frontend y backend en runtime. Tras crearlo, simplemente arranca los contenedores:
+Docker Compose leerá este archivo automáticamente y pasará los valores correctos a los contenedores de frontend y backend en runtime. Tras crearlo, aplica el esquema y arranca los contenedores:
 
 ```bash
-docker compose up -d
+docker compose run --rm --build migrations
+docker compose up -d --build --remove-orphans
 ```
 
 `docker-compose.yml` inyecta `GOOGLE_CLIENT_ID` en el servicio `api` y `VITE_GOOGLE_CLIENT_ID` en el servicio `web`. Como el servicio `web` ejecuta Vite en modo desarrollo dentro del contenedor, la variable se lee en runtime y el botón aparece en local.

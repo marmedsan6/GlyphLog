@@ -8,6 +8,8 @@
 
 Rust tiene paridad con FastAPI para las rutas ya portadas. GlyphAI y Alembic siguen usando la imagen Python.
 
+Esta tarea registra el cutover original. El port posterior de GlyphAI y la retirada del servicio Python permanente se registran en [T8](REFACTOR-rust-glyphai.md).
+
 ## Objetivo
 
 Ejecutar Rust como `api` detrás de nginx en producción y desarrollo, con reversión a FastAPI sobre los mismos datos, JWT y archivos subidos.

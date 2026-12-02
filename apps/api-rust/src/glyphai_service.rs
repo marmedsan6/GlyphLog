@@ -1,0 +1,329 @@
+//! Chat con herramientas y persistencia de los resultados de GlyphAI.
+
+use std::{convert::Infallible, env, sync::Arc};
+
+use axum::{
+    body::{Body, Bytes},
+    http::StatusCode,
+};
+use futures_util::stream::{self, FuturesUnordered, StreamExt};
+use serde::Serialize;
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio::sync::{OnceCell, mpsc};
+use uuid::Uuid;
+
+use crate::{
+    chat_bedrock::ChatBedrock,
+    conversation_repository, conversation_service, entry_repository,
+    error::ApiError,
+    external_search::ExternalSearchService,
+    glyphai_input::ChatRequest,
+    glyphai_prompt, glyphai_tools,
+    llm::{JsonLlm, LlmError},
+    recommendation_service,
+    youtube_client::YoutubeClient,
+    youtube_service,
+};
+
+const RECURSION_LIMIT: usize = 10_007;
+const LIMIT_TEXT: &str = "Sorry, need more steps to process this request.";
+const STREAM_ERROR: &str = "Error interno durante el streaming";
+
+type ChatClient = Arc<OnceCell<Result<ChatBedrock, LlmError>>>;
+
+pub(crate) async fn chat(
+    db: PgPool,
+    client: ChatClient,
+    user: Uuid,
+    request: ChatRequest,
+) -> Result<Body, ApiError> {
+    let first = request.messages.first().ok_or(ApiError::Internal)?;
+    let title = request
+        .messages
+        .iter()
+        .find(|message| message.user)
+        .unwrap_or(first);
+    let last = request.messages.last().ok_or(ApiError::Internal)?;
+    let id =
+        conversation_service::resolve(&db, user, request.conversation_id, &title.content).await?;
+    conversation_repository::add_message(&db, id, "user", &last.content, None).await?;
+    let system = glyphai_prompt::build(entry_repository::chat_entries(&db, user).await?);
+    let history = request.history();
+    let (sender, receiver) = mpsc::channel(1);
+    tokio::spawn(stream_chat(db, client, user, id, system, history, sender));
+    Ok(Body::from_stream(stream::unfold(
+        receiver,
+        |mut receiver| async move {
+            receiver
+                .recv()
+                .await
+                .map(|frame| (Ok::<_, Infallible>(frame), receiver))
+        },
+    )))
+}
+
+async fn stream_chat(
+    db: PgPool,
+    client: ChatClient,
+    user: Uuid,
+    id: Uuid,
+    system: String,
+    history: Vec<Value>,
+    sender: mpsc::Sender<Bytes>,
+) {
+    if send(&sender, frame("conversation_id", &id.to_string()))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut collected = String::new();
+    let turn = Agent {
+        db: &db,
+        user,
+        sender: &sender,
+        collected: &mut collected,
+    };
+    let result = tokio::select! {
+        biased;
+        // Uvicorn cancela el generador y el await del finally no llega a confirmar el texto.
+        () = sender.closed() => return,
+        result = turn.run(client, &system, history) => result,
+    };
+    let terminal = match result {
+        Ok(()) => Bytes::from_static(b"data: [DONE]\n\n"),
+        Err(error) => {
+            eprintln!("GlyphAI: {error}");
+            frame("error", STREAM_ERROR)
+        }
+    };
+    if send(&sender, terminal).await.is_ok()
+        && !collected.is_empty()
+        && let Err(error) =
+            conversation_repository::add_message(&db, id, "assistant", &collected, None).await
+    {
+        eprintln!("GlyphAI: no se pudo guardar la respuesta de la conversación {id}: {error}");
+    }
+}
+
+struct Agent<'a> {
+    db: &'a PgPool,
+    user: Uuid,
+    sender: &'a mpsc::Sender<Bytes>,
+    collected: &'a mut String,
+}
+
+impl Agent<'_> {
+    async fn run(
+        mut self,
+        client: ChatClient,
+        system: &str,
+        mut history: Vec<Value>,
+    ) -> Result<(), String> {
+        let client = client
+            .get_or_init(ChatBedrock::from_env)
+            .await
+            .as_ref()
+            .map_err(ToString::to_string)?;
+        let mut budget = StepBudget::from_env()?;
+        while budget.take() {
+            let mut turn = client
+                .invoke(system, &history, &glyphai_tools::DEFINITIONS)
+                .await
+                .map_err(|error| error.to_string())?;
+            while let Some(text) = turn.next_delta().await.map_err(|error| error.to_string())? {
+                self.delta(&text).await?;
+            }
+            let (content, calls) = turn.finish();
+            if calls.is_empty() {
+                return Ok(());
+            }
+            if !budget.take() {
+                break;
+            }
+            history.push(json!({"role": "assistant", "content": content}));
+            let mut pending = calls
+                .into_iter()
+                .enumerate()
+                .map(|(index, call)| async move {
+                    (
+                        index,
+                        glyphai_tools::execute(self.db, self.user, call).await,
+                    )
+                })
+                .collect::<FuturesUnordered<_>>();
+            let mut results = Vec::with_capacity(pending.len());
+            while let Some((index, result)) = pending.next().await {
+                let result = result.map_err(|error| format!("Falló la herramienta: {error:?}"))?;
+                let text = result["content"]
+                    .as_str()
+                    .ok_or("Resultado de herramienta sin texto")?;
+                send(self.sender, frame("tool", text)).await?;
+                results.push((index, result));
+            }
+            // ToolNode emite al terminar cada tool, pero agrega al historial en orden de llamada.
+            results.sort_unstable_by_key(|(index, _)| *index);
+            let results = results
+                .into_iter()
+                .map(|(_, result)| result)
+                .collect::<Vec<_>>();
+            history.push(json!({"role": "user", "content": results}));
+        }
+        self.delta(LIMIT_TEXT).await
+    }
+
+    async fn delta(&mut self, text: &str) -> Result<(), String> {
+        self.collected.push_str(text);
+        send(self.sender, frame("delta", text)).await
+    }
+}
+
+struct StepBudget(usize);
+
+impl StepBudget {
+    fn from_env() -> Result<Self, String> {
+        match env::var("LANGGRAPH_DEFAULT_RECURSION_LIMIT") {
+            Err(env::VarError::NotPresent) => Ok(Self(RECURSION_LIMIT)),
+            Ok(value) => value
+                .parse::<usize>()
+                .ok()
+                .filter(|n| *n > 0)
+                .map(Self)
+                .ok_or_else(|| {
+                    "LANGGRAPH_DEFAULT_RECURSION_LIMIT debe ser un entero positivo".into()
+                }),
+            Err(error) => Err(format!(
+                "No se pudo leer LANGGRAPH_DEFAULT_RECURSION_LIMIT: {error}"
+            )),
+        }
+    }
+
+    fn take(&mut self) -> bool {
+        if self.0 == 0 {
+            return false;
+        }
+        self.0 -= 1;
+        true
+    }
+}
+
+fn frame(key: &str, value: &str) -> Bytes {
+    Bytes::from(format!(
+        "data: {{\"{key}\": {}}}\n\n",
+        Value::String(value.into())
+    ))
+}
+
+async fn send(sender: &mpsc::Sender<Bytes>, frame: Bytes) -> Result<(), String> {
+    sender
+        .send(frame)
+        .await
+        .map_err(|_| "El cliente cerró la conexión de chat".into())
+}
+
+#[derive(Serialize)]
+pub(crate) struct WithConversation<T> {
+    conversation_id: Uuid,
+    #[serde(flatten)]
+    response: T,
+}
+
+pub(crate) async fn recommendations(
+    db: &PgPool,
+    llm: &JsonLlm,
+    catalog: &ExternalSearchService,
+    user: Uuid,
+    id: Option<Uuid>,
+    kind: entry_repository::EntryType,
+) -> Result<WithConversation<recommendation_service::Response>, ApiError> {
+    let trigger = format!("Recomiéndame {}", kind.as_str());
+    let conversation_id = conversation_service::resolve(db, user, id, &trigger).await?;
+    if id.is_none() {
+        conversation_repository::add_message(db, conversation_id, "user", &trigger, None).await?;
+    }
+    let response = recommendation_service::generate(
+        db,
+        llm,
+        catalog,
+        user,
+        recommendation_service::Request::for_chat(kind),
+    )
+    .await
+    .map_err(|error| match error {
+        ApiError::Provider(StatusCode::BAD_GATEWAY, ref detail)
+            if detail == recommendation_service::UNEXPECTED =>
+        {
+            ApiError::Provider(
+                StatusCode::BAD_GATEWAY,
+                "El proveedor de IA devolvió una respuesta inesperada. Inténtalo de nuevo.".into(),
+            )
+        }
+        other => other,
+    })?;
+    persist_payload(
+        db,
+        conversation_id,
+        &response.chat_text(kind),
+        "recommendations",
+        &response.recommendations,
+    )
+    .await?;
+    Ok(WithConversation {
+        conversation_id,
+        response,
+    })
+}
+
+pub(crate) async fn youtube(
+    db: &PgPool,
+    client: YoutubeClient,
+    llm: &JsonLlm,
+    user: Uuid,
+    id: Option<Uuid>,
+    channels: Vec<String>,
+) -> Result<WithConversation<youtube_service::Response>, ApiError> {
+    let trigger = format!(
+        "Descubre contenido de estos canales:\n{}",
+        channels.join("\n")
+    );
+    let conversation_id = conversation_service::resolve(db, user, id, &trigger).await?;
+    conversation_repository::add_message(db, conversation_id, "user", &trigger, None).await?;
+    let response = youtube_service::analyze(db, client, llm, user, channels)
+        .await
+        .map_err(|error| match error {
+            ApiError::Provider(StatusCode::INTERNAL_SERVER_ERROR, _) => ApiError::Provider(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Error al analizar canales de YouTube. Verifica que las URLs sean válidas.".into(),
+            ),
+            other => other,
+        })?;
+    persist_payload(
+        db,
+        conversation_id,
+        &response.chat_text(),
+        "suggestions",
+        &response.suggestions,
+    )
+    .await?;
+    Ok(WithConversation {
+        conversation_id,
+        response,
+    })
+}
+
+async fn persist_payload(
+    db: &PgPool,
+    id: Uuid,
+    text: &str,
+    key: &str,
+    data: &impl Serialize,
+) -> Result<(), ApiError> {
+    let value = serde_json::to_value(data).map_err(|error| {
+        eprintln!("GlyphAI: no se pudieron serializar los metadatos de {key}: {error}");
+        ApiError::Internal
+    })?;
+    conversation_repository::add_message(db, id, "assistant", text, Some(json!({key: value})))
+        .await?;
+    Ok(())
+}

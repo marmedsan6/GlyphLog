@@ -65,12 +65,7 @@ pub(crate) async fn create_entry(
     } else {
         None
     };
-    let id = entry_repository::insert_entry(&mut tx, user.id, data)
-        .await
-        .map_err(|error| map_integrity(error, "Ya tienes esta entrada en tu colección"))?;
-    let entry = entry_repository::find_owned(&mut tx, id, user.id)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let entry = create_owned(&mut tx, user.id, data).await?;
     tx.commit().await?;
     if let Some(cover) = cover {
         cover.keep();
@@ -96,6 +91,19 @@ pub(crate) async fn create_entry(
     Ok(entry)
 }
 
+pub(crate) async fn create_owned(
+    db: &mut sqlx::PgConnection,
+    user: Uuid,
+    data: EntryCreate,
+) -> Result<Entry, ApiError> {
+    let id = entry_repository::insert_entry(db, user, data)
+        .await
+        .map_err(|error| map_integrity(error, "Ya tienes esta entrada en tu colección"))?;
+    entry_repository::find_owned(db, id, user)
+        .await?
+        .ok_or(ApiError::NotFound)
+}
+
 pub(crate) async fn update_entry(
     pool: &PgPool,
     jwt: &JwtVerifier,
@@ -104,13 +112,24 @@ pub(crate) async fn update_entry(
 ) -> Result<Entry, ApiError> {
     let mut tx = pool.begin().await?;
     let user_id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
-    let (entry_id, mut data) = request?;
-    entry_repository::lock_owned(&mut tx, entry_id, user_id)
+    let (entry_id, data) = request?;
+    let entry = update_owned(&mut tx, user_id, entry_id, data).await?;
+    tx.commit().await?;
+    Ok(entry)
+}
+
+pub(crate) async fn update_owned(
+    db: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    entry_id: Uuid,
+    mut data: EntryUpdate,
+) -> Result<Entry, ApiError> {
+    entry_repository::lock_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     // Una escritura de progreso que terminó mientras esperábamos el bloqueo puede
     // haber creado el primer evento. Lee el historial con un snapshot posterior.
-    let entry = entry_repository::find_owned(&mut tx, entry_id, user_id)
+    let entry = entry_repository::find_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     let kind = data.entry_type.unwrap_or(entry.r#type);
@@ -136,14 +155,12 @@ pub(crate) async fn update_entry(
     }
     validate_progress(&data, &entry)?;
 
-    entry_repository::modify_entry(&mut tx, &entry, data)
+    entry_repository::modify_entry(db, &entry, data)
         .await
         .map_err(|error| map_integrity(error, "Ya tienes una entrada con ese título y tipo"))?;
-    let entry = entry_repository::find_owned(&mut tx, entry_id, user_id)
+    entry_repository::find_owned(db, entry_id, user_id)
         .await?
-        .ok_or(ApiError::NotFound)?;
-    tx.commit().await?;
-    Ok(entry)
+        .ok_or(ApiError::NotFound)
 }
 
 fn validate_progress(data: &EntryUpdate, entry: &Entry) -> Result<(), ApiError> {

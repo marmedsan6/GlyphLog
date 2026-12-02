@@ -1448,6 +1448,7 @@ dependencies = [
  "base64 0.22.1",
  "bcrypt",
  "chrono",
+ "futures-util",
  "getrandom 0.4.3",
  "hex",
  "html-escape",

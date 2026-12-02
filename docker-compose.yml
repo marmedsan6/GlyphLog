@@ -1,6 +1,6 @@
 # GlyphLog - Local Development Infrastructure
 #
-# Runs PostgreSQL, Rust, GlyphAI (FastAPI) and React/Vite in Docker.
+# Runs PostgreSQL, Rust and React/Vite in Docker.
 
 services:
   postgres:
@@ -43,20 +43,19 @@ services:
       - RATE_LIMIT_LOGIN=100/minute
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
     depends_on:
-      api-python:
+      postgres:
         condition: service_healthy
     restart: unless-stopped
 
-  api-python:
+  migrations:
+    profiles: [migrations]
     build:
       context: ./apps/api
       dockerfile: Dockerfile
-    container_name: glyphlog-api-python
     user: root
-    command: sh -ec 'alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload'
+    command: alembic upgrade head
     healthcheck:
-      interval: 5s
-      start_period: 60s
+      disable: true
     volumes:
       - ./apps/api:/app
       - /app/.venv # Evita sobreescribir venv local si existe en el host
@@ -73,7 +72,6 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-    restart: unless-stopped
 
   api-gateway:
     image: nginx:alpine

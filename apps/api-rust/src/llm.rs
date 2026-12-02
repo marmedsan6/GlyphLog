@@ -242,7 +242,7 @@ impl JsonLlm {
     }
 }
 
-fn settings_credentials() -> Option<Credentials> {
+pub(crate) fn settings_credentials() -> Option<Credentials> {
     let access_key = env::var("AWS_ACCESS_KEY_ID").ok()?;
     let secret_key = env::var("AWS_SECRET_ACCESS_KEY").ok()?;
     // boto3 omite el token de sesión al recibir el par explícito desde settings.
