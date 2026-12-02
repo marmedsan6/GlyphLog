@@ -477,30 +477,7 @@ async function init(): Promise<void> {
     showScreen('main');
     fetchEntries();
   } else {
-    // DEBUG MODE: Allow injecting a test token via localStorage flag
-    const debugToken = localStorage.getItem('__glyphlog_debug_token');
-    if (debugToken) {
-      console.log('[DEBUG] Injecting test token from localStorage');
-      state.token = debugToken;
-      state.deviceName = 'Debug Device';
-      await new Promise<void>((resolve) => {
-        chrome.storage.local.set(
-          {
-            device_token: debugToken,
-            device_name: 'Debug Device',
-            api_base_url: state.apiBaseUrl,
-          },
-          () => {
-            console.log('[DEBUG] Test token saved to storage');
-            resolve();
-          }
-        );
-      });
-      showScreen('main');
-      fetchEntries();
-    } else {
-      showScreen('pairing');
-    }
+    showScreen('pairing');
   }
 }
 

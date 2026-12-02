@@ -40,15 +40,6 @@ export default defineBackground((): void => {
 
   // Listener adicional: logging para debugging
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (message.type === 'DEBUG_GET_STORAGE') {
-      console.log('[Background] DEBUG_GET_STORAGE request');
-      chrome.storage.local.get(null, (result) => {
-        console.log('[Background] Storage:', result);
-        sendResponse({ storage: result, timestamp: new Date().toISOString() });
-      });
-      return true; // async response
-    }
-
     if (message.type === 'LOG') {
       console.log('[Content]', message.data);
       sendResponse({ received: true });
@@ -56,9 +47,7 @@ export default defineBackground((): void => {
     }
 
     if (message.type === 'GET_DEVICE_TOKEN') {
-      console.log('[Background] GET_DEVICE_TOKEN request from', sender.tab?.url);
       chrome.storage.local.get(['device_token'], (result) => {
-        console.log('[Background] Token found:', !!result.device_token);
         sendResponse({ device_token: result.device_token || null });
       });
       return true; // async response
