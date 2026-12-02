@@ -160,7 +160,7 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-2xl">Mi perfil</CardTitle>
+          <h1 className="text-2xl font-semibold leading-none tracking-tight">Mi perfil</h1>
           <CardDescription>Gestiona tu información pública en GlyphLog.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -259,26 +259,28 @@ export function ProfilePage() {
             </form>
           ) : (
             <div className="space-y-4">
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">Email</h3>
-                <p className="text-base">{profile.email}</p>
-              </div>
+              <dl className="space-y-4">
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">Email</dt>
+                  <dd className="text-base">{profile.email}</dd>
+                </div>
 
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">Nombre de usuario</h3>
-                <p className="text-base">
-                  {profile.username || (
-                    <span className="italic text-muted-foreground">Sin configurar</span>
-                  )}
-                </p>
-              </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">Nombre de usuario</dt>
+                  <dd className="text-base">
+                    {profile.username || (
+                      <span className="italic text-muted-foreground">Sin configurar</span>
+                    )}
+                  </dd>
+                </div>
 
-              <div>
-                <h3 className="text-sm font-medium text-muted-foreground">Bio</h3>
-                <p className="whitespace-pre-wrap text-base">
-                  {profile.bio || <span className="italic text-muted-foreground">Sin bio</span>}
-                </p>
-              </div>
+                <div>
+                  <dt className="text-sm font-medium text-muted-foreground">Bio</dt>
+                  <dd className="whitespace-pre-wrap text-base">
+                    {profile.bio || <span className="italic text-muted-foreground">Sin bio</span>}
+                  </dd>
+                </div>
+              </dl>
 
               <Button type="button" onClick={handleEditToggle}>
                 <Pencil className="mr-2 h-4 w-4" />
@@ -302,7 +304,9 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Importaciones</CardTitle>
+          <CardTitle role="heading" aria-level={2}>
+            Importaciones
+          </CardTitle>
           <CardDescription>Importa tu lista desde MyAnimeList, AniList u otras fuentes.</CardDescription>
         </CardHeader>
         <CardContent>

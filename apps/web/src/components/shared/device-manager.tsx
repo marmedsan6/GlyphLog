@@ -123,7 +123,7 @@ export function DeviceManager() {
     <Card>
       <CardHeader>
         <CardTitle className="text-xl font-bold flex items-center justify-between">
-          <span>Dispositivos emparejados</span>
+        <h2>Dispositivos emparejados</h2>
           <Button
             onClick={handleGenerateCode}
             disabled={generateMutation.isPending}

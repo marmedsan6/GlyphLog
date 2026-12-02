@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { isAxiosError } from 'axios'
 import { useAuth } from '@/hooks/useAuth'
 import { loginUser, loginWithGoogle } from '@/services/auth.service'
@@ -85,13 +85,13 @@ export function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
+    <main className="flex min-h-screen items-center justify-center bg-background">
       <div className="fixed right-4 top-4 z-50">
         <ThemeToggle />
       </div>
       <Card className="mx-4 w-full max-w-sm">
         <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Iniciar sesión</CardTitle>
+          <h1 className="text-2xl font-semibold leading-none tracking-tight">Iniciar sesión</h1>
           <p className="text-sm text-muted-foreground">Accede a tu colección</p>
         </CardHeader>
         <CardContent>
@@ -174,6 +174,6 @@ export function LoginPage() {
         isOpen={isForgotPasswordOpen}
         onClose={() => setIsForgotPasswordOpen(false)}
       />
-    </div>
+    </main>
   )
 }

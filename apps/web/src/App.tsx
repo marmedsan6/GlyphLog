@@ -7,14 +7,21 @@ import { Toaster } from '@/components/ui/toaster'
 import { queryClient } from '@/lib/query-client'
 import { ProtectedRoute } from '@/components/shared/protected-route'
 import { AppLayout } from '@/components/shared/app-layout'
-import { PageSkeleton } from '@/components/shared/page-skeleton'
-import { HomePage } from '@/pages/home/home.page'
-import { LoginPage } from '@/pages/login/login.page'
-import { RegisterPage } from '@/pages/register/register.page'
-import { PrivacyPage } from '@/pages/privacy/privacy.page'
-import { NotFoundPage } from '@/pages/not-found/not-found.page'
 
-// Lazy loading de rutas protegidas para reducir bundle inicial
+const HomePage = lazy(async () => ({ default: (await import('@/pages/home/home.page')).HomePage }))
+const LoginPage = lazy(async () => ({
+  default: (await import('@/pages/login/login.page')).LoginPage,
+}))
+const RegisterPage = lazy(async () => ({
+  default: (await import('@/pages/register/register.page')).RegisterPage,
+}))
+const PrivacyPage = lazy(async () => ({
+  default: (await import('@/pages/privacy/privacy.page')).PrivacyPage,
+}))
+const NotFoundPage = lazy(async () => ({
+  default: (await import('@/pages/not-found/not-found.page')).NotFoundPage,
+}))
+
 const CollectionPage = lazy(() =>
   import('@/pages/collection/collection.page').then((module) => ({ default: module.CollectionPage }))
 )
@@ -76,70 +83,14 @@ const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          {
-            path: '/collection',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <CollectionPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/entries/new',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <CreateEntryPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/entries/:id',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <EntryDetailPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/import',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <ImportPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/recommendations',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <RecommendationsPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/chat',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <ChatPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/discover/youtube',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <YoutubeDiscoveryPage />
-              </Suspense>
-            ),
-          },
-          {
-            path: '/profile',
-            element: (
-              <Suspense fallback={<PageSkeleton />}>
-                <ProfilePage />
-              </Suspense>
-            ),
-          },
+          { path: '/collection', element: <CollectionPage /> },
+          { path: '/entries/new', element: <CreateEntryPage /> },
+          { path: '/entries/:id', element: <EntryDetailPage /> },
+          { path: '/import', element: <ImportPage /> },
+          { path: '/recommendations', element: <RecommendationsPage /> },
+          { path: '/chat', element: <ChatPage /> },
+          { path: '/discover/youtube', element: <YoutubeDiscoveryPage /> },
+          { path: '/profile', element: <ProfilePage /> },
         ],
       },
     ],
@@ -159,7 +110,15 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
-        <RouterProvider router={router} />
+        <Suspense
+          fallback={
+            <p role="status" className="p-6 text-sm text-muted-foreground">
+              Cargando página…
+            </p>
+          }
+        >
+          <RouterProvider router={router} />
+        </Suspense>
         <Toaster />
         {/* DevTools de TanStack Query SOLO en desarrollo. La condición con
             import.meta.env.DEV es explícita: en el build de producción este

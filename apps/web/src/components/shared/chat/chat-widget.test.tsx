@@ -14,15 +14,15 @@ describe('ChatWidget', () => {
     mockStreamChat.mockReset()
   })
 
-  it('está cerrado por defecto y abre el panel al hacer clic', () => {
+  it('está cerrado por defecto y abre el panel al hacer clic', async () => {
     render(<ChatWidget />)
 
     expect(screen.queryByText('GlyphAI')).toBeNull()
 
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
-    expect(screen.getByText('GlyphAI')).toBeDefined()
-    expect(screen.getByLabelText('Mensaje para GlyphAI')).toBeDefined()
+    expect(await screen.findByRole('heading', { name: 'GlyphAI' }, { timeout: 5000 })).toBeVisible()
+    expect(screen.getByLabelText('Mensaje para GlyphAI')).toBeVisible()
   })
 
   it('muestra la conversación con streaming al enviar un mensaje', async () => {
@@ -35,7 +35,7 @@ describe('ChatWidget', () => {
     render(<ChatWidget />)
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
-    const input = screen.getByLabelText('Mensaje para GlyphAI')
+    const input = await screen.findByLabelText('Mensaje para GlyphAI')
     fireEvent.change(input, { target: { value: '¿Qué anime me recomiendas?' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje' }))
 
@@ -45,6 +45,10 @@ describe('ChatWidget', () => {
     await waitFor(() => {
       expect(screen.getByText('Te recomiendo Frieren')).toBeDefined()
     })
+    fireEvent.click(screen.getByRole('button', { name: 'Cerrar chat GlyphAI' }))
+    expect(screen.queryByText('Te recomiendo Frieren')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
+    expect(await screen.findByText('Te recomiendo Frieren')).toBeVisible()
   })
 
   it('muestra el error inline si el servicio falla', async () => {
@@ -55,7 +59,7 @@ describe('ChatWidget', () => {
     render(<ChatWidget />)
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
-    const input = screen.getByLabelText('Mensaje para GlyphAI')
+    const input = await screen.findByLabelText('Mensaje para GlyphAI')
     fireEvent.change(input, { target: { value: 'hola' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje' }))
 
@@ -68,7 +72,7 @@ describe('ChatWidget', () => {
     render(<ChatWidget />)
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
-    const sendButton = screen.getByRole('button', { name: 'Enviar mensaje' })
+    const sendButton = await screen.findByRole('button', { name: 'Enviar mensaje' })
     expect((sendButton as HTMLButtonElement).disabled).toBe(true)
     expect(mockStreamChat).not.toHaveBeenCalled()
   })

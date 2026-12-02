@@ -1,6 +1,8 @@
+import { Suspense } from 'react'
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { LogOut, User } from 'lucide-react'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
+import { PageSkeleton } from '@/components/shared/page-skeleton'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
 import { SearchBar } from '@/components/shared/search-bar'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
@@ -97,7 +99,9 @@ export function AppLayout() {
         </div>
       </header>
       <main className="container mx-auto px-4 py-8">
-        <Outlet />
+        <Suspense fallback={<PageSkeleton />}>
+          <Outlet />
+        </Suspense>
       </main>
       {/* Widget de chat flotante: visible en todas las páginas protegidas. */}
       <ChatWidget />

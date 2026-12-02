@@ -53,9 +53,9 @@ export function EntryCard({ entry }: EntryCardProps) {
           <StatusStamp type={entry.type} status={entry.status} className="absolute top-3 right-3" />
 
           {/* Título sobre la portada */}
-          <h3 className="absolute inset-x-3 bottom-3 line-clamp-2 font-serif text-lg font-semibold leading-tight text-white drop-shadow">
+          <h2 className="absolute inset-x-3 bottom-3 line-clamp-2 font-serif text-lg font-semibold leading-tight text-white drop-shadow">
             {entry.title}
-          </h3>
+          </h2>
 
           <QuickProgressButton entry={entry} />
         </div>
