@@ -1,0 +1,46 @@
+# Plan de ejecución de la migración a Rust
+
+Este plan continúa el [blueprint](rust-blueprint.md) desde el commit `088df2c`, en el que la colección y el progreso ya funcionan en Rust. Cada tramo termina con un commit convencional en `migrate-to-rust` y se publica sin push.
+
+## Decisiones de partida (2026-12-02)
+
+- **Toolchain:** Cargo se ejecuta en Docker con `bash scripts/migration/cargo.sh <args>`. La imagen es `rust:1.99-bookworm` con clippy y rustfmt. El target y el registro de Cargo se guardan en volúmenes de Docker para que no se sincronicen con OneDrive.
+- **Alcance:** backend, cutover, web y Companion, que corresponden a las fases 2 a 6 del blueprint.
+- **GlyphAI:** se decide en T8. Hasta entonces sus rutas siguen en FastAPI.
+- **Migraciones:** Alembic sigue siendo la única autoridad. Pasar a `sqlx migrate` se tratará en una tarea aparte.
+
+## Reparto de modelos
+
+| Rol | Modelo | Qué hace |
+| --- | --- | --- |
+| Orquestador | Opus 5.5 | Encarga el trabajo, resuelve las decisiones, revisa cada diff y hace el commit |
+| Implementación | GPT-6.2 Sol (Codex, effort high; xhigh en T8) | Porta cada tramo y escribe su script de paridad |
+| Apoyo | Haiku 5.5 | Extrae el contrato del tramo siguiente, ejecuta fmt/clippy/test y la paridad, y redacta la documentación mecánica |
+
+Cada tramo tiene un solo escritor, porque todos modifican `http.rs` y `lib.rs`. Mientras Sol implementa un tramo, Haiku extrae el contrato del siguiente.
+
+## Tramos
+
+| # | Tramo | Estado |
+| --- | --- | --- |
+| T0 | Toolchain en Docker y línea base verde (117 + 210 comprobaciones, 18 tests Rust) | hecho |
+| T1 | Auth: register, login, Google, bcrypt, emisión de JWT y rate limit | en curso |
+| T2 | Devices: pair, activate, list y delete | en curso (junto a T1) |
+| T3 | Perfil y avatar | pendiente |
+| T4 | Stats overview | pendiente |
+| T5 | Import parse/execute | pendiente |
+| T6 | Búsqueda externa y playtime, con fixtures grabadas | pendiente |
+| T7 | Recomendaciones y YouTube discovery | pendiente |
+| T8 | GlyphAI: decisión y port (chat SSE, agente, conversaciones) | pendiente |
+| T9 | Cutover: Dockerfile Rust, compose dev/prod, `/uploads` y reversión | pendiente |
+| T10 | Web Wasm: elegir el framework y portar primero una pantalla de la colección | pendiente |
+| T11 | Web Wasm: resto de rutas y flujos | pendiente |
+| T12 | Companion Wasm: adaptadores de sitios | pendiente |
+| T13 | Companion Wasm: popup, almacenamiento y mensajería (MV3) | pendiente |
+| T14 | Cierre: paridad, rendimiento, empaquetado y ensayo de reversión | pendiente |
+
+## Criterio de terminado por tramo
+
+- `cargo fmt --check`, `cargo clippy -D warnings` y `cargo test` pasan en verde.
+- El script de paridad del tramo pasa contra FastAPI con bases gemelas. La paridad de las rutas ya portadas se vuelve a ejecutar.
+- El task doc `docs/tasks/REFACTOR-rust-<slug>.md` registra los casos y los resultados.
