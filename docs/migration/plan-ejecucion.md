@@ -6,6 +6,7 @@ Este plan continúa el [blueprint](rust-blueprint.md) desde el commit `088df2c`,
 
 - **Toolchain:** Cargo se ejecuta en Docker con `bash scripts/migration/cargo.sh <args>`. La imagen es `rust:1.99-bookworm` con clippy y rustfmt. El target y el registro de Cargo se guardan en volúmenes de Docker para que no se sincronicen con OneDrive.
 - **Alcance:** backend, cutover, web y Companion, que corresponden a las fases 2 a 6 del blueprint.
+- **Revisión de alcance (2026-12-02):** tras el piloto Leptos, el usuario decidió mantener la web en React (optimizando su carga inicial y la accesibilidad) y Companion en TypeScript. La migración a Rust termina en el backend.
 - **GlyphAI:** el cutover inicial mantuvo FastAPI. T8 añade las rutas a Rust y conserva la imagen Python para Alembic y reversión.
 - **Migraciones:** Alembic sigue siendo la única autoridad. Pasar a `sqlx migrate` se tratará en una tarea aparte.
 
@@ -31,12 +32,12 @@ Cada tramo tiene un solo escritor, porque todos modifican `http.rs` y `lib.rs`. 
 | T5 | Import parse/execute | hecho |
 | T6 | Búsqueda externa y playtime, con fixtures grabadas | hecho |
 | T7 | Recomendaciones y YouTube discovery | hecho |
-| T8 | GlyphAI: chat SSE, herramientas, conversaciones, recomendaciones y YouTube | port y pruebas locales en verde; paridad estricta pendiente ([tarea](../tasks/REFACTOR-rust-glyphai.md)) |
+| T8 | GlyphAI: chat SSE, herramientas, conversaciones, recomendaciones y YouTube | hecho; diferencias aceptadas en la [tarea](../tasks/REFACTOR-rust-glyphai.md) |
 | T9 | Cutover: Dockerfile Rust, Compose dev/prod, `/uploads` y reversión | hecho; el ensayo original mantenía GlyphAI en Python ([verificación](../tasks/SETUP-rust-cutover.md)) |
-| T10 | Web Wasm: elegir el framework y portar primero una pantalla de la colección | pendiente |
-| T11 | Web Wasm: resto de rutas y flujos | pendiente |
-| T12 | Companion Wasm: adaptadores de sitios | pendiente |
-| T13 | Companion Wasm: popup, almacenamiento y mensajería (MV3) | pendiente |
+| T10 | Web Wasm: piloto Leptos de la pantalla de colección | hecho ([informe](../tasks/REFACTOR-web-leptos-piloto.md)) |
+| T11 | Web Wasm: resto de rutas y flujos | descartado (2026-12-02): la web sigue en React y se optimiza |
+| T12 | Companion Wasm: adaptadores de sitios | descartado (2026-12-02): Companion sigue en TypeScript |
+| T13 | Companion Wasm: popup, almacenamiento y mensajería (MV3) | descartado; se retiró el código de depuración |
 | T14 | Cierre: paridad, rendimiento, empaquetado y ensayo de reversión | pendiente |
 
 ## Criterio de terminado por tramo
