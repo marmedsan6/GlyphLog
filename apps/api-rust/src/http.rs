@@ -29,16 +29,17 @@ use uuid::Uuid;
 use crate::{
     account_input::{Activation, Credentials, device_uuid, google_token},
     account_service::{AccountService, RegisterResponse, TokenResponse},
-    auth::{JwtVerifier, authenticate_jwt, bearer_token},
+    auth::{JwtVerifier, authenticate, authenticate_jwt, bearer_token},
     avatar,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
     collection_service, cover,
     device_service::{self, ActivationResponse, DeviceList, PairingResponse},
     entry_form::{EntryForm, MAX_BODY_SIZE},
-    entry_repository::Entry,
+    entry_repository::{Entry, EntryType},
     entry_service,
     error::ApiError,
-    import_input::{ParseRequest, execute_request},
+    external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
+    import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
     llm::{JsonLlm, LlmError},
     profile_service::{self, AvatarResponse, ProfileResponse},
@@ -54,6 +55,7 @@ struct AppState {
     jwt: JwtVerifier,
     account: Arc<AccountService>,
     llm: Arc<OnceCell<Result<JsonLlm, LlmError>>>,
+    catalog: Arc<ExternalSearchService>,
 }
 
 pub(crate) fn router(
@@ -135,6 +137,8 @@ pub(crate) fn router(
                 .layer(DefaultBodyLimit::disable()),
         )
         .route("/api/v1/stats/overview", get(stats_overview))
+        .route("/api/v1/external/search", get(search_external))
+        .route("/api/v1/external/games/playtime", get(game_playtime))
         .route(
             "/api/v1/import/parse",
             post(import_parse).layer(DefaultBodyLimit::disable()),
@@ -156,6 +160,7 @@ pub(crate) fn router(
             jwt,
             account: Arc::new(account),
             llm: Arc::default(),
+            catalog: Arc::new(ExternalSearchService::from_env()),
         })
 }
 
@@ -325,7 +330,7 @@ async fn create_entry(
     let token = bearer_token(&headers)?;
     let cover = form.take_file();
     let fields = EntryCreate::parse(form.fields).and_then(|data| Ok((data, cover?)));
-    collection_service::create_entry(&state.pool, &state.jwt, token, fields)
+    collection_service::create_entry(&state.pool, &state.jwt, token, fields, state.catalog)
         .await
         .map(|entry| (StatusCode::CREATED, Json(entry)))
 }
@@ -533,8 +538,64 @@ async fn import_execute(
     import_client(&state).await?;
     let entries = execute_request(body).map_err(ApiError::Invalid)?;
     Ok(Json(
-        import_service::execute(&mut db, user_id, entries).await,
+        import_service::execute(&mut db, &state.catalog, user_id, entries).await,
     ))
+}
+
+async fn search_external(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<Json<SearchResponse>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let mut tx = state.pool.begin().await?;
+    authenticate(&mut tx, &state.jwt, token).await?;
+    let params = query_params(uri.query())?;
+    let query = params.get("q");
+    let raw_kind = params.get("type");
+    let kind = raw_kind.and_then(|kind| EntryType::parse(kind));
+    let mut errors = Vec::new();
+    if query.is_none() {
+        errors.push("Field required");
+    }
+    if raw_kind.is_some() && kind.is_none() {
+        errors.push("Input should be 'anime', 'manga' or 'game'");
+    }
+    if !errors.is_empty() {
+        return Err(ApiError::Invalid(errors.join("; ")));
+    }
+    let query = python_trim(query.map_or("", String::as_str));
+    if query.chars().count() < 3 {
+        return Err(ApiError::BadRequest(
+            "La consulta de búsqueda debe tener al menos 3 caracteres",
+        ));
+    }
+    let response = state.catalog.search(query, kind).await;
+    // get_db cierra la sesión de FastAPI sin commit para estas lecturas.
+    tx.rollback().await?;
+    Ok(Json(response))
+}
+
+async fn game_playtime(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<Json<GamePlaytime>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let mut tx = state.pool.begin().await?;
+    authenticate(&mut tx, &state.jwt, token).await?;
+    let params = query_params(uri.query())?;
+    let title = python_trim(
+        params
+            .get("title")
+            .ok_or_else(|| ApiError::Invalid("Field required".into()))?,
+    );
+    if title.is_empty() {
+        return Err(ApiError::BadRequest("El título del juego es obligatorio"));
+    }
+    let response = state.catalog.playtime(title).await;
+    tx.rollback().await?;
+    Ok(Json(response))
 }
 
 async fn import_client(state: &AppState) -> Result<&JsonLlm, ApiError> {

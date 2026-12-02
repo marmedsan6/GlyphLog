@@ -8,9 +8,9 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    collection::EntryUpdate,
-    entry_repository::{self, EntryType},
+    entry_repository,
     error::ApiError,
+    external_search::ExternalSearchService,
     import_db_error,
     import_input::{ParseRequest, ParsedEntry, Source, python_trim},
     llm::JsonLlm,
@@ -98,13 +98,14 @@ pub(crate) async fn parse(
 
 pub(crate) async fn execute(
     db: &mut PgConnection,
+    catalog: &ExternalSearchService,
     user_id: Uuid,
     entries: Vec<ParsedEntry>,
 ) -> ExecuteResponse {
     let mut response = ExecuteResponse::default();
     let mut failure = None;
     for entry in entries {
-        match import_entry(db, user_id, &entry, &mut failure).await {
+        match import_entry(db, catalog, user_id, &entry, &mut failure).await {
             Ok(true) => response.created += 1,
             Ok(false) => response.skipped += 1,
             Err(error) => response.errors.push(ImportError {
@@ -123,6 +124,7 @@ enum SessionFailure {
 
 async fn import_entry(
     db: &mut PgConnection,
+    catalog: &ExternalSearchService,
     user_id: Uuid,
     entry: &ParsedEntry,
     failure: &mut Option<SessionFailure>,
@@ -162,29 +164,14 @@ async fn import_entry(
             }
             reason
         })?;
-    if let Some(update) = catalog_enrichment(&data.title, data.entry_type)
-        && let Err(error) = enrich_entry(db, user_id, entry_id, update).await
+    if let Some(update) = catalog.enrichment(&data.title, data.entry_type, true).await
+        && entry_repository::enrich_owned(db, user_id, entry_id, update)
+            .await
+            .is_err()
     {
-        eprintln!("Fallo de enriquecimiento de la entrada importada: {error}");
+        eprintln!("Fallo de enriquecimiento de la entrada importada");
     }
     Ok(true)
-}
-
-fn catalog_enrichment(_title: &str, _entry_type: EntryType) -> Option<EntryUpdate> {
-    // T6 añadirá la búsqueda de géneros y portada, con la entrada ya confirmada.
-    None
-}
-
-async fn enrich_entry(
-    db: &mut PgConnection,
-    user_id: Uuid,
-    entry_id: Uuid,
-    update: EntryUpdate,
-) -> Result<(), sqlx::Error> {
-    if let Some(entry) = entry_repository::find_owned(db, entry_id, user_id).await? {
-        entry_repository::modify_entry(db, &entry, update).await?;
-    }
-    Ok(())
 }
 
 fn split_content(source: Source, content: &str) -> Vec<String> {

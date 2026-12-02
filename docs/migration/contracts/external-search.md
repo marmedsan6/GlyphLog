@@ -7,6 +7,8 @@ Verificaciones ejecutadas con el venv del proyecto (scripts en el scratchpad, no
 - `TestClient` de FastAPI contra `app.main.app` con `get_current_user_flexible` y `get_external_search_service` sustituidos (auth y servicio falsos): códigos y `detail` de las rutas (sección Ruta 1 y Ruta 2), y orden auth frente a validación.
 - No se hizo ninguna llamada de red a AniList, IGDB, Twitch ni HowLongToBeat. No se leyó ningún `.env` ni se imprimió ningún secreto. No se ejecutó ningún test.
 
+El port añadió una [comparación HTTP y PostgreSQL con proveedores locales](../../tasks/REFACTOR-rust-busqueda-externa.md). Las 45 comprobaciones del tramo incluyen el `UPDATE` de dispositivo y su rollback.
+
 Rutas documentadas: 2 (`GET /api/v1/external/search` y `GET /api/v1/external/games/playtime`).
 Proveedores documentados: 3 (AniList, IGDB con Twitch OAuth, HowLongToBeat).
 
@@ -31,7 +33,7 @@ Ambas rutas usan `auth: AuthenticatedUser = Depends(get_current_user_flexible)` 
 - `get_current_user_flexible` (`apps/api/app/core/security.py:143-208`):
   - Si el token no empieza por `dt_` (`security.py:154`; prefijo `DEVICE_TOKEN_PREFIX = "dt_"` en `apps/api/app/services/device_token_service.py:28`): es JWT. Delega en `get_current_user` (`security.py:83-123`) y devuelve `AuthenticatedUser(user, source="web")` (`security.py:157`).
   - Si empieza por `dt_`: hash SHA-256 del token y búsqueda por hash (`security.py:165-167`), y comprobaciones (ver errores S.2.1).
-  - Device token válido: **escribe en BD** `update_last_used(device.id, new_expires_at)` con renovación de 90 días (`security.py:204-206`), y devuelve `source="browser_extension"` (`security.py:208`). El `source` no lo usan estas rutas.
+  - Device token válido: ejecuta el `UPDATE` de `update_last_used(device.id, new_expires_at)` con renovación de 90 días (`security.py:204-206`, `apps/api/app/repositories/device_token_repository.py`). El `source="browser_extension"` no se usa en estas rutas. Ninguna confirma la transacción y `get_db` cierra la sesión (`apps/api/app/core/database.py`), por lo que PostgreSQL revierte estos cambios.
 - Esquema del token: `OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")` (`security.py:16`). El token va en `Authorization: Bearer <token>`.
 - Sin cabecera: 401 `"Not authenticated"` (librería `apps/api/.venv/Lib/site-packages/fastapi/security/oauth2.py:417-421`).
 - Orden: la dependencia de auth se resuelve **antes** de validar los parámetros de query. Sin token, la respuesta es 401 aunque falten `q`/`title` o sean inválidos (`apps/api/.venv/Lib/site-packages/fastapi/dependencies/utils.py:628` sub-dependencias; `:688-689` query params). Verificado con `TestClient`: `GET /api/v1/external/search?q=ab` sin token devuelve 401, no 400.
@@ -74,7 +76,7 @@ Todas las 401 llevan `headers={"WWW-Authenticate": "Bearer"}`, que el handler gl
 | `igdb_client_id` | str | `""` | `config.py:36` | Client ID de Twitch para IGDB. Vacío = IGDB desactivado |
 | `igdb_client_secret` | str | `""` | `config.py:37` | Client secret de Twitch para IGDB |
 
-- Origen: `model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")` (`config.py:75-77`). Sin `case_sensitive` explícito, así que el nombre de variable de entorno es el campo en mayúsculas (`IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET`). Comportamiento por defecto de pydantic-settings; no comprobado contra `.env.example`.
+- Origen: `model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")` (`config.py:75-77`). Los nombres de entorno que usa el proyecto son `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET` (`apps/api/.env.example:75-76`).
 - No hay settings para AniList, HowLongToBeat ni timeouts/TTL: todo está fijo en código.
 
 ### S.6 Inyección de dependencias (`apps/api/app/core/dependencies.py`)
@@ -515,7 +517,7 @@ Notas de la consulta: `sort: SEARCH_MATCH` (`:21, 30, 47`) y `perPage: 5` (`:20,
 fields name,slug,first_release_date,genres.name,cover.image_id; search "{query}"; limit 5; where version_parent = null;
 ```
 
-  `{query}` es la consulta recortada sin escapar (ver H-5). `where version_parent = null` excluye ediciones (comentario en `:122-123`).
+  `{query}` es la consulta recortada sin escapar (ver H-16). `where version_parent = null` excluye ediciones (comentario en `:122-123`).
 - Timeout: `5.0` (`igdb_client.py:134`).
 - Status distinto de 200: `None` (`:136-138`).
 - Respuesta: lista JSON. Por cada `item`: `name`, `slug`, `first_release_date`, `genres[].name`, `cover.image_id` (`:140-160`).
@@ -544,18 +546,18 @@ fields name,slug,first_release_date,genres.name,cover.image_id; search "{query}"
 - `HowLongToBeat.__init__(input_minimum_similarity=0.4, input_auto_filter_times=False)` (`HowLongToBeat.py:23`, valores por defecto). El cliente usa los valores por defecto.
 - `search(game_name, search_modifiers=NONE, similarity_case_sensitive=True)` (`HowLongToBeat.py:55-56`):
   - Devuelve `None` si el nombre está vacío (`HowLongToBeat.py:64-65`).
-  - Nombre vacío -> `None` (`HowLongToBeat.py:64-65`).
   - Llama a `HTMLRequests.send_web_request(game_name, search_modifiers)` (`HowLongToBeat.py:66`). Si el resultado es `None`, devuelve `None` (`:67-69`).
   - Parsea con `JSONResultParser` (`HowLongToBeat.py:121-131`).
 - `send_web_request` (`HTMLRequests.py:189-211`):
   - Genera un User-Agent aleatorio por petición (`:199-200`).
   - Pide la URL de búsqueda del sitio (`send_website_request_getcode(False, ...)`, y si falla, `send_website_request_getcode(True, ...)`, `:202-204`).
   - Obtiene un token de autenticación (`send_website_get_auth_token`, `:207-210`).
-  - Hace la petición de búsqueda (`requests.post` con `timeout=60`, `HTMLRequests.py:216`).
-  - Todas las peticiones HTTP de esta ruta usan `requests` síncrono con `timeout=60` (`HTMLRequests.py:216, 318, 353, 365, 435`).
+  - Busca llamadas `fetch` con método POST en scripts `_app-` primero y en todos los scripts después (`HTMLRequests.py:32-61, 348-370`). El GET a `<endpoint>/init?t=<milisegundos>` extrae el token y los campos cuyo nombre contiene `key` y `val`. Sin endpoint descubierto prueba `api/s/init` (`HTMLRequests.py:64-89, 408-438`).
+  - Envía `x-auth-token`, `x-hp-key` y `x-hp-val` cuando la inicialización responde 200, además del campo dinámico en el cuerpo de búsqueda (`HTMLRequests.py:102-183`). Conserva el último endpoint descubierto para el POST (`HTMLRequests.py:211-217`).
+  - Todas las peticiones HTTP de la búsqueda por título usan `requests` síncrono con `timeout=60` (`HTMLRequests.py:216, 353, 365, 435`).
 - `JSONResultParser` (`JSONResultParser.py:22-60`):
   - Filtra por similitud: `similarity >= minimum_similarity` (0.4 por defecto), salvo que `minimum_similarity == 0` (`:30-34, 51-54`).
-  - `similarity = max(similar(nombre, game_name), similar(alias, game_name))` (`:105-109`).
+  - `similarity = max(similar(título, game_name), similar(título, game_alias))` (`:105-109`). Aplica una penalización de 0.1 si el título pedido contiene números como palabras y el candidato no comparte ninguno (`:130-144`).
   - `similar()` usa `difflib.SequenceMatcher` sobre el texto tal cual si `similarity_case_sensitive` es `True`, o en minúsculas si es `False` (`JSONResultParser.py:114, 126-129`). Con el valor por defecto del cliente, **la comparación distingue mayúsculas**.
   - `main_story = round(comp_main / 3600, 2)` si existe `comp_main` (`:76-77`).
 - `HowLongToBeatEntry` tiene `similarity = -1` por defecto y `main_story = None` (`HowLongToBeatEntry.py:32, 39`).
@@ -644,11 +646,11 @@ Casos por archivo (nombres de test y línea):
 - **U-3 UNCLEAR:** comportamiento real de AniList, IGDB, Twitch y HowLongToBeat. No se hizo ninguna llamada de red y no hay fixtures grabados. Las formas de respuesta vienen de los tests con mocks y del código.
 - **U-4 UNCLEAR:** límite real de AniList. El código solo reacciona a 429 (`anilist_client.py:112`). No se sabe si AniList devuelve `Retry-After` en formato fecha.
 - **U-5 UNCLEAR:** comportamiento de HowLongToBeat cuando el sitio bloquea (Cloudflare, según `hltb_client.py:7-8`). El comentario dice que `async_search()` "se cuelga"; no se comprobó.
-- **U-6 UNCLEAR:** si `EntryType` acepta valores en mayúsculas en FastAPI. Verificado: `ANIME` da 422. El código no define alias.
-- **U-7 UNCLEAR:** cómo llega `title` a `_enrich_genres_in_background` cuando la entrada tiene espacios. Los `created.title` vienen de BD y el esquema hace `strip()` (`schemas/entry.py:70-78`, según import.md).
+- **U-6 RESUELTO:** `ANIME` da 422. El enum es sensible a mayúsculas.
+- **U-7 RESUELTO:** `EntryCreate` recorta el título antes de insertarlo (`apps/api/app/schemas/entry.py:70-78`). El background recibe `created.title` (`apps/api/app/routers/entries.py:126-137`).
 - **U-8 NOT FOUND:** límite de tiempo global para `/external/search` y `/external/games/playtime` (ni en ruta ni en servicio).
 - **U-9 NOT FOUND:** variables de entorno de AniList, HowLongToBeat o timeouts configurables.
-- **U-10 UNCLEAR:** nombre de variable de entorno de IGDB. Se deduce de `config.py:36-37` con el comportamiento por defecto de pydantic-settings; no se comprobó contra `.env.example`.
+- **U-10 RESUELTO:** `apps/api/.env.example:75-76` confirma `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET`. El arnés los configura con valores sintéticos.
 
 ---
 
@@ -666,9 +668,9 @@ Comportamiento que parece un error o un riesgo. No son cambios de contrato, pero
 - **H-8 (éxito sin datos en AniList).** Si la respuesta es 200 sin `data` ni `errors`, `_post_query` devuelve `{}` (`anilist_client.py:108-109`). Esto cuenta como éxito con cero resultados y se guarda en la caché positiva durante 1 hora (`external_search_service.py:123-124`). Los errores GraphQL con `data` presente se aceptan en silencio (`anilist_client.py:104-109`).
 - **H-9 (4xx de AniList sin reintento y sin error visible).** Un 400 por consulta inválida devuelve `None` sin reintento (`anilist_client.py:133-137`) y se trata como fallo. Lo mismo sucede si la consulta cambia en el proveedor. El fallo no llega al cliente (H-2).
 - **H-10 (capitalización: clave en minúsculas, proveedores con el original).** La clave de caché usa `query.strip().lower()` (`external_search_service.py:69, 73`), pero los clientes reciben `query` sin normalizar (`:89-100`). Si AniList o IGDB devuelven resultados distintos según la capitalización, el primero que llegue fija el resultado de todas las variantes durante 1 hora.
-- **H-11 (sin límite de longitud en `q` ni en `title`).** Solo hay mínimo de 3 caracteres en `q` (`external_search.py:21-27`). Ni `q` ni `title` tienen máximo (`:14, 34`). La cadena llega sin límite a la URL de AniList (en JSON), al cuerpo de IGDB (texto plano) y a la librería de HowLongToBeat.
+- **H-11 (sin límite de longitud en `q` ni en `title`).** Solo hay mínimo de 3 caracteres en `q` (`external_search.py:21-27`). Ni `q` ni `title` tienen máximo (`:14, 34`). La cadena llega al cuerpo JSON de AniList, al cuerpo de texto plano de IGDB y a la librería de HowLongToBeat.
 - **H-12 (sin rate limit y con amplificación).** Ninguna de las dos rutas tiene límite (S.3). Una búsqueda sin tipo que no está en caché hace hasta 3 POST a AniList (con reintentos), más IGDB (token y búsqueda). La playtime hace scraping HTTP de varias peticiones. La caché negativa de 60 s limita algo los reintentos, pero las búsquedas nuevas siguen siendo salidas externas sin límite por usuario.
-- **H-13 (device token: lectura con escritura).** Cada petición autenticada con device token ejecuta `update_last_used` y renueva la expiración de 90 días (`security.py:204-206`), incluso para estas rutas de solo lectura.
+- **H-13 (device token: lectura con escritura revertida).** Cada petición autenticada con device token ejecuta `update_last_used` y calcula una expiración a 90 días (`security.py:204-206`). La sesión de estas rutas se cierra sin confirmar el `UPDATE`.
 - **H-14 (playtime: "no encontrado" y "error" son lo mismo).** La ruta devuelve 200 con `null` en ambos casos (`external_search.py:45-46`). El frontend no puede distinguir "no existe en HLTB" de "HLTB caído". Es un diseño deliberado según el docstring, pero el port debe conservarlo para no cambiar el contrato.
 - **H-15 (la similitud la decide la librería).** El cliente toma el mayor `similarity` (`hltb_client.py:54`), pero la librería ya filtra por 0.4 (`JSONResultParser.py:54`). Un juego con nombre parecido pero distinto (p. ej. secuela) puede devolver las horas de otro título si supera 0.4. No hay control del cliente sobre ese umbral.
 - **H-16 (IGDB: consulta Apicalypse sin escapar).** El título va dentro de comillas sin escapar: `search "{query}";` (`igdb_client.py:126`). Una comilla doble rompe la consulta, la respuesta no es 200 y `search_games` devuelve `None` (`:136-138`), que se trata como fallo (H-1). Un `;` también altera la consulta (cláusulas adicionales).

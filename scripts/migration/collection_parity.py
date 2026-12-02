@@ -2,6 +2,7 @@
 
 import argparse
 import asyncio
+import json
 import base64
 import os
 from collections.abc import Mapping
@@ -274,6 +275,19 @@ async def exercise_create(
         "has_history": False,
     }
     assert {key: created[key] for key in expected} == expected
+    assert created["genres"] is None
+    for _ in range(50):
+        genres = await db.fetchval("SELECT genres FROM entries WHERE id = $1", UUID(created["id"]))
+        if genres is not None:
+            break
+        await asyncio.sleep(0.1)
+    persisted = await db.fetchrow(
+        "SELECT genres, cover_image FROM entries WHERE id = $1", UUID(created["id"])
+    )
+    genres = json.loads(persisted["genres"])
+    assert genres == ["Drama", "Acción"]
+    assert persisted["cover_image"] == data["cover_image_url"]
+    probe.snapshots["create-background-genres"] = {"genres": genres, "cover_image": persisted["cover_image"]}
     await probe.request("create-duplicate", "POST", COLLECTION, 409, data=data)
 
     game = await probe.request(

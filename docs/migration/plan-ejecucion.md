@@ -29,8 +29,8 @@ Cada tramo tiene un solo escritor, porque todos modifican `http.rs` y `lib.rs`. 
 | T3 | Perfil y avatar | hecho |
 | T4 | Stats overview | hecho (junto a T3) |
 | T5 | Import parse/execute | hecho |
-| T6 | Búsqueda externa y playtime, con fixtures grabadas | en curso |
-| T7 | Recomendaciones y YouTube discovery | pendiente |
+| T6 | Búsqueda externa y playtime, con fixtures grabadas | hecho |
+| T7 | Recomendaciones y YouTube discovery | en curso |
 | T8 | GlyphAI: decisión y port (chat SSE, agente, conversaciones) | pendiente |
 | T9 | Cutover: Dockerfile Rust, compose dev/prod, `/uploads` y reversión | pendiente |
 | T10 | Web Wasm: elegir el framework y portar primero una pantalla de la colección | pendiente |

@@ -1000,10 +1000,12 @@ SQLx deja explícitos el alcance de la transacción, el filtro por propietario y
 
 El [blueprint](../docs/migration/rust-blueprint.md) contiene el orden de portado, las invariantes y el plan de pruebas.
 
-La colección usa el extractor multipart de Axum y la publicación de archivos estáticos de Tower HTTP. Las portadas conservan el directorio, ruta pública y límite de 5 MiB de FastAPI. Rust limita el cuerpo completo de los formularios a 12 MiB para acotar la memoria. Ante un fallo de persistencia, la portada nueva se elimina. El catálogo externo se porta en su tramo de integraciones y se sustituye por una respuesta vacía en la comparación.
+La colección usa el extractor multipart de Axum y la publicación de archivos estáticos de Tower HTTP. Las portadas conservan el directorio, ruta pública y límite de 5 MiB de FastAPI. Rust limita el cuerpo completo de los formularios a 12 MiB para acotar la memoria. Ante un fallo de persistencia, la portada nueva se elimina.
 
 El [tramo de cuenta](../docs/tasks/REFACTOR-rust-cuenta.md) usa `bcrypt` por compatibilidad con los hashes existentes y reutiliza `jsonwebtoken` para JWT de GlyphLog y la verificación RS256 de Google. `reqwest` con Rustls descarga las JWKS con caché según `Cache-Control` para evitar una consulta externa por login. Las cuotas continúan usando ventanas fijas en memoria por IP TCP y ruta, sin infraestructura compartida.
 
 El [tramo de perfil y estadísticas](../docs/tasks/REFACTOR-rust-perfil-stats.md) usa `image` con códecs Rust de JPEG, PNG y WebP para producir el avatar WebP RGB sin añadir una dependencia nativa de Pillow o libwebp.
 
 El [tramo de importación](../docs/tasks/REFACTOR-rust-importacion.md) comparte `JsonLlm::invoke_json` para generación estructurada. Usa `aws-sdk-bedrockruntime` para conservar `InvokeModel`, firma y credenciales estándar de AWS, y reutiliza `reqwest` para el proveedor compatible con OpenAI.
+
+El [tramo de catálogo](../docs/tasks/REFACTOR-rust-busqueda-externa.md) comparte las cachés entre búsqueda, altas e importación. HowLongToBeat usa `scraper` para extraer `script[src]` con un parser HTML, que interpreta atributos y comentarios del documento. Una expresión regular reproduce el patrón de descubrimiento sobre el JavaScript. El servidor de paridad prueba la cadena HTTP completa con respuestas locales.

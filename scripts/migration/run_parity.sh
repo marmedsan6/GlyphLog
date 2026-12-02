@@ -39,10 +39,12 @@ PY
 export GLYPHLOG_PARITY_PG_TZ
 uvicorn_pid=""
 llm_pid=""
+catalog_pid=""
 
 cleanup() {
   [ -n "$uvicorn_pid" ] && kill "$uvicorn_pid" 2>/dev/null || true
   [ -n "$llm_pid" ] && kill "$llm_pid" 2>/dev/null || true
+  [ -n "$catalog_pid" ] && kill "$catalog_pid" 2>/dev/null || true
   docker rm -f "$rust_name" "$pg_name" >/dev/null 2>&1 || true
   rm -rf "$work_dir"
 }
@@ -81,6 +83,8 @@ unset OPENAI_ADMIN_KEY OPENAI_ORG_ID OPENAI_PROJECT_ID
 export OPENAI_MODEL=glyphlog-parity-model
 export OPENAI_BASE_URL=http://127.0.0.1:18453/fixture/v1
 export GLYPHLOG_OPENAI_READ_TIMEOUT_MS=200
+export IGDB_CLIENT_ID=fixture-id
+export IGDB_CLIENT_SECRET=fixture-secret
 export GLYPHLOG_PARITY_LLM_MODE="${GLYPHLOG_PARITY_LLM_MODE:-openai}"
 case "$GLYPHLOG_PARITY_LLM_MODE" in
   openai) ;;
@@ -110,6 +114,17 @@ curl -fsS http://127.0.0.1:18453/requests >/dev/null || {
   exit 1
 }
 
+"$python_bin" "$root/scripts/migration/external_search_parity.py" --serve >"$work_dir/catalog.log" 2>&1 &
+catalog_pid=$!
+for _ in $(seq 1 10); do
+  curl -fsS http://127.0.0.1:18454/requests >/dev/null 2>&1 && break
+  sleep 1
+done
+curl -fsS http://127.0.0.1:18454/requests >/dev/null || {
+  cat "$work_dir/catalog.log" >&2
+  exit 1
+}
+
 # Rust corre en un contenedor; alcanza Postgres por el puerto publicado en el host.
 MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -v glyphlog-rust-target:/target -v "$host_work_dir/rust:/parity" -w /parity \
@@ -121,29 +136,26 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -e AI_COMPLETION_PROVIDER -e OPENAI_API_KEY -e OPENAI_MODEL \
   -e OPENAI_BASE_URL=http://host.docker.internal:18453/fixture/v1 \
   -e GLYPHLOG_OPENAI_READ_TIMEOUT_MS \
+  -e IGDB_CLIENT_ID -e IGDB_CLIENT_SECRET \
+  -e ANILIST_BASE_URL=http://host.docker.internal:18454/anilist \
+  -e IGDB_BASE_URL=http://host.docker.internal:18454/igdb \
+  -e TWITCH_TOKEN_URL=http://host.docker.internal:18454/oauth2/token \
+  -e HLTB_BASE_URL=http://host.docker.internal:18454/hltb/ \
   -e GLYPHLOG_RUST_BIND=0.0.0.0:18452 -e TZ="$rust_tz" -e PGTZ="$GLYPHLOG_PARITY_PG_TZ" \
   "$image" /target/release/glyphlog-api-rust >/dev/null
 
-# Catálogo vacío para que la comparación no dependa de proveedores externos.
+# El catálogo real de FastAPI y el de Rust reciben los mismos fixtures locales.
 cat > "$work_dir/reference.py" <<'PY'
 import os
 from unittest.mock import patch
 
 import httpx
+from howlongtobeatpy.HTMLRequests import HTMLRequests
 from openai import OpenAI
 
-from app.core.dependencies import get_catalog_enrichment_service
-from app.integrations import llm
+from app.integrations import igdb_client, llm
+from app.integrations.anilist_client import AniListClient
 from app.main import app
-from app.services.catalog_enrichment_service import CatalogEnrichment
-
-
-class EmptyCatalog:
-    async def find_genres(self, title: str, entry_type: object) -> list[str]:
-        return []
-
-    async def find_enrichment(self, title: str, entry_type: object) -> CatalogEnrichment:
-        return CatalogEnrichment()
 
 
 class FixtureOpenAI(OpenAI):
@@ -152,7 +164,13 @@ class FixtureOpenAI(OpenAI):
         super().__init__(timeout=httpx.Timeout(600, connect=5, read=seconds), **kwargs)
 
 
-app.dependency_overrides[get_catalog_enrichment_service] = EmptyCatalog
+base = "http://127.0.0.1:18454"
+AniListClient.BASE_URL = base + "/anilist"
+igdb_client.IGDB_BASE_URL = base + "/igdb"
+igdb_client.TWITCH_TOKEN_URL = base + "/oauth2/token"
+HTMLRequests.BASE_URL = base + "/hltb/"
+HTMLRequests.REFERER_HEADER = HTMLRequests.BASE_URL
+HTMLRequests.SEARCH_URL = HTMLRequests.BASE_URL + "api/s/"
 llm.OpenAI = FixtureOpenAI
 # Google descarga certificados antes de parsear el JWT. Solo se sustituye el I/O.
 patch("google.oauth2.id_token._fetch_certs", return_value={}).start()
@@ -187,6 +205,10 @@ for script in "${scripts[@]}"; do
     status=1
     if [ "$script" = import_parity.py ]; then
       tail -n 25 "$work_dir/uvicorn.log" "$work_dir/llm.log" >&2
+    fi
+    if [ "$script" = external_search_parity.py ]; then
+      tail -n 25 "$work_dir/uvicorn.log" "$work_dir/catalog.log" >&2
+      docker logs --tail 25 "$rust_name" >&2
     fi
   fi
 done

@@ -93,7 +93,7 @@ python scripts/migration/entries_parity.py
 python scripts/migration/collection_parity.py
 ```
 
-El arnés compara respuestas HTTP y estado en PostgreSQL. Las portadas persisten en `uploads/covers` dentro del directorio de trabajo de cada servidor. Detén los servidores y elimina los directorios temporales al terminar. El proveedor de catálogo vacío mantiene reproducible la comparación mientras se porta la integración externa.
+El arnés compara respuestas HTTP y estado en PostgreSQL. Las portadas persisten en `uploads/covers` dentro del directorio de trabajo de cada servidor. Para comprobar también los géneros en segundo plano, usa `run_parity.sh` con los proveedores locales.
 
 ## Comparar el contrato de cuenta
 
@@ -123,6 +123,14 @@ bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py acco
 ```
 
 El arnés configura ambos servidores con el proveedor `openai`, un endpoint local y credenciales sintéticas. Compara los cuerpos HTTP, las peticiones al LLM y el estado de PostgreSQL. El endpoint falso responde con JSON válido, JSON truncado, errores HTTP y demoras que superan el timeout de prueba. Bedrock se prueba por separado con el SDK y un endpoint local. [Tarea de importación](../tasks/REFACTOR-rust-importacion.md)
+
+## Comparar búsqueda externa, tiempo de juego y enriquecimiento
+
+```bash
+bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py account_parity.py profile_stats_parity.py import_parity.py external_search_parity.py
+```
+
+El arnés dirige AniList, IGDB, Twitch OAuth y HowLongToBeat a un servidor local con credenciales sintéticas. Comprueba fallos parciales, cachés, reintentos y los géneros y portadas que llegan a PostgreSQL. Rust lee `ANILIST_BASE_URL`, `IGDB_BASE_URL`, `TWITCH_TOKEN_URL` y `HLTB_BASE_URL` con los endpoints públicos por defecto. IGDB usa `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET`. [Tarea de búsqueda externa](../tasks/REFACTOR-rust-busqueda-externa.md)
 
 ## Leer el código con Aprende Rust
 

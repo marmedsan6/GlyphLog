@@ -73,9 +73,9 @@ impl EntryStatus {
 
 #[derive(Serialize, sqlx::FromRow)]
 pub(crate) struct Entry {
-    id: Uuid,
+    pub(crate) id: Uuid,
     user_id: Uuid,
-    title: String,
+    pub(crate) title: String,
     pub(crate) r#type: EntryType,
     pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
@@ -83,7 +83,7 @@ pub(crate) struct Entry {
     year: Option<i32>,
     notes: Option<String>,
     cover_image: Option<String>,
-    genres: Option<Json<Vec<String>>>,
+    pub(crate) genres: Option<Json<Vec<String>>>,
     // Option distingue una entrada sin seguimiento de una entrada con progreso igual a cero.
     // Lección de Aprende Rust en https://aprenderust.dev/option
     pub(crate) progress_unit: Option<ProgressUnit>,
@@ -96,6 +96,18 @@ pub(crate) struct Entry {
     created_at: DateTime<Utc>,
     #[serde(serialize_with = "serialize_timestamp")]
     updated_at: DateTime<Utc>,
+}
+
+pub(crate) async fn enrich_owned(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    entry_id: Uuid,
+    update: EntryUpdate,
+) -> Result<(), sqlx::Error> {
+    if let Some(entry) = find_owned(db, entry_id, user_id).await? {
+        modify_entry(db, &entry, update).await?;
+    }
+    Ok(())
 }
 
 #[derive(Serialize, sqlx::FromRow)]

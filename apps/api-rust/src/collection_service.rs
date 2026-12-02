@@ -3,6 +3,7 @@
 use axum::body::Bytes;
 use rust_decimal::Decimal;
 use sqlx::PgPool;
+use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
@@ -11,6 +12,7 @@ use crate::{
     cover::PendingCover,
     entry_repository::{self, Entry},
     error::ApiError,
+    external_search::ExternalSearchService,
 };
 
 const TYPE_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar el tipo, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
@@ -51,6 +53,7 @@ pub(crate) async fn create_entry(
     jwt: &JwtVerifier,
     token: &str,
     request: Result<(EntryCreate, Option<Bytes>), ApiError>,
+    catalog: Arc<ExternalSearchService>,
 ) -> Result<Entry, ApiError> {
     let mut tx = pool.begin().await?;
     let user = auth::authenticate(&mut tx, jwt, token).await?;
@@ -71,6 +74,24 @@ pub(crate) async fn create_entry(
     tx.commit().await?;
     if let Some(cover) = cover {
         cover.keep();
+    }
+    if entry.genres.as_deref().is_none_or(Vec::is_empty) {
+        let pool = pool.clone();
+        let title = entry.title.clone();
+        let (id, kind, user_id) = (entry.id, entry.r#type, user.id);
+        // El alta ya está confirmada. La búsqueda no retiene una conexión del pool.
+        tokio::spawn(async move {
+            if let Some(update) = catalog.enrichment(&title, kind, false).await {
+                let result = async {
+                    let mut db = pool.acquire().await?;
+                    entry_repository::enrich_owned(&mut db, user_id, id, update).await
+                }
+                .await;
+                if result.is_err() {
+                    eprintln!("No se pudieron auto-poblar los géneros de la entrada");
+                }
+            }
+        });
     }
     Ok(entry)
 }

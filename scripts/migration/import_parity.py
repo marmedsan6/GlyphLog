@@ -170,8 +170,18 @@ async def execute_cases(probe: Probe, db: asyncpg.Connection, fixture: Fixture) 
         owner,
     )
     assert len(rows) == 3 and all(row["current_progress"] == "0.00" and row["events"] == 0 for row in rows)
-    assert all(row["genres"] is None and row["cover_image"] is None for row in rows)
-    probe.snapshots["PostgreSQL"] = [dict(row) for row in rows]
+    enriched = {row["title"]: row for row in rows}
+    assert json.loads(enriched["Import anime"]["genres"]) == ["Drama", "Acción"]
+    assert enriched["Import anime"]["cover_image"] == "https://example.invalid/catalog.png"
+    assert json.loads(enriched["Import game"]["genres"]) == ["RPG"]
+    assert enriched["Import game"]["cover_image"] == (
+        "https://images.igdb.com/igdb/image/upload/t_cover_big/fixture.jpg"
+    )
+    assert enriched["Import manga"]["genres"] is None and enriched["Import manga"]["cover_image"] is None
+    probe.snapshots["PostgreSQL"] = [
+        {**dict(row), "genres": json.loads(row["genres"]) if row["genres"] is not None else None}
+        for row in rows
+    ]
 
     overflow = await probe.request("execute overflow", "POST", EXECUTE, 200, json={"entries": [
         entry("DB antes"),
