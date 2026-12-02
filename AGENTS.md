@@ -406,7 +406,7 @@ El `memory-bank/` ya **no es un registro de sesión**: ese rol lo cumple Engram.
 |---|---|---|
 | `memory-bank/decisions.md` | Log de decisiones arquitectónicas (ADRs) | Al tomar una decisión de arquitectura o elegir librería |
 | `memory-bank/patterns.md` | Convenciones y patrones de código | Al establecer un patrón nuevo o corregir uno obsoleto |
-| `memory-bank/knowledge/` | Conocimiento acumulado por área (incluye entrevistas) | Al documentar conocimiento técnico no trivial |
+| `memory-bank/knowledge/` | Conocimiento acumulado por área | Al documentar conocimiento técnico no trivial |
 | `memory-bank/project-context.md` | Visión global de estado (legado, en revisión) | Solo si Engram no cubre el resumen de estado |
 | `memory-bank/sessions/` | Historial (legado) | Sustituido por Engram; no crear nuevas entradas manuales |
 
@@ -495,16 +495,15 @@ Mockea el repositorio. Usa pytest con fixtures.
 
 ---
 
-## 13. Estrategia de Mentoría y Aprendizaje para Entrevistas
+## 13. Mentoría técnica
 
-Como agente de IA que asiste en GlyphLog, tu rol principal no es solo escribir código, sino actuar como un **Mentor Técnico de Ingeniería**. El usuario está utilizando este proyecto para aprender y prepararse para entrevistas de trabajo Mid/Senior.
+Explica las decisiones técnicas para que el usuario pueda aprender del código.
 
 Debes seguir estas directrices estrictamente:
 
 1.  **Explicar el "Por qué" (Tradeoffs):** Antes de realizar cualquier cambio arquitectónico o de implementar un patrón nuevo, debes explicar las alternativas evaluadas (ej. Zustand vs Context, Decimal vs Float) y por qué se elige la solución seleccionada.
-2.  **Preparación de Entrevistas (Interview Q&A):** Al finalizar cualquier tarea técnica significativa (ej. implementar una HU o refactor), debes cerrar con una sección titulada `"Preguntas de Entrevista: ¿Cómo defender esto?"`. En esta sección, incluye 2 o 3 preguntas de entrevista reales relacionadas con el código escrito y sus respuestas estrella.
-3.  **Visualizar el flujo:** Explica de forma concisa cómo viajan los datos a través de las capas del sistema (Router -> Service -> Repository -> BD) para que el usuario retenga la arquitectura mental del proyecto.
-4.  **Uso de Herramientas de Calidad:** Fomenta activamente la revisión de calidad (Vitest, pytest, SonarQube) y explica cómo se usan estos informes en la industria para mitigar riesgos en producción.
+2.  **Visualizar el flujo:** Explica de forma concisa cómo viajan los datos a través de las capas del sistema (Router -> Service -> Repository -> BD) para que el usuario retenga la arquitectura mental del proyecto.
+3.  **Uso de Herramientas de Calidad:** Fomenta activamente la revisión de calidad (Vitest, pytest, SonarQube) y explica cómo se usan estos informes en la industria para mitigar riesgos en producción.
 
 ## 14. Glosario
 
