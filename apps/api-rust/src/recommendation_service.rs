@@ -1,0 +1,345 @@
+//! Generación y enriquecimiento de recomendaciones sin escrituras en la colección.
+
+use axum::http::StatusCode;
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
+use rust_decimal::{Decimal, prelude::ToPrimitive};
+use serde::Serialize;
+use serde_json::Value;
+use sqlx::PgPool;
+use std::{cmp::Reverse, collections::HashMap, fmt::Write};
+use uuid::Uuid;
+
+use crate::{
+    entry_repository::{self, EntryStatus, EntryType},
+    error::ApiError,
+    external_search::ExternalSearchService,
+    import_input::integer,
+    llm::{JsonLlm, LlmError},
+};
+
+const SYSTEM: &str = "You are a recommendation engine for anime/manga/videogames.";
+const INVALID_TYPE: &str = "Input should be 'anime', 'manga' or 'game'";
+const INTERNAL: &str = "Error interno al generar recomendaciones";
+
+pub(crate) struct Request {
+    kind: Option<EntryType>,
+    limit: usize,
+}
+
+impl Request {
+    pub(crate) fn parse(body: Value) -> Result<Self, ApiError> {
+        let body = body_object(&body)?;
+        let kind = match body.get("type") {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => value
+                .as_str()
+                .and_then(EntryType::parse)
+                .map(Some)
+                .ok_or(INVALID_TYPE),
+        };
+        let limit = body
+            .get("limit")
+            .map_or(Ok(10), |value| integer(value, 1, 20));
+        match (kind, limit) {
+            (Ok(kind), Ok(limit)) => Ok(Self {
+                kind,
+                limit: limit as usize,
+            }),
+            (Err(kind), Err(limit)) => Err(ApiError::Invalid(format!("{kind}; {limit}"))),
+            (Err(kind), _) => Err(ApiError::Invalid(kind.into())),
+            (_, Err(limit)) => Err(ApiError::Invalid(limit)),
+        }
+    }
+}
+
+pub(crate) fn body_object(body: &Value) -> Result<&serde_json::Map<String, Value>, ApiError> {
+    body.as_object().ok_or_else(|| {
+        ApiError::Invalid(
+            if body.is_null() {
+                "Field required"
+            } else {
+                "Input should be a valid dictionary or object to extract fields from"
+            }
+            .into(),
+        )
+    })
+}
+
+#[derive(Serialize)]
+pub(crate) struct Response {
+    recommendations: Vec<Recommendation>,
+    metadata: Metadata,
+}
+
+#[derive(Serialize)]
+struct Recommendation {
+    title: String,
+    r#type: EntryType,
+    match_percentage: i32,
+    reason: String,
+    genres: Vec<String>,
+    year: Option<i64>,
+    external_url: Option<String>,
+    cover_image_url: Option<String>,
+    similar_to: Vec<String>,
+}
+
+impl Recommendation {
+    fn parse(item: &Value) -> Option<Self> {
+        fn optional<T>(
+            value: &Value,
+            parse: impl FnOnce(&Value) -> Option<T>,
+        ) -> Option<Option<T>> {
+            if value.is_null() {
+                Some(None)
+            } else {
+                parse(value).map(Some)
+            }
+        }
+
+        fn strings(value: Option<&Value>) -> Option<Vec<String>> {
+            match value {
+                None => Some(Vec::new()),
+                Some(value) => value
+                    .as_array()?
+                    .iter()
+                    .map(|item| item.as_str().map(str::to_owned))
+                    .collect(),
+            }
+        }
+
+        fn string(value: &Value) -> Option<String> {
+            value.as_str().map(str::to_owned)
+        }
+
+        Some(Self {
+            title: string(&item["title"])?,
+            r#type: EntryType::parse(item["type"].as_str()?)?,
+            match_percentage: integer(&item["match_percentage"], 0, 100).ok()?,
+            reason: string(&item["reason"])?,
+            genres: strings(item.get("genres"))?,
+            year: optional(&item["year"], |value| {
+                integer(value, 1900, 2100).ok().map(i64::from)
+            })?,
+            external_url: optional(&item["external_url"], string)?,
+            cover_image_url: optional(&item["cover_image_url"], string)?,
+            similar_to: strings(item.get("similar_to"))?,
+        })
+    }
+}
+
+#[derive(Serialize)]
+struct Metadata {
+    analyzed_entries: usize,
+    favorite_genres: Vec<String>,
+    avg_rating: f64,
+    completion_rate: f64,
+    tokens_used: Option<u32>,
+    model: String,
+}
+
+pub(crate) async fn generate(
+    db: &PgPool,
+    llm: &JsonLlm,
+    catalog: &ExternalSearchService,
+    user_id: Uuid,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let mut entries = entry_repository::recommendation_entries(db, user_id)
+        .await
+        .map_err(|_| {
+            eprintln!("No se pudo leer la colección para recomendaciones");
+            failure(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL)
+        })?;
+    entries.retain(|entry| request.kind.is_none_or(|kind| entry.r#type == kind));
+    let mut counts = HashMap::new();
+    for genre in entries
+        .iter()
+        .filter_map(|entry| entry.genres.as_ref())
+        .flat_map(|genres| &genres.0)
+    {
+        *counts.entry(genre).or_insert(0_u32) += 1;
+    }
+    let mut genres = counts.into_iter().collect::<Vec<_>>();
+    genres.sort_unstable_by_key(|&(name, count)| (Reverse(count), name));
+    let favorite_genres = genres
+        .into_iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    let completion_rate = if entries.is_empty() {
+        0.0
+    } else {
+        entries
+            .iter()
+            .filter(|entry| entry.status == EntryStatus::Completed)
+            .count() as f64
+            / entries.len() as f64
+            * 100.0
+    };
+    let mut rated = entries
+        .iter()
+        .filter_map(|entry| entry.rating.map(|rating| (rating, entry)))
+        .collect::<Vec<_>>();
+    let average = if rated.is_empty() {
+        Decimal::ZERO
+    } else {
+        rated.iter().map(|(rating, _)| rating).sum::<Decimal>() / Decimal::from(rated.len())
+    };
+    let metadata = Metadata {
+        analyzed_entries: entries.len(),
+        favorite_genres,
+        avg_rating: average.to_f64().unwrap_or_default(),
+        completion_rate,
+        tokens_used: None,
+        model: model_name(JsonLlm::bedrock_model()),
+    };
+    if !(0.0..=10.0).contains(&metadata.avg_rating) {
+        return Err(unexpected_response());
+    }
+    // sort_by_key es estable, como sorted() de Python cuando empatan los ratings.
+    rated.sort_by_key(|(rating, _)| Reverse(*rating));
+    let mut formatted = String::new();
+    for (index, (rating, entry)) in rated.iter().take(30).enumerate() {
+        if index != 0 {
+            formatted.push('\n');
+        }
+        let _ = write!(
+            formatted,
+            "- {} ({}, {}, {rating:.1}/10",
+            entry.title,
+            entry.r#type.as_str(),
+            entry.status.as_str()
+        );
+        if let Some(genres) = entry.genres.as_ref().filter(|genres| !genres.0.is_empty()) {
+            let _ = write!(formatted, ", genres: {}", genres.0.join(", "));
+        }
+        formatted.push(')');
+    }
+    let prompt = prompt(&request, &metadata, &formatted, average);
+    let result = llm
+        .invoke_json(&prompt, 0.8, Some(SYSTEM))
+        .await
+        .map_err(map_llm_error)?;
+    let mut recommendations = result
+        .as_array()
+        .ok_or_else(unexpected_response)?
+        .iter()
+        .take(request.limit)
+        .filter_map(Recommendation::parse)
+        .collect::<Vec<_>>();
+    for rec in &mut recommendations {
+        let matched = catalog.exact_match(&rec.title, rec.r#type).await;
+        if let Some(matched) = matched {
+            rec.external_url = Some(match rec.r#type {
+                EntryType::Game => match matched.slug.filter(|slug| !slug.is_empty()) {
+                    Some(slug) => format!("https://www.igdb.com/games/{slug}"),
+                    None => format!(
+                        "https://www.igdb.com/search?type=1&q={}",
+                        quote(&matched.title)
+                    ),
+                },
+                _ => format!("https://anilist.co/search/{}", quote(&matched.title)),
+            });
+            rec.cover_image_url = matched.cover_image;
+            rec.year = matched.year;
+        }
+    }
+    Ok(Response {
+        recommendations,
+        metadata,
+    })
+}
+
+fn quote(title: &str) -> impl std::fmt::Display + '_ {
+    // urllib.parse.quote conserva los caracteres sin reserva y las barras.
+    const ENCODE: AsciiSet = NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~')
+        .remove(b'/');
+    utf8_percent_encode(title, &ENCODE)
+}
+
+fn model_name(model: String) -> String {
+    let lower = model.to_lowercase();
+    if lower.contains("haiku") {
+        "claude-haiku-4.5".into()
+    } else if lower.contains("sonnet") {
+        "claude-sonnet-4.5".into()
+    } else {
+        model
+    }
+}
+
+fn prompt(request: &Request, metadata: &Metadata, entries: &str, average: Decimal) -> String {
+    let limit = request.limit;
+    let type_filter = request
+        .kind
+        .map_or_else(String::new, |kind| format!(" (only {})", kind.as_str()));
+    let genres = if metadata.favorite_genres.is_empty() {
+        "(none detected)".into()
+    } else {
+        metadata.favorite_genres.join(", ")
+    };
+    let average = average.round_dp(1);
+    format!(
+        "Analyze this user's collection and recommend {limit} new titles{type_filter} that match their taste.
+
+USER COLLECTION (sorted by rating DESC):
+{entries}
+
+PATTERNS:
+- Completion rate: {:.1}%
+- Average rating: {average:.1}/10
+- Total entries: {}
+- Favorite genres: {genres}
+
+Recommend {limit} titles the user hasn't watched/read/played yet.
+Prioritize titles similar to their highest-rated entries and matching their favorite genres.
+
+For each recommendation, provide:
+- title (string)
+- type (anime | manga | game)
+- match_percentage (0-100, based on similarity to their taste)
+- reason (string, explain WHY this matches their taste, reference specific titles they rated high)
+- genres (array of strings)
+- similar_to (array of strings, titles from their collection)
+
+Return ONLY a JSON array of recommendations, no additional text.",
+        metadata.completion_rate, metadata.analyzed_entries,
+    )
+}
+
+fn failure(status: StatusCode, detail: impl Into<String>) -> ApiError {
+    ApiError::Provider(status, detail.into())
+}
+
+fn unexpected_response() -> ApiError {
+    failure(
+        StatusCode::BAD_GATEWAY,
+        "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.",
+    )
+}
+
+fn map_llm_error(error: LlmError) -> ApiError {
+    let detail = match error {
+        LlmError::BedrockService(code) => match code.as_str() {
+            "ThrottlingException" | "ProvisionedThroughputExceededException" | "ServiceUnavailable"
+            | "TooManyRequestsException" | "SlowDown" =>
+                "El proveedor de IA (AWS Bedrock) esta saturado o no disponible. Intentalo de nuevo en unos segundos.".into(),
+            "AccessDeniedException" | "UnrecognizedClientException" | "ExpiredTokenException"
+            | "ValidationException" | "ResourceNotFoundException" | "InsufficientPermissions" | "NoCredential" =>
+                format!("El proveedor de IA (AWS Bedrock) no esta bien configurado ({code}). Revisa las credenciales AWS y que el modelo tenga acceso habilitado."),
+            _ => format!("El proveedor de IA (AWS Bedrock) fallo con el error {code}."),
+        },
+        LlmError::BedrockTransport => "No se pudo contactar con el proveedor de IA (AWS Bedrock). Revisa las credenciales AWS en el servidor.".into(),
+        LlmError::Http(StatusCode::TOO_MANY_REQUESTS) => "El proveedor de IA (OpenAI) esta saturado. Intentalo de nuevo en unos segundos.".into(),
+        LlmError::Http(StatusCode::UNAUTHORIZED) => "El proveedor de IA (OpenAI) rechaza la API key. Revisa OPENAI_API_KEY en el .env.".into(),
+        LlmError::Http(status) => format!("El proveedor de IA (OpenAI) respondio con error {}.", status.as_u16()),
+        LlmError::Transport => "No se pudo contactar con el proveedor de IA (OpenAI). Revisa OPENAI_BASE_URL y la conexion.".into(),
+        LlmError::InvalidJson(_) | LlmError::MissingText => return unexpected_response(),
+        LlmError::Configuration | LlmError::MissingField => return failure(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
+    };
+    failure(StatusCode::SERVICE_UNAVAILABLE, detail)
+}

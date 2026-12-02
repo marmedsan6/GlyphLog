@@ -385,7 +385,7 @@ fn form_year(text: String) -> Result<i64, ApiError> {
     string_integer(&clean).map_err(|_| error())
 }
 
-fn repr(value: &str) -> String {
+pub(crate) fn repr(value: &str) -> String {
     let quote = if value.contains('\'') && !value.contains('"') {
         '"'
     } else {

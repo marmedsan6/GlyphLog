@@ -61,7 +61,11 @@ class FakeOpenAI(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer glyphlog-parity-llm":
             self.reply({}, 401)
             return
-        content = body["messages"][-1]["content"].split("\nList content:\n", 1)[1]
+        prompt = body["messages"][-1]["content"]
+        if prompt.startswith("Analyze this user's collection"):
+            self.recommendations(prompt)
+            return
+        content = prompt.split("\nList content:\n", 1)[1]
         if "fixture-http-error" in content:
             self.reply({"error": {"message": "fixture"}}, 503)
             return
@@ -87,6 +91,30 @@ class FakeOpenAI(BaseHTTPRequestHandler):
                 7,
             ]
             response = "Antes\n```json\n" + json.dumps(data) + "\n```\nDespués"
+        self.reply({"choices": [{"message": {"content": response}}]})
+
+    def recommendations(self, prompt: str) -> None:
+        limit = int(re.search(r"recommend (\d+) new titles", prompt)[1])
+        if limit in (13, 14, 15):
+            self.reply({"error": {"message": "fixture"}}, {13: 429, 14: 401, 15: 503}[limit])
+            return
+        if limit == 16:
+            time.sleep(2)
+        if limit == 17:
+            self.reply({"choices": []})
+            return
+        rec = {"match_percentage": "88", "reason": "Porque sí"}
+        items = [
+            {"title": "Fixture É / Exact", "type": "anime", **rec},
+            {"title": "Descartada", "type": "anime", **rec, "match_percentage": 101},
+            {"title": "Fixture Game Exact", "type": "game", **rec},
+            {"title": "Fixture No Slug", "type": "game", **rec},
+            {"title": "Fixture HTTP", "type": "anime", **rec, "year": 2001,
+             "external_url": "https://example.invalid/original"},
+        ]
+        response = {11: "{}", 12: "```json\n[", 18: "[]"}.get(
+            limit, "Antes\n```json\n" + json.dumps(items) + "\n```\nDespués"
+        )
         self.reply({"choices": [{"message": {"content": response}}]})
 
 

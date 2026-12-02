@@ -45,8 +45,10 @@ use crate::{
     profile_service::{self, AvatarResponse, ProfileResponse},
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
-    rate_limit,
+    rate_limit, recommendation_service,
     stats_service::{self, Overview},
+    youtube_client::YoutubeClient,
+    youtube_service,
 };
 
 #[derive(Clone)]
@@ -139,6 +141,11 @@ pub(crate) fn router(
         .route("/api/v1/stats/overview", get(stats_overview))
         .route("/api/v1/external/search", get(search_external))
         .route("/api/v1/external/games/playtime", get(game_playtime))
+        .route(
+            "/api/v1/recommendations/generate",
+            post(generate_recommendations),
+        )
+        .route("/api/v1/discover/youtube/analyze", post(analyze_youtube))
         .route(
             "/api/v1/import/parse",
             post(import_parse).layer(DefaultBodyLimit::disable()),
@@ -518,7 +525,7 @@ async fn import_parse(
     let body = strict_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let user_id = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
-    let llm = import_client(&state).await?;
+    let llm = completion_client(&state).await?;
     let request = ParseRequest::parse(body).map_err(ApiError::Invalid)?;
     import_service::parse(&state.pool, llm, user_id, request)
         .await
@@ -535,7 +542,7 @@ async fn import_execute(
     let mut db = state.pool.acquire().await?;
     let user_id = authenticate_jwt(&mut db, &state.jwt, token).await?;
     // FastAPI resuelve esta dependencia en ambas rutas, aunque execute no invoque el modelo.
-    import_client(&state).await?;
+    completion_client(&state).await?;
     let entries = execute_request(body).map_err(ApiError::Invalid)?;
     Ok(Json(
         import_service::execute(&mut db, &state.catalog, user_id, entries).await,
@@ -598,14 +605,45 @@ async fn game_playtime(
     Ok(Json(response))
 }
 
-async fn import_client(state: &AppState) -> Result<&JsonLlm, ApiError> {
+async fn generate_recommendations(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<recommendation_service::Response>, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let token = bearer_token(&headers)?;
+    let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
+    let llm = completion_client(&state).await?;
+    let request = recommendation_service::Request::parse(body)?;
+    recommendation_service::generate(&state.pool, llm, &state.catalog, user, request)
+        .await
+        .map(Json)
+}
+
+async fn analyze_youtube(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<youtube_service::Response>, ApiError> {
+    let body = strict_json(&headers, &body)?;
+    let token = bearer_token(&headers)?;
+    let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
+    let client = YoutubeClient::from_env()?;
+    let llm = JsonLlm::bedrock_default_chain().await;
+    let channels = youtube_service::channels(body)?;
+    youtube_service::analyze(&state.pool, client, &llm, user, channels)
+        .await
+        .map(Json)
+}
+
+async fn completion_client(state: &AppState) -> Result<&JsonLlm, ApiError> {
     state
         .llm
         .get_or_init(JsonLlm::from_env)
         .await
         .as_ref()
         .map_err(|error| {
-            eprintln!("Configuración de importación: {error}");
+            eprintln!("Configuración de generación JSON: {error}");
             ApiError::Internal
         })
 }

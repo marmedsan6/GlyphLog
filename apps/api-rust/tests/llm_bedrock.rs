@@ -14,7 +14,7 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use glyphlog_api_rust::llm::JsonLlm;
+use glyphlog_api_rust::llm::{JsonLlm, LlmError};
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::Mutex};
 
@@ -46,7 +46,10 @@ async fn invoke(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"message": "fixture"})),
         ),
-        "rejected" => (StatusCode::BAD_REQUEST, Json(json!({"message": "fixture"}))),
+        "rejected" => (
+            StatusCode::FORBIDDEN,
+            Json(json!({"__type": "AccessDeniedException", "message": "fixture"})),
+        ),
         "timeout" => {
             tokio::time::sleep(Duration::from_secs(2)).await;
             (StatusCode::OK, Json(json!({})))
@@ -115,10 +118,14 @@ async fn signs_invoke_model_and_retries_with_the_same_body() {
 async fn returns_errors_for_rejection_timeout_and_invalid_json() {
     let (client, fixture) = client(3).await;
     for (prompt, attempts) in [("rejected", 1), ("timeout", 3), ("invalid JSON", 1)] {
-        assert!(
-            client.invoke_json(prompt, 0.3, None).await.is_err(),
-            "{prompt}"
-        );
+        let error = client.invoke_json(prompt, 0.3, None).await.unwrap_err();
+        match prompt {
+            "rejected" => assert!(
+                matches!(error, LlmError::BedrockService(code) if code == "AccessDeniedException")
+            ),
+            "timeout" => assert!(matches!(error, LlmError::BedrockTransport)),
+            _ => assert!(matches!(error, LlmError::InvalidJson(_))),
+        }
         let mut requests = fixture.0.lock().await;
         assert_eq!(requests.len(), attempts, "{prompt}");
         assert!(requests.iter().all(|body| body.get("system").is_none()));

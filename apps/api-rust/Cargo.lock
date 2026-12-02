@@ -1450,12 +1450,15 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "hex",
+ "html-escape",
  "idna",
  "image",
  "jsonwebtoken",
+ "percent-encoding",
  "proptest",
  "regex",
  "reqwest",
+ "roxmltree",
  "rust_decimal",
  "scraper",
  "serde",
@@ -1592,6 +1595,12 @@ checksum = "cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d"
 dependencies = [
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "html-escape"
+version = "0.2.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9356095b4b41197bba32173600e1582792cda618f65d12f68e2e77d273413c5"
 
 [[package]]
 name = "html5ever"
@@ -2858,6 +2867,15 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "roxmltree"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

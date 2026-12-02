@@ -18,6 +18,7 @@ pub(crate) enum ApiError {
     RateLimited(u64),
     NotFound,
     Invalid(String),
+    Provider(StatusCode, String),
     Internal,
     UploadPermissions,
     AvatarPermissions,
@@ -50,6 +51,7 @@ impl IntoResponse for ApiError {
             Self::RateLimited(_) => unreachable!(),
             Self::NotFound => (StatusCode::NOT_FOUND, "Entrada no encontrada"),
             Self::Invalid(detail) => (StatusCode::UNPROCESSABLE_ENTITY, detail.as_str()),
+            Self::Provider(status, detail) => (*status, detail.as_str()),
             Self::Internal => (StatusCode::INTERNAL_SERVER_ERROR, "Internal server error"),
             Self::ImportParseFailed => (
                 StatusCode::INTERNAL_SERVER_ERROR,

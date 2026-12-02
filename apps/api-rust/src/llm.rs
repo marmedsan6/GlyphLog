@@ -4,7 +4,8 @@ use std::{env, time::Duration};
 
 use aws_sdk_bedrockruntime::{
     Client as Bedrock,
-    config::{BehaviorVersion, Region, retry::RetryConfig, timeout::TimeoutConfig},
+    config::{BehaviorVersion, Credentials, Region, retry::RetryConfig, timeout::TimeoutConfig},
+    error::ProvideErrorMetadata,
     primitives::Blob,
 };
 use chrono::{DateTime, Utc};
@@ -12,6 +13,7 @@ use reqwest::{Client, StatusCode, Url, header::HeaderMap};
 use serde_json::{Value, json};
 
 const MAX_TOKENS: u32 = 4096;
+const DEFAULT_BEDROCK_MODEL: &str = "us.anthropic.claude-haiku-4-5-20251001-v1:0";
 const OPENAI_RETRIES: u32 = 2;
 const OPENAI_MAX_RETRY_AFTER: f64 = 120.0;
 
@@ -21,6 +23,9 @@ pub enum LlmError {
     Configuration,
     Transport,
     Http(StatusCode),
+    BedrockTransport,
+    BedrockService(String),
+    MissingField,
     MissingText,
     InvalidJson(serde_json::Error),
 }
@@ -31,6 +36,9 @@ impl std::fmt::Display for LlmError {
             Self::Configuration => formatter.write_str("Configuración del LLM inválida"),
             Self::Transport => formatter.write_str("Fallo de comunicación con el LLM"),
             Self::Http(status) => write!(formatter, "El LLM respondió HTTP {status}"),
+            Self::BedrockTransport => formatter.write_str("Fallo de comunicación con Bedrock"),
+            Self::BedrockService(_) => formatter.write_str("Bedrock rechazó la petición"),
+            Self::MissingField => formatter.write_str("Falta un campo de la respuesta del LLM"),
             Self::MissingText => formatter.write_str("La respuesta del LLM no contiene texto"),
             Self::InvalidJson(error) => write!(formatter, "JSON del LLM inválido: {error}"),
         }
@@ -61,28 +69,7 @@ impl JsonLlm {
             .as_deref()
             .unwrap_or("bedrock")
         {
-            "bedrock" => {
-                let region = env::var("BEDROCK_REGION").unwrap_or_else(|_| "us-east-1".into());
-                let model = env::var("BEDROCK_MODEL_ID")
-                    .unwrap_or_else(|_| "us.anthropic.claude-haiku-4-5-20251001-v1:0".into());
-                let config = aws_config::defaults(BehaviorVersion::latest())
-                    .region(Region::new(region))
-                    .load()
-                    .await;
-                let config = aws_sdk_bedrockruntime::config::Builder::from(&config)
-                    // El max_attempts de botocore excluye el primer intento.
-                    .retry_config(RetryConfig::standard().with_max_attempts(3))
-                    .timeout_config(
-                        TimeoutConfig::builder()
-                            .connect_timeout(Duration::from_secs(10))
-                            .read_timeout(Duration::from_secs(25))
-                            .disable_operation_timeout()
-                            .disable_operation_attempt_timeout()
-                            .build(),
-                    )
-                    .build();
-                Ok(Self::bedrock(Bedrock::from_conf(config), model))
-            }
+            "bedrock" => Ok(Self::bedrock_from_env(settings_credentials()).await),
             "openai" => {
                 let api_key = env::var("OPENAI_API_KEY").unwrap_or_default();
                 let base_url = env::var("OPENAI_BASE_URL").unwrap_or_default();
@@ -97,6 +84,37 @@ impl JsonLlm {
             }
             _ => Err(LlmError::Configuration),
         }
+    }
+
+    pub(crate) fn bedrock_model() -> String {
+        env::var("BEDROCK_MODEL_ID").unwrap_or_else(|_| DEFAULT_BEDROCK_MODEL.into())
+    }
+
+    pub(crate) async fn bedrock_default_chain() -> Self {
+        Self::bedrock_from_env(None).await
+    }
+
+    async fn bedrock_from_env(credentials: Option<Credentials>) -> Self {
+        let region = env::var("BEDROCK_REGION").unwrap_or_else(|_| "us-east-1".into());
+        let mut loader =
+            aws_config::defaults(BehaviorVersion::latest()).region(Region::new(region));
+        if let Some(credentials) = credentials {
+            loader = loader.credentials_provider(credentials);
+        }
+        let config = loader.load().await;
+        let config = aws_sdk_bedrockruntime::config::Builder::from(&config)
+            // El max_attempts de botocore excluye el primer intento.
+            .retry_config(RetryConfig::standard().with_max_attempts(3))
+            .timeout_config(
+                TimeoutConfig::builder()
+                    .connect_timeout(Duration::from_secs(10))
+                    .read_timeout(Duration::from_secs(25))
+                    .disable_operation_timeout()
+                    .disable_operation_attempt_timeout()
+                    .build(),
+            )
+            .build();
+        Self::bedrock(Bedrock::from_conf(config), Self::bedrock_model())
     }
 
     pub fn bedrock(client: Bedrock, model: String) -> Self {
@@ -167,17 +185,17 @@ impl JsonLlm {
                     .await
                     .map_err(|error| {
                         error
-                            .raw_response()
-                            .and_then(|response| {
-                                StatusCode::from_u16(response.status().as_u16()).ok()
+                            .as_service_error()
+                            .map_or(LlmError::BedrockTransport, |service| {
+                                LlmError::BedrockService(service.code().unwrap_or("Unknown").into())
                             })
-                            .map_or(LlmError::Transport, LlmError::Http)
                     })?;
                 let response: Value = serde_json::from_slice(response.body().as_ref())
                     .map_err(LlmError::InvalidJson)?;
-                let text = response["content"][0]
-                    .get("text")
+                let first = response["content"][0]
+                    .as_object()
                     .ok_or(LlmError::MissingText)?;
+                let text = first.get("text").ok_or(LlmError::MissingField)?;
                 return match text {
                     Value::String(text) => extract_json(text),
                     // Python aplica str() al primer bloque. Un número sigue siendo JSON.
@@ -209,11 +227,31 @@ impl JsonLlm {
                 .await?
             }
         };
-        let text = envelope["choices"][0]["message"]["content"]
-            .as_str()
+        let choice = envelope["choices"][0]
+            .as_object()
+            .ok_or(LlmError::MissingField)?;
+        let message = choice
+            .get("message")
+            .and_then(Value::as_object)
+            .ok_or(LlmError::MissingField)?;
+        let text = message
+            .get("content")
+            .and_then(Value::as_str)
             .unwrap_or_default();
         extract_json(text)
     }
+}
+
+fn settings_credentials() -> Option<Credentials> {
+    let access_key = env::var("AWS_ACCESS_KEY_ID").ok()?;
+    let secret_key = env::var("AWS_SECRET_ACCESS_KEY").ok()?;
+    // boto3 omite el token de sesión al recibir el par explícito desde settings.
+    if access_key.is_empty() || secret_key.is_empty() {
+        return None;
+    }
+    Some(Credentials::new(
+        access_key, secret_key, None, None, "glyphlog",
+    ))
 }
 
 async fn open_ai_request(

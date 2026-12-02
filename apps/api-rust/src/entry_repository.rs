@@ -59,6 +59,16 @@ impl EntryType {
 }
 
 impl EntryStatus {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Watching => "watching",
+            Self::Completed => "completed",
+            Self::OnHold => "on_hold",
+            Self::Dropped => "dropped",
+            Self::PlanToWatch => "plan_to_watch",
+        }
+    }
+
     pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "watching" => Some(Self::Watching),
@@ -127,6 +137,41 @@ pub(crate) struct EntryListItem {
     current_progress: Option<Decimal>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct RecommendationEntry {
+    pub(crate) title: String,
+    pub(crate) r#type: EntryType,
+    pub(crate) status: EntryStatus,
+    pub(crate) rating: Option<Decimal>,
+    pub(crate) genres: Option<Json<Vec<String>>>,
+}
+
+pub(crate) async fn recommendation_entries(
+    db: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<RecommendationEntry>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT title, type, status, rating, NULLIF(genres::jsonb, 'null'::jsonb) AS genres
+         FROM entries WHERE user_id = $1",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await
+}
+
+pub(crate) async fn youtube_collection_titles(
+    db: &PgPool,
+    user_id: Uuid,
+) -> Result<Vec<String>, sqlx::Error> {
+    // FastAPI compara la cadena "desc" con un enum y toma la rama ascendente.
+    sqlx::query_scalar(
+        "SELECT title FROM entries WHERE user_id = $1 ORDER BY created_at ASC LIMIT 1000",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await
 }
 
 pub(crate) async fn list_owned(

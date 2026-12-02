@@ -11,7 +11,7 @@ Verificaciones ejecutadas (scripts temporales fuera del repo, con el venv del pr
 - Valores por defecto del SDK `openai` (no fijados en el código de GlyphLog): timeout 600 s con `connect=5.0`, 2 reintentos (`.venv/Lib/site-packages/openai/_constants.py:9-10`). `APITimeoutError` hereda de `APIConnectionError` (`.venv/Lib/site-packages/openai/_exceptions.py:107, 112`).
 - Búsqueda de llamadas HTTP ocultas en la ruta de YouTube y recomendaciones: no hay oEmbed ni cliente HTTP directo (solo `urllib.parse.quote` en `apps/api/app/services/recommendation_service.py:4`).
 
-No se hizo ninguna llamada de red a Bedrock, OpenAI, YouTube, AniList, IGDB ni Twitch. No se leyó ningún valor de `.env` (solo los nombres de clave de `.env.example`). No se ejecutó ningún test.
+El inventario original se obtuvo sin realizar llamadas a proveedores ni leer valores de `.env`. El port contrasta el inventario con el [arnés local](../../scripts/migration/recommendations_youtube_parity.py). Los resultados se registran en la [tarea](../../tasks/REFACTOR-rust-recomendaciones-youtube.md).
 
 Rutas documentadas: 2 (`POST /api/v1/recommendations/generate` y `POST /api/v1/discover/youtube/analyze`).
 Proveedores documentados: 6 (Bedrock/Claude vía boto3, OpenAI, YouTube Data API v3, youtube-transcript-api, AniList e IGDB con Twitch OAuth; los dos últimos vía la búsqueda de catálogo de recomendaciones).
@@ -59,7 +59,7 @@ Ambas rutas usan `auth: AuthenticatedUser = Depends(get_current_user)`:
 
 Todas las 401 llevan `headers={"WWW-Authenticate": "Bearer"}`. El handler global de `StarletteHTTPException` solo devuelve `{"detail": ...}` (`apps/api/app/main.py:51-57`).
 
-Orden de resolución: la dependencia de auth se resuelve antes que la validación del body. Sin token válido la respuesta es 401 aunque el body sea inválido. El contrato `docs/migration/contracts/external-search.md` (S.2) verificó este orden con `TestClient` para parámetros de query; para body se aplica el mismo mecanismo de FastAPI. Ver UNCLEAR U-01.
+Orden de resolución: la decodificación del cuerpo JSON ocurre antes que la autenticación. Un JSON roto devuelve 422 incluso sin token. Con JSON bien formado, FastAPI resuelve auth y las demás dependencias antes de validar el esquema del body.
 
 ### S.3 Rate limiting
 
@@ -476,7 +476,7 @@ Tests de error existentes: 503 sin API key (`tests/routers/test_youtube_discover
 
 **Comportamiento ante fallo o timeout del LLM:** descrito en el punto anterior. No hay reintento en la app. Los reintentos de botocore (2) sí existen (`bedrock/client.py:56`). El `read_timeout` de 25 s de Bedrock (`:53-58`) se traduce a 200 vacío.
 
-**Comportamiento ante fallo o timeout de YouTube:** ver el punto anterior. `googleapiclient` y `youtube-transcript-api` no tienen timeout configurado en el código (U-05).
+**Comportamiento ante fallo o timeout de YouTube:** un estado HTTP de error omite el canal. Un timeout de transporte de Data API llega al 500 del router. Un timeout levantado durante la transcripción se captura y usa el título y la descripción.
 
 ### 5. Uso del LLM
 
@@ -641,7 +641,7 @@ Lógica (`client.py:278-314`):
 
 Las excepciones se importan de `youtube_transcript_api._errors` (ruta privada del paquete, `client.py:19-23`).
 
-Timeouts: NOT FOUND en el código (U-05).
+La versión 0.6.3 usa `requests.Session.get()` sin timeout en los dos GET (`_transcripts.py:95-96, 320-322`). El flujo real lee el HTML, reintenta una vez con `CONSENT=YES+<valor>` si aparece el formulario de consentimiento y obtiene el XML de la pista elegida. El XML concatena el texto de los hijos directos después de decodificar entidades y eliminar marcas. El parser exige `start` y usa `0.0` si falta `dur` (`_transcripts.py:52-99, 131-176, 385-395`).
 
 #### 6.4 Lo que no hay
 
@@ -732,7 +732,7 @@ Usado por: ruta 2 (siempre), ruta 1 (si `AI_COMPLETION_PROVIDER=bedrock`, que es
 
 ### Errores
 
-Mapeados en S.7 (OpenAI). Si la API key es `""`, el SDK lo recibe como cadena vacía; el código no lo valida (`config.py:64`, `llm.py:67`). Comportamiento exacto: UNCLEAR (U-03).
+Mapeados en S.7 (OpenAI). Con API key vacía y sin otras credenciales, el SDK lanza un error al construir el cliente y FastAPI responde 500 durante la resolución de la dependencia (U-03).
 
 ---
 
@@ -741,7 +741,8 @@ Mapeados en S.7 (OpenAI). Si la API key es `""`, el SDK lo recibe como cadena va
 Ver ruta 2, sección 6.2 (endpoints, params, campos y errores). Resumen de configuración:
 - Clave: `settings.youtube_api_key` → `developerKey` (`youtube/client.py:39`, `config.py:73`). Sin clave: 503 antes de crear el cliente (`youtube_discovery.py:30-35`).
 - Caché por instancia, 24 h, 100 entradas (`client.py:41-45`). Efectiva solo dentro de una petición (H-04).
-- Timeouts: NOT FOUND (U-05).
+- `build("youtube", "v3")` usa el discovery document incluido en el SDK cuando no se suministra `discoveryServiceUrl` (`googleapiclient/discovery.py:281-291, 414-419`). El transporte usa 60 s de timeout de socket salvo un default de socket explícito (`googleapiclient/http.py:75, 1931-1948`). `execute()` usa `num_retries=0` (`:877-883`).
+- `JsonModel` trata HTTP 204 como un objeto vacío. Ante una respuesta 200 con texto que no es JSON, devuelve el texto, y el acceso a `.get()` provoca el 500 del router (`googleapiclient/model.py:234-238, 295-311`).
 
 ---
 
@@ -877,16 +878,16 @@ Lo que **no** cubren los tests:
 
 ### UNCLEAR (el código no basta para fijar el comportamiento)
 
-- **U-01** Orden exacto entre errores de dependencias (401 de auth, 503 de `YOUTUBE_API_KEY`, 500 de provider inválido) y el 422 del body. Se deduce del mecanismo de FastAPI; no se verificó con `TestClient` en esta ruta. Referencias: `recommendations.py:56-77`, `youtube_discovery.py:61-110`.
-- **U-02** Qué errores reintenta botocore en modo `standard` con `max_attempts: 2`. Lo decide botocore; el código no lo fija (`bedrock/client.py:56`).
-- **U-03** Comportamiento del SDK `openai` con `api_key=""` (`config.py:64`). El SDK solo lee `OPENAI_API_KEY` del entorno si `api_key is None` (`openai/_client.py:209-210`); con cadena vacía no hay fallback. El resultado real (error de autenticación en la primera llamada) no se verificó con red.
-- **U-04** Qué hace `googleapiclient.discovery.build()` al construir el cliente (si hace I/O de red o usa discovery estático). No revisado en la librería instalada; `youtube/client.py:39` lo llama en cada petición.
-- **U-05** Timeouts de `googleapiclient` (`execute()`) y de `youtube-transcript-api`: NOT FOUND en el código. Ninguna llamada define `timeout` (`youtube/client.py:92-98, 115-122, 145-154, 180-186, 229-240, 283-299`).
-- **U-06** Timeout global de la petición en ambas rutas: NOT FOUND. La docstring de YouTube dice "60-90 segundos" (`youtube_discovery.py:79`) sin implementación.
-- **U-07** Serialización por Pydantic de `datetime` naive (`analyzed_at`, `schemas/youtube_discovery.py:90-93`): no verificada.
-- **U-08** Coste de cuota de YouTube por análisis: solo figura en la docstring (`youtube_discovery.py:83-85`, "~100-500 units"). No hay cálculo en código.
-- **U-09** `AI_COMPLETION_PROVIDER` no aparece en `apps/api/.env.example` (comprobado con grep de nombres). El default de `config.py:55` es `bedrock`. Si un despliegue no lo define, usa Bedrock.
-- **U-10** Texto exacto del `msg` de los errores 422 de Pydantic: no está fijado en el código; depende de la versión de Pydantic.
+- **U-01.** Decodificación JSON → auth → dependencias de servicio → validación del esquema, cubierto por los modos del arnés.
+- **U-02.** Botocore estándar comprueba fallos transitorios de transporte, 500/502/503/504, códigos transitorios o de throttling y reglas del modelo de servicio (`botocore/retries/standard.py:491-566, 581-616`). Se comprueban casos representativos con SDK local. La equivalencia de todos los códigos y backoffs entre SDK sigue abierta.
+- **U-03.** `OpenAI(api_key="")` lanza `OpenAIError` al construir el cliente sin otras credenciales. Se verificó localmente. En esta ruta ocurre durante la resolución de la dependencia, por lo que responde 500 (`openai/_client.py:209-234`).
+- **U-04.** Discovery estático de YouTube v3. El arnés usa el documento instalado y sustituye su `rootUrl`.
+- **U-05.** Data API usa el timeout de socket descrito arriba. El cliente Python de transcripciones deja el timeout sin configurar. Rust aplica un presupuesto explícito por vídeo.
+- **U-06.** Las rutas carecen de timeout global. Los “60-90 segundos” de `youtube_discovery.py:79` son orientativos.
+- **U-07.** `analyzed_at` usa ISO 8601 sin zona y conserva microsegundos cuando existen. El arnés compara su forma y cercanía a UTC.
+- **U-08.** El coste de cuota figura solo como estimación de la docstring (`youtube_discovery.py:83-85`). Los tests locales comprueban las peticiones y la respuesta a 403, sin medir cuota real.
+- **U-09.** `AI_COMPLETION_PROVIDER` tiene default `bedrock` en `config.py:55` y no figura en `apps/api/.env.example`.
+- **U-10.** Los tests comparan los `detail` de cuerpos ausentes, JSON roto, tipos incorrectos, límites y errores acumulados en la versión instalada de Pydantic.
 
 ### NOT FOUND (no existe en el código o en los tests)
 
@@ -938,7 +939,7 @@ El router documenta 60-90 s (`youtube_discovery.py:79`). Mientras tanto el event
 Los dos casos se ven como "Internal server error" en modo no debug.
 
 **H-10 — El `detail` de error expone contenido del LLM y del proveedor (riesgo).**
-- `youtube_discovery.py:98-103` devuelve `str(e)` como `detail`. Si el error es un `ValidationError` de Pydantic, el texto contiene los valores de entrada, es decir, el JSON que devolvió el LLM.
+- `youtube_discovery.py:98-103` devuelve `str(e)` como `detail`. Para `ValidationError`, incluye los valores rechazados del JSON que devolvió el LLM como `input_value`, con abreviación de valores largos.
 - `llm_errors.py:123-124` devuelve `f"Error del proveedor de IA (OpenAI): {error}"`, que incluye el texto del error del SDK.
 - `llm_errors.py:61` incluye el código de error de AWS.
 
@@ -975,7 +976,7 @@ Ambas rutas consumen tokens de Bedrock y cuota de YouTube, y no tienen `@limiter
 `tokens_used` siempre `0` (`youtube_discovery_service.py:182`, TODO), `external_url` y `cover_image_url` siempre `null` (`:170-171`, TODO). La docstring del servicio dice "enriquecido con catálogos externos (futuro)" (`:6, :57`).
 
 **H-21 — `datetime.utcnow()` naive en la ruta de YouTube (bajo).**
-`youtube/client.py:237-238` usa `datetime.utcnow()` para `publishedAfter`, y `youtube_discovery_service.py:110, 140, 183` lo usa para `analyzed_at` (`schemas/youtube_discovery.py:90-93`). El valor es naive (sin zona horaria). Cómo lo serializa Pydantic no está verificado (U-07).
+`youtube/client.py:237-238` usa `datetime.utcnow()` para `publishedAfter` y agrega `Z`. `youtube_discovery_service.py:110, 140, 183` lo usa para `analyzed_at`, que Pydantic serializa en ISO 8601 sin zona (U-07).
 
 **H-22 — Sin deduplicación de menciones entre vídeos (inconsistencia).**
 `youtube_discovery_service.py:157-173` genera una sugerencia por mención. La misma obra en varios vídeos aparece varias veces en `suggestions`, y `new_suggestions` (`:175`) cuenta duplicados.

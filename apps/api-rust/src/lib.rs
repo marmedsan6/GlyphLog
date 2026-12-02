@@ -32,8 +32,12 @@ mod progress_history;
 mod progress_history_cursor;
 mod progress_history_repository;
 mod rate_limit;
+mod recommendation_service;
 mod stats_repository;
 mod stats_service;
+mod youtube_client;
+mod youtube_service;
+mod youtube_transcript;
 
 use axum::{Router, http::HeaderValue};
 use jsonwebtoken::Algorithm;

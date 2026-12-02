@@ -132,13 +132,7 @@ impl ExternalSearchService {
         kind: EntryType,
         include_cover: bool,
     ) -> Option<EntryUpdate> {
-        let title_key = title.to_lowercase();
-        let result = self
-            .search(title, Some(kind))
-            .await
-            .results
-            .into_iter()
-            .find(|item| item.entry_type == kind && item.title.to_lowercase() == title_key)?;
+        let result = self.exact_match(title, kind).await?;
         let mut fields = Map::new();
         if !result.genres.is_empty() {
             fields.insert("genres".into(), Value::from(result.genres));
@@ -150,6 +144,15 @@ impl ExternalSearchService {
             return None;
         }
         EntryUpdate::parse(Value::Object(fields)).ok()
+    }
+
+    pub(crate) async fn exact_match(&self, title: &str, kind: EntryType) -> Option<SearchResult> {
+        let title_key = title.to_lowercase();
+        self.search(title, Some(kind))
+            .await
+            .results
+            .into_iter()
+            .find(|item| item.entry_type == kind && item.title.to_lowercase() == title_key)
     }
 }
 

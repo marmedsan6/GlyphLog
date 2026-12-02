@@ -295,7 +295,7 @@ fn string(value: &Value) -> Result<String, String> {
         .ok_or_else(|| "Input should be a valid string".into())
 }
 
-fn integer(value: &Value, low: i32, high: i32) -> Result<i32, String> {
+pub(crate) fn integer(value: &Value, low: i32, high: i32) -> Result<i32, String> {
     static INTEGER: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^[+-]?[0-9](?:_?[0-9])*(?:\.0+)?$").expect("regex de entero")
     });

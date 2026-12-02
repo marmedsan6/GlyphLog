@@ -5,7 +5,8 @@
 #      (por defecto: entries_parity.py collection_parity.py)
 # Variables opcionales: PYTHON (intérprete con requirements-dev de apps/api),
 # GLYPHLOG_PARITY_GOOGLE_MODE=configured (usa un client ID sintético),
-# GLYPHLOG_PARITY_LLM_MODE=invalid o no-key (con import_parity.py).
+# GLYPHLOG_PARITY_LLM_MODE=invalid, no-key o bedrock (según el script).
+# GLYPHLOG_PARITY_YOUTUBE_MODE=unconfigured prueba la dependencia sin configurar.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -88,6 +89,7 @@ export IGDB_CLIENT_SECRET=fixture-secret
 export GLYPHLOG_PARITY_LLM_MODE="${GLYPHLOG_PARITY_LLM_MODE:-openai}"
 case "$GLYPHLOG_PARITY_LLM_MODE" in
   openai) ;;
+  bedrock) export AI_COMPLETION_PROVIDER=bedrock ;;
   invalid) export AI_COMPLETION_PROVIDER=glyphlog-parity-invalid ;;
   no-key) export OPENAI_API_KEY="" ;;
   *) echo "Modo LLM de paridad desconocido" >&2; exit 1 ;;
@@ -96,6 +98,15 @@ export AWS_ACCESS_KEY_ID=glyphlog-parity-aws
 export AWS_SECRET_ACCESS_KEY=glyphlog-parity-aws
 export AWS_SESSION_TOKEN=glyphlog-parity-aws
 export AWS_EC2_METADATA_DISABLED=true
+export AWS_ENDPOINT_URL_BEDROCK_RUNTIME=http://127.0.0.1:18454
+export BEDROCK_MODEL_ID=us.anthropic.fixture-haiku-v1:0
+export BEDROCK_REGION=us-east-1
+export YOUTUBE_API_KEY=glyphlog-parity-youtube
+if [ "${GLYPHLOG_PARITY_YOUTUBE_MODE:-}" = "unconfigured" ]; then
+  export YOUTUBE_API_KEY=""
+fi
+export GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS=400
+export GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS=400
 unset AWS_PROFILE AWS_DEFAULT_PROFILE
 export AWS_CONFIG_FILE="$host_work_dir/aws-config-fixture"
 export AWS_SHARED_CREDENTIALS_FILE="$host_work_dir/aws-credentials-fixture"
@@ -136,6 +147,12 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
   -e AI_COMPLETION_PROVIDER -e OPENAI_API_KEY -e OPENAI_MODEL \
   -e OPENAI_BASE_URL=http://host.docker.internal:18453/fixture/v1 \
   -e GLYPHLOG_OPENAI_READ_TIMEOUT_MS \
+  -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_EC2_METADATA_DISABLED \
+  -e AWS_ENDPOINT_URL_BEDROCK_RUNTIME=http://host.docker.internal:18454 \
+  -e BEDROCK_MODEL_ID -e BEDROCK_REGION \
+  -e YOUTUBE_API_KEY -e GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS -e GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS \
+  -e YOUTUBE_DATA_API_BASE_URL=http://host.docker.internal:18454/youtube/v3/ \
+  -e YOUTUBE_TRANSCRIPT_BASE_URL=http://host.docker.internal:18454/transcript/ \
   -e IGDB_CLIENT_ID -e IGDB_CLIENT_SECRET \
   -e ANILIST_BASE_URL=http://host.docker.internal:18454/anilist \
   -e IGDB_BASE_URL=http://host.docker.internal:18454/igdb \
@@ -147,14 +164,23 @@ MSYS_NO_PATHCONV=1 docker run -d --name "$rust_name" \
 # El catálogo real de FastAPI y el de Rust reciben los mismos fixtures locales.
 cat > "$work_dir/reference.py" <<'PY'
 import os
+import json
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
+import httplib2
 import httpx
+import requests
+from googleapiclient.discovery import Resource, build_from_document
+from googleapiclient.discovery_cache import get_static_doc
 from howlongtobeatpy.HTMLRequests import HTMLRequests
 from openai import OpenAI
+from youtube_transcript_api import _api as transcript_api, _transcripts
 
 from app.integrations import igdb_client, llm
 from app.integrations.anilist_client import AniListClient
+from app.integrations.youtube import client as youtube_client
 from app.main import app
 
 
@@ -165,6 +191,28 @@ class FixtureOpenAI(OpenAI):
 
 
 base = "http://127.0.0.1:18454"
+
+
+def build_youtube(service: str, version: str, *, developerKey: str) -> Resource:
+    doc = json.loads(get_static_doc(service, version))
+    doc["rootUrl"] = base + "/"
+    timeout = int(os.environ["GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS"]) / 1000
+    return build_from_document(doc, http=httplib2.Http(timeout=timeout), developerKey=developerKey)
+
+
+class FixtureTranscriptSession(requests.Session):
+    def request(self, method: str, url: str, **kwargs: Any) -> requests.Response:
+        timeout = int(os.environ["GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS"]) / 1000
+        # La librería ata la cookie de consentimiento al dominio youtube.com.
+        if self.cookies.get("CONSENT", domain=".youtube.com"):
+            self.cookies.set("CONSENT", self.cookies.get("CONSENT", domain=".youtube.com"),
+                             domain="127.0.0.1")
+        return super().request(method, url, timeout=timeout, **kwargs)
+
+
+youtube_client.build = build_youtube
+_transcripts.WATCH_URL = base + "/transcript/watch?v={video_id}"
+transcript_api.requests = SimpleNamespace(Session=FixtureTranscriptSession)
 AniListClient.BASE_URL = base + "/anilist"
 igdb_client.IGDB_BASE_URL = base + "/igdb"
 igdb_client.TWITCH_TOKEN_URL = base + "/oauth2/token"
@@ -206,7 +254,7 @@ for script in "${scripts[@]}"; do
     if [ "$script" = import_parity.py ]; then
       tail -n 25 "$work_dir/uvicorn.log" "$work_dir/llm.log" >&2
     fi
-    if [ "$script" = external_search_parity.py ]; then
+    if [ "$script" = external_search_parity.py ] || [ "$script" = recommendations_youtube_parity.py ]; then
       tail -n 25 "$work_dir/uvicorn.log" "$work_dir/catalog.log" >&2
       docker logs --tail 25 "$rust_name" >&2
     fi

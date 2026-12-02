@@ -132,6 +132,16 @@ bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py acco
 
 El arnés dirige AniList, IGDB, Twitch OAuth y HowLongToBeat a un servidor local con credenciales sintéticas. Comprueba fallos parciales, cachés, reintentos y los géneros y portadas que llegan a PostgreSQL. Rust lee `ANILIST_BASE_URL`, `IGDB_BASE_URL`, `TWITCH_TOKEN_URL` y `HLTB_BASE_URL` con los endpoints públicos por defecto. IGDB usa `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET`. [Tarea de búsqueda externa](../tasks/REFACTOR-rust-busqueda-externa.md)
 
+## Comparar recomendaciones y descubrimiento de YouTube
+
+```bash
+bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py account_parity.py profile_stats_parity.py import_parity.py external_search_parity.py recommendations_youtube_parity.py
+GLYPHLOG_PARITY_LLM_MODE=bedrock bash scripts/migration/run_parity.sh recommendations_youtube_parity.py
+GLYPHLOG_PARITY_YOUTUBE_MODE=unconfigured bash scripts/migration/run_parity.sh recommendations_youtube_parity.py
+```
+
+Los proveedores están simulados. La paridad compara los prompts, las respuestas HTTP y la ausencia de escrituras en PostgreSQL. Rust lee `YOUTUBE_API_KEY`, `YOUTUBE_DATA_API_BASE_URL` y `YOUTUBE_TRANSCRIPT_BASE_URL`. Las URLs predeterminadas apuntan a YouTube. `GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS` y `GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS` permiten ajustar los presupuestos de 60 s por GET y 15 s por transcripción. [Tarea de recomendaciones y YouTube](../tasks/REFACTOR-rust-recomendaciones-youtube.md)
+
 ## Leer el código con Aprende Rust
 
 - Sigue cómo se propaga un error de dominio hasta la respuesta HTTP. [Result y `?`](https://aprenderust.dev/manejo-de-errores)

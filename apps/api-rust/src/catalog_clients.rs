@@ -37,13 +37,13 @@ query ($search: String, $type: MediaType) {
 #[derive(Clone, Serialize)]
 pub(crate) struct SearchResult {
     pub(crate) title: String,
-    year: Option<i64>,
+    pub(crate) year: Option<i64>,
     pub(crate) cover_image: Option<String>,
     #[serde(rename = "type")]
     pub(crate) entry_type: EntryType,
     source: &'static str,
     progress_total: Option<String>,
-    slug: Option<String>,
+    pub(crate) slug: Option<String>,
     pub(crate) genres: Vec<String>,
 }
 
