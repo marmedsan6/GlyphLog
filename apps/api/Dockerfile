@@ -2,7 +2,9 @@ FROM python:3.11-slim
 
 # Crear grupo y usuario sin privilegios para ejecutar la app.
 # Nunca correr la app como root en producción.
-RUN addgroup --system appgroup && adduser --system --ingroup appgroup appuser
+RUN addgroup --system --gid 101 appgroup \
+    && adduser --system --uid 100 --ingroup appgroup appuser \
+    && install -d -o appuser -g appgroup /app/uploads
 
 WORKDIR /app
 

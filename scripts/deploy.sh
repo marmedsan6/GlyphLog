@@ -83,14 +83,30 @@ else
     echo "⚠️  pnpm no encontrado — se mantiene el zip previo de la extensión"
 fi
 
-echo "🐳 Reconstruyendo y levantando contenedores de producción..."
-"${COMPOSE[@]}" up -d --build
+echo "🐳 Construyendo las imágenes de producción..."
+"${COMPOSE[@]}" build api-python api nginx
+"${COMPOSE[@]}" up -d --wait postgres
+
+echo "📁 Preparando el volumen de subidas..."
+# El volumen existente puede haberse inicializado con directorios de root.
+"${COMPOSE[@]}" run --rm --no-deps -T --user 0:0 --entrypoint sh api -ec '
+    for path in /app/uploads /app/uploads/covers /app/uploads/avatars; do
+        if [ -L "$path" ]; then
+            echo "Ruta de subidas inesperada: $path es un enlace simbólico" >&2
+            exit 1
+        fi
+        mkdir -p "$path"
+        chown 100:101 "$path"
+    done
+'
 
 echo "🗄️ Ejecutando migraciones..."
-"${COMPOSE[@]}" exec -T api alembic upgrade head
+"${COMPOSE[@]}" run --rm --no-deps -T api-python alembic upgrade head
+
+echo "🐳 Levantando las API y nginx..."
+"${COMPOSE[@]}" up -d --wait --no-build
 
 echo "✅ Despliegue completado. Verificando salud..."
-sleep 3
 
 echo "→ Nginx..."
 curl -s http://localhost:80/health && echo ""

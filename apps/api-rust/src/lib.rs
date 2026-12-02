@@ -31,6 +31,7 @@ mod progress;
 mod progress_history;
 mod progress_history_cursor;
 mod progress_history_repository;
+mod proxy_headers;
 mod rate_limit;
 mod recommendation_service;
 mod stats_repository;
@@ -42,6 +43,8 @@ mod youtube_transcript;
 use axum::{Router, http::HeaderValue};
 use jsonwebtoken::Algorithm;
 use sqlx::PgPool;
+
+pub use proxy_headers::with_proxy_headers;
 
 /// Configuración de la emisión de JWT, las cuotas de cuenta y el inicio de sesión con Google.
 pub struct AccountConfig {

@@ -3,7 +3,7 @@
 use std::{
     borrow::Cow,
     collections::HashMap,
-    net::{IpAddr, Ipv4Addr, SocketAddr},
+    net::{Ipv4Addr, SocketAddr},
     sync::Arc,
 };
 
@@ -45,6 +45,7 @@ use crate::{
     profile_service::{self, AvatarResponse, ProfileResponse},
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
+    proxy_headers::{ClientHost, ForwardedScheme},
     rate_limit, recommendation_service,
     stats_service::{self, Overview},
     youtube_client::YoutubeClient,
@@ -183,6 +184,7 @@ async fn health() -> Json<Health> {
 async fn register(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<(StatusCode, Json<RegisterResponse>), ApiError> {
@@ -190,7 +192,7 @@ async fn register(
     state
         .account
         .limiter
-        .check(rate_limit::Route::Register, peer_ip(peer))?;
+        .check(rate_limit::Route::Register, client_host(peer, client))?;
     let response = state.account.register(&state.pool, credentials).await?;
     Ok((StatusCode::CREATED, Json(response)))
 }
@@ -198,6 +200,7 @@ async fn register(
 async fn login(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<TokenResponse>, ApiError> {
@@ -205,7 +208,7 @@ async fn login(
     state
         .account
         .limiter
-        .check(rate_limit::Route::Login, peer_ip(peer))?;
+        .check(rate_limit::Route::Login, client_host(peer, client))?;
     state
         .account
         .login(&state.pool, credentials)
@@ -216,6 +219,7 @@ async fn login(
 async fn google(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<RegisterResponse>, ApiError> {
@@ -223,18 +227,30 @@ async fn google(
     state
         .account
         .limiter
-        .check(rate_limit::Route::Google, peer_ip(peer))?;
+        .check(rate_limit::Route::Google, client_host(peer, client))?;
     state.account.google(&state.pool, &token).await.map(Json)
 }
 
-fn peer_ip(peer: Option<Extension<ConnectInfo<SocketAddr>>>) -> IpAddr {
-    peer.map_or(
-        Ipv4Addr::LOCALHOST.into(),
-        |Extension(ConnectInfo(addr))| addr.ip(),
+fn client_host(
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+) -> ClientHost {
+    client.map_or_else(
+        || {
+            ClientHost::from(peer.map_or(
+                Ipv4Addr::LOCALHOST.into(),
+                |Extension(ConnectInfo(addr))| addr.ip(),
+            ))
+        },
+        |Extension(host)| host,
     )
 }
 
-async fn devices_redirect(OriginalUri(uri): OriginalUri, headers: HeaderMap) -> Redirect {
+async fn devices_redirect(
+    OriginalUri(uri): OriginalUri,
+    forwarded: Option<Extension<ForwardedScheme>>,
+    headers: HeaderMap,
+) -> Redirect {
     let path = "/api/v1/devices/";
     let path = uri
         .query()
@@ -245,7 +261,10 @@ async fn devices_redirect(OriginalUri(uri): OriginalUri, headers: HeaderMap) -> 
     let location = host.map_or_else(
         || path.clone(),
         |host| {
-            let scheme = uri.scheme_str().unwrap_or("http");
+            let scheme = forwarded.map_or_else(
+                || uri.scheme_str().unwrap_or("http"),
+                |Extension(ForwardedScheme(scheme))| scheme,
+            );
             format!("{scheme}://{host}{path}")
         },
     );

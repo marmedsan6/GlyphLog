@@ -4,6 +4,8 @@ import tsconfigPaths from 'vite-tsconfig-paths'
 import { visualizer } from 'rollup-plugin-visualizer'
 import path from 'path'
 
+const devProxyTarget = process.env.GLYPHLOG_DEV_PROXY_TARGET ?? 'http://localhost:8000'
+
 export default defineConfig({
   plugins: [
     react(),
@@ -40,12 +42,10 @@ export default defineConfig({
     // Las llamadas a /api se redirigen al backend sin exponer la URL en el cliente.
     proxy: {
       '/api': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
+        target: devProxyTarget,
       },
       '/uploads': {
-        target: 'http://localhost:8000',
-        changeOrigin: true,
+        target: devProxyTarget,
       },
     },
   },

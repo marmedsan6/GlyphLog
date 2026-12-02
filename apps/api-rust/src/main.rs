@@ -1,16 +1,27 @@
-//! Arranque del piloto con configuración local o de entorno de pruebas.
+//! Arranque del servidor con configuración del entorno.
 
 #![forbid(unsafe_code)]
 
-use std::{env, error::Error, io, net::SocketAddr};
+use std::{
+    env,
+    error::Error,
+    io,
+    net::{Ipv4Addr, Ipv6Addr, SocketAddr},
+    time::Duration,
+};
 
 use axum::http::HeaderValue;
-use glyphlog_api_rust::{AccountConfig, router_with_account_config};
+use glyphlog_api_rust::{AccountConfig, router_with_account_config, with_proxy_headers};
 use jsonwebtoken::Algorithm;
 use sqlx::postgres::PgPoolOptions;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
+    let address = env::var("GLYPHLOG_RUST_BIND").unwrap_or_else(|_| "127.0.0.1:8001".into());
+    if env::args().nth(1).as_deref() == Some("--healthcheck") {
+        return healthcheck(&address).await;
+    }
+
     let database_url = env::var("DATABASE_URL")?;
     let database_url = database_url
         .strip_prefix("postgresql+asyncpg://")
@@ -54,15 +65,36 @@ async fn main() -> Result<(), Box<dyn Error>> {
         });
     }
     let pool = pool_options.connect(&database_url).await?;
-    let address = env::var("GLYPHLOG_RUST_BIND").unwrap_or_else(|_| "127.0.0.1:8001".into());
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("GlyphLog Rust escucha en {}", listener.local_addr()?);
     let app = router_with_account_config(pool, &secret, algorithm, origins, account);
+    let app = with_proxy_headers(app, &env::var("FORWARDED_ALLOW_IPS").unwrap_or_default());
     axum::serve(
         listener,
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .await?;
+    Ok(())
+}
+
+async fn healthcheck(address: &str) -> Result<(), Box<dyn Error>> {
+    let address = match address.parse::<SocketAddr>() {
+        Ok(SocketAddr::V4(addr)) if addr.ip().is_unspecified() => {
+            SocketAddr::from((Ipv4Addr::LOCALHOST, addr.port())).to_string()
+        }
+        Ok(SocketAddr::V6(addr)) if addr.ip().is_unspecified() => {
+            SocketAddr::from((Ipv6Addr::LOCALHOST, addr.port())).to_string()
+        }
+        _ => address.to_owned(),
+    };
+    reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(2))
+        .build()?
+        .get(format!("http://{address}/health"))
+        .send()
+        .await?
+        .error_for_status()?;
     Ok(())
 }
 

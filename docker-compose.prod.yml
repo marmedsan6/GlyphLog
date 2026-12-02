@@ -12,7 +12,7 @@
 #   - DATABASE_URL, SECRET_KEY, POSTGRES_PASSWORD deben estar configurados
 #
 # Uso:
-#   docker compose -f docker-compose.prod.yml up -d --build
+#   bash scripts/deploy.sh
 
 services:
   postgres:
@@ -36,13 +36,34 @@ services:
 
   api:
     build:
-      context: ./apps/api
-      dockerfile: Dockerfile
+      context: ./apps/api-rust
     container_name: glyphlog-api-prod
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips=172.28.0.0/16
     env_file: .env.production
+    environment:
+      GLYPHLOG_RUST_BIND: 0.0.0.0:8000
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS-172.28.0.0/16}
     volumes:
       - uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - glyphlog-network
+
+  api-python:
+    image: glyphlog-api-python:local
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: glyphlog-api-python-prod
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --proxy-headers
+    env_file: .env.production
+    environment:
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS-172.28.0.0/16}
+    healthcheck:
+      interval: 5s
+      start_period: 60s
     depends_on:
       postgres:
         condition: service_healthy
@@ -72,7 +93,10 @@ services:
     volumes:
       - ./certs:/etc/nginx/certs:ro
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+      api-python:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - glyphlog-network

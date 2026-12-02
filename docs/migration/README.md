@@ -4,6 +4,42 @@ El [diseño](rust-blueprint.md) cubre el backend, la web y la extensión. Este p
 
 El segundo tramo amplía el servidor Rust a las rutas de colección de `/api/v1/entries/`. Cubre listado y filtros, creación, edición, borrado, portadas e historial con reinicio. El [registro de la tarea](../tasks/REFACTOR-rust-coleccion.md) recoge el alcance y las pruebas de este tramo.
 
+## Activar Rust en producción
+
+Nginx mantiene las URL públicas de la web y de Companion. Envía `/api/v1/ai/*` a FastAPI (`api-python`), con streaming SSE sin buffering, y las demás rutas de API y `/uploads/` a Rust (`api`). Ambas API usan la misma base y clave JWT. Alembic sigue gestionando el esquema desde la imagen Python.
+
+1. Integra el cambio en la rama que despliegas. El script sincroniza el checkout con `origin main`. Usa el mismo proyecto Compose que el despliegue actual y respalda PostgreSQL y el volumen `uploads`.
+2. Desde la raíz ejecuta `bash scripts/deploy.sh`. Construye las imágenes, prepara los tres directorios de subidas con UID/GID `100:101`, ejecuta `alembic upgrade head` y luego arranca las API y nginx.
+3. Comprueba `docker compose --env-file .env.production -f docker-compose.prod.yml ps` y la revisión con `docker compose --env-file .env.production -f docker-compose.prod.yml exec -T api-python alembic current`.
+4. Por HTTPS comprueba `/health`, autenticación, una entrada con portada, un avatar, GlyphAI y un cliente Companion ya vinculado. `/health` comprueba nginx. Una petición anónima a `/api/v1/entries/` debe devolver 401.
+5. Si necesitas revertir, ejecuta el comando siguiente con el mismo proyecto Compose. FastAPI recupera el servicio `api` con la imagen Python ya construida. Se conservan el esquema, los datos, las sesiones y las subidas. Vuelve a ejecutar el comando del paso 2 para reactivar Rust.
+
+```bash
+docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.rollback.yml up -d --wait --no-build
+```
+
+El override de reversión usa la etiqueta `!reset` de Compose. La compilación inicial de Rust requiere capacidad de CPU, RAM y disco en el host o en su builder. La preparación de `uploads` cambia el dueño de los directorios raíz, `covers` y `avatars`. Si ya hay archivos con permisos personalizados, comprueba que el UID 100 pueda leerlos y actualizar los que correspondan.
+
+### Variables
+
+El contrato de entorno de [`.env.production.example`](../../.env.production.example) se puede reutilizar. Rust admite `DATABASE_URL` con `postgresql+asyncpg://`, `SECRET_KEY`, `ALGORITHM` (HS256/384/512), `ACCESS_TOKEN_EXPIRE_MINUTES`, `ALLOWED_ORIGINS` como lista JSON, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LOGIN` y `GOOGLE_CLIENT_ID`. `DEBUG` sigue en la configuración Python y en la validación del script.
+
+| Variable | Uso |
+| --- | --- |
+| `GLYPHLOG_RUST_BIND` | Compose fija `0.0.0.0:8000`. Fuera de Docker el binario usa `127.0.0.1:8001` por defecto. |
+| `FORWARDED_ALLOW_IPS` | Lista de IP/CIDR de proxies de confianza. Producción usa `172.28.0.0/16` por defecto como el Uvicorn anterior. Vacío desactiva la confianza en el binario. Si hay otro proxy delante de nginx, valida qué IP llega a las API antes de ajustar la lista. |
+| `TZ`, `PGTZ` | Zona del proceso y de la sesión SQLx. Ajusta `PGTZ` si la sesión FastAPI agrupa por una zona distinta de UTC. |
+| `GOOGLE_JWKS_URL` | Override opcional para el endpoint público de Google. |
+| `ANILIST_BASE_URL`, `IGDB_BASE_URL`, `TWITCH_TOKEN_URL`, `HLTB_BASE_URL` | Overrides opcionales de los catálogos. Se reutilizan `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET`. |
+| `YOUTUBE_DATA_API_BASE_URL`, `YOUTUBE_TRANSCRIPT_BASE_URL`, `GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS`, `GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS` | Overrides opcionales de YouTube discovery. Se reutiliza `YOUTUBE_API_KEY`. |
+| `AI_COMPLETION_PROVIDER`, `OPENAI_*`, `BEDROCK_REGION`, `BEDROCK_MODEL_ID`, `AWS_*` | Mismos nombres para recomendaciones e importación. `AI_COMPLETION_PROVIDER` selecciona `bedrock` (por defecto) u `openai`. `GLYPHLOG_OPENAI_READ_TIMEOUT_MS` permite ajustar la espera de OpenAI en Rust. GlyphAI y `AI_PROVIDER` siguen en la configuración Python. |
+
+### Desarrollo con Compose
+
+`docker compose up -d --build` y `docker compose -f docker-compose.dev.yml up -d --build` mantienen la API pública en el puerto 8000, Vite en el 5173 y PostgreSQL en el 5433. El gateway enruta GlyphAI a `api-python`. Este servicio ejecuta Alembic al arrancar y Uvicorn con `--reload`. Vite usa `GLYPHLOG_DEV_PROXY_TARGET` en los contenedores y `http://localhost:8000` al ejecutarse directamente en el host. El gateway de desarrollo sobrescribe las cabeceras reenviadas antes de enviarlas a Rust.
+
+Tras editar Rust, reconstruye con `docker compose up -d --build api` o usa el mismo comando con `-f docker-compose.dev.yml`. Para ejecutar una migración manual, usa `docker compose exec -T api-python alembic upgrade head` con el archivo Compose del entorno correspondiente.
+
 ## Ejecutar la comparación
 
 Desde la raíz del checkout, prepara un entorno Python 3.11 con `python -m pip install -r apps/api/requirements-dev.txt` y ten Docker y Cargo disponibles. Los valores de ejemplo son exclusivos de las bases de prueba.

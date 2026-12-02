@@ -1,0 +1,15 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/
+!apps/api/
+!apps/api/package.json
+!apps/web/
+!apps/web/**
+**/.env*
+**/node_modules/
+**/dist/
+**/.turbo/
+**/*.pem
+**/*.key

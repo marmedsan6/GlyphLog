@@ -2,14 +2,13 @@
 
 use std::{
     collections::HashMap,
-    net::IpAddr,
     sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
 
 use regex::Regex;
 
-use crate::error::ApiError;
+use crate::{error::ApiError, proxy_headers::ClientHost};
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub(crate) enum Route {
@@ -37,7 +36,7 @@ struct Window {
 }
 
 struct Windows {
-    entries: HashMap<(Route, IpAddr, Limit), Window>,
+    entries: HashMap<(Route, ClientHost, Limit), Window>,
     last_cleanup: Instant,
 }
 
@@ -59,11 +58,11 @@ impl RateLimiter {
         }
     }
 
-    pub(crate) fn check(&self, route: Route, ip: IpAddr) -> Result<(), ApiError> {
-        self.check_at(route, ip, Instant::now())
+    pub(crate) fn check(&self, route: Route, client: ClientHost) -> Result<(), ApiError> {
+        self.check_at(route, &client, Instant::now())
     }
 
-    fn check_at(&self, route: Route, ip: IpAddr, now: Instant) -> Result<(), ApiError> {
+    fn check_at(&self, route: Route, client: &ClientHost, now: Instant) -> Result<(), ApiError> {
         let limits = match route {
             Route::Register => &self.register,
             Route::Login | Route::Google => &self.login,
@@ -77,10 +76,13 @@ impl RateLimiter {
         }
         // El orden importa si hay varias reglas: slowapi se detiene en la primera que falla.
         for &limit in limits {
-            let window = windows.entries.entry((route, ip, limit)).or_insert(Window {
-                started: now,
-                hits: 0,
-            });
+            let window = windows
+                .entries
+                .entry((route, client.clone(), limit))
+                .or_insert(Window {
+                    started: now,
+                    hits: 0,
+                });
             if now.duration_since(window.started).as_secs() >= limit.seconds() {
                 *window = Window {
                     started: now,
@@ -139,12 +141,13 @@ fn parse_limit(input: &str) -> Option<Limit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::IpAddr;
 
     #[test]
     fn isolates_routes_and_ips_and_resets_fixed_windows() {
         let limiter = RateLimiter::new("3/minute", "1 per 2 seconds; 2/minute");
-        let ip = "127.0.0.1".parse().unwrap();
-        let other_ip = "::1".parse().unwrap();
+        let ip = &ClientHost::from("127.0.0.1".parse::<IpAddr>().unwrap());
+        let other_ip = &ClientHost::from("::1".parse::<IpAddr>().unwrap());
         let start = Instant::now();
         assert!(limiter.check_at(Route::Login, ip, start).is_ok());
         assert!(matches!(
