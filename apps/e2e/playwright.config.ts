@@ -58,7 +58,8 @@ export default defineConfig({
   webServer: {
     command: 'pnpm --filter @glyphlog/web dev',
     url: 'http://localhost:5173',
-    reuseExistingServer: !process.env.CI,
+    // Reutiliza un Vite ya levantado (p. ej. el contenedor de desarrollo). Si el puerto está libre, Playwright lo arranca.
+    reuseExistingServer: true,
     timeout: 60000,
     cwd: '../../',
   },
