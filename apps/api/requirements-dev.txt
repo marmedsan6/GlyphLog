@@ -3,6 +3,6 @@
 pytest==9.0.3
 pytest-asyncio==1.4.0
 pytest-cov==6.3.0
-httpx==0.28.1
+# httpx lo fija requirements.txt (0.27.0); repetirlo aquí creaba un conflicto.
 ruff==0.12.1
 mypy==1.16.0
