@@ -9,38 +9,35 @@ interface CassetteProgressProps {
   className?: string
 }
 
-const REEL_COUNT = 5
-
-// Progreso representado como ruedas de cassette (5 ruedas rellenadas proporcionalmente).
+// Progreso representado como una barra fina de cinta (reel) con porcentaje en mono.
 export function CassetteProgress({ current, total, unit, className }: CassetteProgressProps) {
   const percentage = total
     ? Math.min(100, Math.max(0, ((current ?? 0) / total) * 100))
     : 0
-
-  const filledReels = total ? Math.round((percentage / 100) * REEL_COUNT) : 0
 
   const currentText = formatProgressValue(current, unit)
   const totalText = formatProgressValue(total, unit)
 
   return (
     <div className={cn('flex items-center justify-between gap-3', className)}>
-      <div className="flex items-center gap-2">
-        <div className="flex gap-1.5" aria-hidden="true">
-          {Array.from({ length: REEL_COUNT }).map((_, index) => (
-            <span
-              key={index}
-              className={cn(
-                'h-5 w-5 rounded-full border-2 border-foreground bg-muted',
-                index < filledReels && 'border-primary bg-primary'
-              )}
-            />
-          ))}
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div
+          className="h-1.5 w-full max-w-24 overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-valuenow={total ? Math.round(percentage) : undefined}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-300"
+            style={{ width: `${percentage}%` }}
+          />
         </div>
-        <span className="font-mono text-xs text-muted-foreground">
+        <span className="shrink-0 font-mono text-xs text-muted-foreground">
           {total ? `${Math.round(percentage)}%` : '—'}
         </span>
       </div>
-      <span className="font-mono text-xs text-foreground">
+      <span className="shrink-0 font-mono text-xs text-foreground">
         {total != null ? `${currentText} / ${totalText}` : currentText}
       </span>
     </div>

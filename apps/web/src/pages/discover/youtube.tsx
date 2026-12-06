@@ -37,15 +37,21 @@ export function YoutubeDiscoveryPage() {
     <div className="container mx-auto px-4 py-8 max-w-7xl">
       {/* Header */}
       <div className="mb-8">
-        <div className="flex items-center gap-3 mb-2">
-          <Youtube className="h-8 w-8 text-primary" />
-          <h1 className="text-3xl font-bold">Descubre desde YouTube</h1>
+        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
+          Explorar
+        </p>
+        <div className="flex items-center gap-3">
+          <Youtube className="h-7 w-7 text-primary" />
+          <h1 className="font-serif text-3xl font-semibold tracking-tight">
+            Descubre desde YouTube
+          </h1>
         </div>
-        <p className="text-muted-foreground">
+        <p className="mt-2 text-muted-foreground">
           Analiza tus canales favoritos de anime/manga/gaming y descubre nuevo contenido
           recomendado por los creadores que sigues.
         </p>
       </div>
+      <div className="rule-double mb-8" />
 
       {/* Disclaimer */}
       <Alert className="mb-6">

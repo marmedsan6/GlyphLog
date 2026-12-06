@@ -124,11 +124,17 @@ export function ImportPage() {
           <ArrowLeft className="mr-2 h-4 w-4" />
           Volver a la colección
         </Button>
-        <h1 className="text-3xl font-bold">Importar lista</h1>
+        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
+          Migración
+        </p>
+        <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight">
+          Importar lista
+        </h1>
         <p className="text-muted-foreground mt-2">
           Importa tu colección desde MyAnimeList, AniList, Steam o cualquier lista de texto
         </p>
       </div>
+      <div className="rule-double mb-6" />
 
       {/* Step 1: Seleccionar fuente */}
       {step === 1 && (

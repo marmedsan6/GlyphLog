@@ -1,10 +1,10 @@
 import { Link } from 'react-router-dom'
-import { ImageOff } from 'lucide-react'
+import { ImageOff, Star } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Card } from '@/components/ui/card'
 import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { getTypeLabel } from '@/utils/entry-labels'
-import type { EntryListItem } from '@/types'
+import type { EntryListItem, EntryType } from '@/types'
 import { QuickProgressButton } from './quick-progress-button'
 import { InlineProgressEditor } from './inline-progress-editor'
 import { StatusStamp } from './status-stamp'
@@ -14,6 +14,12 @@ interface EntryCardProps {
   entry: EntryListItem
 }
 
+const TYPE_BADGE_VARIANT: Record<EntryType, 'anime' | 'manga' | 'game'> = {
+  anime: 'anime',
+  manga: 'manga',
+  game: 'game',
+}
+
 export function EntryCard({ entry }: EntryCardProps) {
   const coverUrl = getCoverImageUrl(entry.cover_image)
   const typeLabel = getTypeLabel(entry.type)
@@ -21,13 +27,13 @@ export function EntryCard({ entry }: EntryCardProps) {
   return (
     <Link
       to={`/entries/${entry.id}`}
-      className="group block focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+      className="group block rounded-[3px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
-      <Card className="relative h-full overflow-visible border-border transition-shadow hover:shadow-offset-lg">
+      <Card className="relative h-full overflow-visible border-border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-offset-lg">
         {/* Cinta adhesiva decorativa sobre la ficha */}
         <div className="card-tape" aria-hidden="true" />
 
-        <div className="relative aspect-[3/4] overflow-hidden bg-muted">
+        <div className="relative aspect-[3/4] overflow-hidden rounded-t-[3px] bg-muted">
           {/* Fondo degradado de respaldo */}
           <div className="absolute inset-0 bg-gradient-to-br from-stone-200 to-stone-400 dark:from-stone-700 dark:to-stone-900" />
 
@@ -35,7 +41,7 @@ export function EntryCard({ entry }: EntryCardProps) {
             <img
               src={coverUrl}
               alt={`Portada de ${entry.title}`}
-              className="absolute inset-0 h-full w-full object-cover"
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
               loading="lazy"
               decoding="async"
             />
@@ -62,12 +68,16 @@ export function EntryCard({ entry }: EntryCardProps) {
 
         <div className="space-y-3 p-3">
           <div className="flex items-center justify-between">
-            <Badge variant="stamp" className="px-1.5 py-0 text-[10px]">
+            <Badge
+              variant={TYPE_BADGE_VARIANT[entry.type]}
+              className="rounded-[2px] px-1.5 py-0 font-mono text-[10px] font-semibold uppercase tracking-wider"
+            >
               {typeLabel}
             </Badge>
             {entry.rating != null && (
-              <span className="font-mono text-xs text-muted-foreground">
-                ★ {entry.rating}
+              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-primary">
+                <Star className="h-3 w-3 fill-current" />
+                {entry.rating}
               </span>
             )}
           </div>

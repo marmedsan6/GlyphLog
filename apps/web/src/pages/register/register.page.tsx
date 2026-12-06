@@ -55,16 +55,25 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background">
-      <div className="fixed right-4 top-4 z-50">
+    <main className="flex min-h-screen flex-col bg-background">
+      <header className="flex items-center justify-between px-6 py-4 sm:px-10">
+        <Link to="/" className="font-serif text-2xl leading-none text-foreground">
+          GlyphLog
+        </Link>
         <ThemeToggle />
-      </div>
-      <Card className="mx-4 w-full max-w-sm">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">Crear cuenta</CardTitle>
-          <p className="text-sm text-muted-foreground">Empieza a gestionar tu colección</p>
-        </CardHeader>
-        <CardContent>
+      </header>
+      <div className="flex flex-1 items-center justify-center px-4 pb-16">
+        <Card className="w-full max-w-sm border-border/90 shadow-card">
+          <CardHeader className="items-center text-center">
+            <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-primary">
+              Nuevo socio
+            </p>
+            <CardTitle className="font-serif text-3xl font-semibold leading-tight tracking-tight">
+              Crear cuenta
+            </CardTitle>
+            <p className="text-sm text-muted-foreground">Empieza a gestionar tu colección</p>
+          </CardHeader>
+          <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div className="bg-destructive/10 rounded-md p-3 text-sm text-destructive">
@@ -134,7 +143,8 @@ export function RegisterPage() {
             </Link>
           </p>
         </CardContent>
-      </Card>
-    </div>
+        </Card>
+      </div>
+    </main>
   )
 }

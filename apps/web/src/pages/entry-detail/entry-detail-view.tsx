@@ -4,6 +4,7 @@ import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
 import { formatProgress } from '@/utils/progress-labels'
 import { ProgressTimeline } from '@/components/shared/progress-timeline'
+import { StatusStamp } from '@/components/shared/status-stamp'
 import type { EntryResponse } from '@/types'
 
 export interface EntryDetailViewProps {
@@ -19,42 +20,62 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
       <Card>
         <CardContent className="p-6">
           <div className="grid gap-6 md:grid-cols-[360px_1fr]">
-            <div className="relative aspect-[3/4] overflow-hidden rounded-md bg-muted">
-              {coverUrl ? (
-                <img
-                  src={coverUrl}
-                  alt={`Portada de ${entry.title}`}
-                  className="h-full w-full object-cover"
+            <div className="relative">
+              <div className="card-tape" aria-hidden="true" />
+              <div className="relative aspect-[3/4] overflow-hidden rounded-[3px] border border-border bg-muted shadow-card">
+                {coverUrl ? (
+                  <img
+                    src={coverUrl}
+                    alt={`Portada de ${entry.title}`}
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted-foreground">
+                    <span className="font-mono text-xs uppercase tracking-wider">Sin imagen</span>
+                  </div>
+                )}
+                <StatusStamp
+                  type={entry.type}
+                  status={entry.status}
+                  className="absolute top-3 right-3"
                 />
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted-foreground">
-                  <span className="text-xs">Sin imagen</span>
-                </div>
-              )}
+              </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <h1 className="text-2xl font-bold text-foreground">{entry.title}</h1>
-                <p className="text-sm text-muted-foreground">
+                <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight text-foreground">
+                  {entry.title}
+                </h1>
+                <p className="mt-1 font-mono text-sm text-muted-foreground">
                   {getTypeLabel(entry.type)} · {getStatusLabel(entry.type, entry.status)}
                 </p>
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-md border border-border p-3">
-                  <p className="text-xs text-muted-foreground">Puntuación</p>
-                  <p className="text-lg font-medium">{entry.rating != null ? entry.rating : '—'}</p>
+                <div className="rounded-[3px] border border-border bg-card/60 p-3">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Puntuación
+                  </p>
+                  <p className="mt-1 font-serif text-lg font-semibold">
+                    {entry.rating != null ? entry.rating : '—'}
+                  </p>
                 </div>
-                <div className="rounded-md border border-border p-3">
-                  <p className="text-xs text-muted-foreground">Año</p>
-                  <p className="text-lg font-medium">{entry.year != null ? entry.year : '—'}</p>
+                <div className="rounded-[3px] border border-border bg-card/60 p-3">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Año
+                  </p>
+                  <p className="mt-1 font-serif text-lg font-semibold">
+                    {entry.year != null ? entry.year : '—'}
+                  </p>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-4 rounded-md border border-border p-3">
+              <div className="flex items-center justify-between gap-4 rounded-[3px] border border-border bg-card/60 p-3">
                 <div>
-                  <p className="mb-1 text-xs text-muted-foreground">Progreso</p>
+                  <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                    Progreso
+                  </p>
                   <p className="text-sm font-medium">
                     {formatProgress(
                       entry.current_progress,
@@ -75,8 +96,10 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
                 )}
               </div>
 
-              <div className="rounded-md border border-border p-3">
-                <p className="mb-1 text-xs text-muted-foreground">Notas</p>
+              <div className="rounded-[3px] border border-border bg-card/60 p-3">
+                <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Notas
+                </p>
                 <p className="whitespace-pre-wrap text-sm">{entry.notes ?? 'Sin notas'}</p>
               </div>
             </div>

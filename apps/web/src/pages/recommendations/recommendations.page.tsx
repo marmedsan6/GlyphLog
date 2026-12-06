@@ -76,11 +76,17 @@ export function RecommendationsPage() {
           <ArrowLeft className="mr-2 h-4 w-4" />
           Volver a la colección
         </Button>
-        <h1 className="text-3xl font-bold">Recomendaciones personalizadas</h1>
+        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
+          GlyphAI
+        </p>
+        <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight">
+          Recomendaciones personalizadas
+        </h1>
         <p className="mt-2 text-muted-foreground">
           Claude analiza tu colección y te sugiere nuevos animes, mangas y juegos basados en tus gustos.
         </p>
       </div>
+      <div className="rule-double mb-6" />
 
       <Alert className="mb-6">
         <AlertCircle className="h-4 w-4" />

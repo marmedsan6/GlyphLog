@@ -15,7 +15,11 @@ const badgeVariants = cva(
           'border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/80',
         outline: 'text-foreground',
         stamp:
-          'rounded-none border border-foreground/30 bg-transparent font-mono uppercase tracking-wider text-foreground hover:bg-transparent',
+          'rounded-[2px] border border-foreground/30 bg-transparent font-mono uppercase tracking-wider text-foreground hover:bg-transparent',
+        // Etiquetas de tipo de entrada con color propio tenue
+        anime: 'border-sky-700/30 bg-sky-700/10 text-sky-800 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-300',
+        manga: 'border-violet-700/30 bg-violet-700/10 text-violet-800 dark:border-violet-400/30 dark:bg-violet-400/10 dark:text-violet-300',
+        game: 'border-emerald-700/30 bg-emerald-700/10 text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-400/10 dark:text-emerald-300',
       },
     },
     defaultVariants: {

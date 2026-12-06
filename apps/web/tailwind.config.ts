@@ -18,8 +18,12 @@ export default {
         mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
       },
       boxShadow: {
-        offset: '4px 4px 0 oklch(var(--foreground) / 0.06)',
-        'offset-lg': '8px 8px 0 oklch(var(--foreground) / 0.08)',
+        card: '0 1px 2px oklch(var(--shadow-ink) / 0.05), 0 14px 34px -18px oklch(var(--shadow-ink) / 0.22)',
+        popover:
+          '0 2px 6px -2px oklch(var(--shadow-ink) / 0.1), 0 18px 44px -14px oklch(var(--shadow-ink) / 0.28)',
+        offset: '3px 3px 0 oklch(var(--shadow-ink) / 0.14)',
+        'offset-lg': '6px 6px 0 oklch(var(--shadow-ink) / 0.16)',
+        'press-sm': '1px 1px 0 oklch(var(--shadow-ink) / 0.2)',
       },
       colors: {
         border: 'oklch(var(--border))',
@@ -54,6 +58,16 @@ export default {
         card: {
           DEFAULT: 'oklch(var(--card))',
           foreground: 'oklch(var(--card-foreground))',
+        },
+        sidebar: {
+          DEFAULT: 'oklch(var(--sidebar-background))',
+          foreground: 'oklch(var(--sidebar-foreground))',
+          primary: 'oklch(var(--sidebar-primary))',
+          'primary-foreground': 'oklch(var(--sidebar-primary-foreground))',
+          accent: 'oklch(var(--sidebar-accent))',
+          'accent-foreground': 'oklch(var(--sidebar-accent-foreground))',
+          border: 'oklch(var(--sidebar-border))',
+          ring: 'oklch(var(--sidebar-ring))',
         },
       },
       borderRadius: {

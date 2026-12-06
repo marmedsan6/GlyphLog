@@ -1,12 +1,13 @@
-import { Suspense } from 'react'
-import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { LogOut, User } from 'lucide-react'
+import { Suspense, useState } from 'react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Bot, Compass, Library, LogOut, Menu, Plus, User } from 'lucide-react'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { PageSkeleton } from '@/components/shared/page-skeleton'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
 import { SearchBar } from '@/components/shared/search-bar'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,18 +17,25 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuth } from '@/hooks/useAuth'
 import { useProfile } from '@/hooks/useProfile'
+import { cn } from '@/lib/utils'
 
 // Layout principal para las páginas protegidas.
-// Incluye header con navegación, búsqueda, menú de perfil y área de contenido.
+// Sidebar fija en escritorio (look estantería) + topbar slim con búsqueda global.
+// En móvil, la navegación vive en un cajón lateral (Dialog).
 const NAV_ITEMS = [
-  { to: '/collection', label: 'Colección' },
-  { to: '/chat', label: 'GlyphAI' },
+  { to: '/collection', label: 'Colección', icon: Library },
+  { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 
-export function AppLayout() {
+const EXPLORE_ITEMS = [{ to: '/discover/youtube', label: 'Descubrir', icon: Compass }]
+
+interface SidebarContentProps {
+  onNavigate?: () => void
+}
+
+function SidebarContent({ onNavigate }: SidebarContentProps) {
   const { logout } = useAuth()
   const navigate = useNavigate()
-  const location = useLocation()
   const { data: profile } = useProfile()
 
   function handleLogout(): void {
@@ -38,71 +46,171 @@ export function AppLayout() {
   const displayName = profile?.username || profile?.email || 'Usuario'
   const avatarUrl = profile?.avatar_url ?? null
 
+  const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+    cn(
+      'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm font-medium transition-colors',
+      isActive
+        ? 'bg-sidebar-accent text-foreground shadow-[inset_2px_0_0_oklch(var(--sidebar-primary))]'
+        : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+    )
+
+  return (
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <div className="border-b border-sidebar-border px-5 py-4">
+        <Link
+          to="/collection"
+          onClick={onNavigate}
+          className="font-serif text-[1.7rem] leading-none text-foreground transition-opacity hover:opacity-80"
+        >
+          GlyphLog
+        </Link>
+        <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
+          Biblioteca personal
+        </p>
+      </div>
+
+      <nav aria-label="Navegación principal" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        <div className="space-y-1">
+          <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
+            Menú
+          </p>
+          {NAV_ITEMS.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.to === '/collection'} onClick={onNavigate} className={navLinkClass}>
+              <item.icon className="h-4 w-4 shrink-0" />
+              {item.label}
+            </NavLink>
+          ))}
+          <div className="px-3 pt-3">
+            <Button asChild className="w-full">
+              <Link to="/entries/new" onClick={onNavigate}>
+                <Plus className="h-4 w-4" />
+                Añadir entrada
+              </Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="space-y-1">
+          <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
+            Explorar
+          </p>
+          {EXPLORE_ITEMS.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                cn(
+                  'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm transition-colors',
+                  isActive
+                    ? 'bg-sidebar-accent font-medium text-foreground shadow-[inset_2px_0_0_oklch(var(--sidebar-primary))]'
+                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+                )
+              }
+            >
+              <item.icon className="h-4 w-4 shrink-0" />
+              {item.label}
+            </NavLink>
+          ))}
+        </div>
+      </nav>
+
+      <div className="flex items-center gap-1 border-t border-sidebar-border p-3">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              className="h-auto flex-1 justify-start gap-2.5 px-2 py-1.5"
+              aria-label="Menú de perfil"
+            >
+              <ProfileAvatar avatarUrl={avatarUrl} displayName={displayName} size="sm" />
+              <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">
+                {displayName}
+              </span>
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" side="top" className="w-52">
+            <DropdownMenuItem onClick={() => navigate('/profile')} className="cursor-pointer">
+              <User className="mr-2 h-4 w-4" />
+              Mi perfil
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onClick={handleLogout}
+              className="cursor-pointer text-destructive focus:text-destructive"
+            >
+              <LogOut className="mr-2 h-4 w-4" />
+              Cerrar sesión
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <ThemeToggle />
+      </div>
+    </div>
+  )
+}
+
+export function AppLayout() {
+  const [menuOpen, setMenuOpen] = useState(false)
+
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b-2 border-border">
-        <div className="container mx-auto flex items-center justify-between gap-2 px-4 py-3">
-          <Link
-            to="/collection"
-            className="shrink-0 font-serif text-2xl leading-none text-foreground transition-opacity hover:opacity-80"
-          >
-            GlyphLog
-          </Link>
-          <div className="mx-2 max-w-xs flex-1 sm:mx-6 sm:max-w-md">
-            <SearchBar />
+      {/* Sidebar fija en escritorio */}
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-sidebar-border lg:block">
+        <SidebarContent />
+      </aside>
+
+      <div className="flex min-h-screen flex-col lg:pl-64">
+        {/* Topbar slim: búsqueda global + acceso móvil al menú */}
+        <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-md">
+          <div className="flex items-center gap-2 px-4 py-2.5 sm:gap-3 sm:px-6">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 lg:hidden"
+              onClick={() => setMenuOpen(true)}
+              aria-label="Abrir menú de navegación"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            <Link
+              to="/collection"
+              aria-label="Ir a mi colección"
+              className="font-serif text-xl leading-none text-foreground lg:hidden"
+            >
+              <span aria-hidden="true">GlyphLog</span>
+            </Link>
+            <div className="mx-auto w-full max-w-md flex-1">
+              <SearchBar />
+            </div>
           </div>
-          <nav className="flex shrink-0 items-center gap-4 sm:gap-6">
-            {NAV_ITEMS.map((item) => {
-              const isActive = location.pathname.startsWith(item.to)
-              return (
-                <Link
-                  key={item.to}
-                  to={item.to}
-                  className={
-                    isActive
-                      ? 'hidden font-mono text-xs uppercase tracking-wider text-foreground underline underline-offset-4 sm:inline'
-                      : 'hidden font-mono text-xs uppercase tracking-wider text-muted-foreground transition-colors hover:text-foreground sm:inline'
-                  }
-                >
-                  {item.label}
-                </Link>
-              )
-            })}
-            <ThemeToggle />
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-full p-0"
-                  aria-label="Menú de perfil"
-                >
-                  <ProfileAvatar avatarUrl={avatarUrl} displayName={displayName} size="sm" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => navigate('/profile')} className="cursor-pointer">
-                  <User className="mr-2 h-4 w-4" />
-                  Mi perfil
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  onClick={handleLogout}
-                  className="cursor-pointer text-destructive focus:text-destructive"
-                >
-                  <LogOut className="mr-2 h-4 w-4" />
-                  Cerrar sesión
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </nav>
-        </div>
-      </header>
-      <main className="container mx-auto px-4 py-8">
-        <Suspense fallback={<PageSkeleton />}>
-          <Outlet />
-        </Suspense>
-      </main>
+        </header>
+
+        <main className="flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+          <div className="mx-auto w-full max-w-6xl">
+            <Suspense fallback={<PageSkeleton />}>
+              <Outlet />
+            </Suspense>
+          </div>
+        </main>
+
+        <footer className="border-t border-border px-6 py-4">
+          <p className="text-center font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground/70">
+            GlyphLog — tu biblioteca de anime, manga y videojuegos
+          </p>
+        </footer>
+      </div>
+
+      {/* Cajón de navegación móvil */}
+      <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
+        <DialogContent
+          className="inset-y-0 left-0 top-0 h-full w-72 max-w-[85vw] translate-x-0 translate-y-0 rounded-none border-r p-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:rounded-none [&>button]:hidden"
+          aria-label="Menú de navegación"
+        >
+          <SidebarContent onNavigate={() => setMenuOpen(false)} />
+        </DialogContent>
+      </Dialog>
+
       {/* Widget de chat flotante: visible en todas las páginas protegidas. */}
       <ChatWidget />
     </div>

@@ -160,7 +160,10 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <h1 className="text-2xl font-semibold leading-none tracking-tight">Mi perfil</h1>
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-primary">Cuenta</p>
+          <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight">
+            Mi perfil
+          </h1>
           <CardDescription>Gestiona tu información pública en GlyphLog.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">

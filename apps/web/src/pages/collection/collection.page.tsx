@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { LibraryBig, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EntryCard } from '@/components/shared/entry-card'
@@ -32,8 +33,14 @@ function CollectionSkeleton() {
 
 function EmptyCollection() {
   return (
-    <div className="rounded-[2px] border-2 border-dashed border-border p-8 text-center">
-      <p className="mb-4 font-serif text-lg text-muted-foreground">
+    <div className="rounded-[4px] border-2 border-dashed border-border bg-card/50 px-8 py-14 text-center">
+      <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[3px] border border-border bg-muted/60 text-muted-foreground">
+        <LibraryBig className="h-6 w-6" />
+      </div>
+      <p className="mb-1 font-serif text-xl font-semibold text-foreground">
+        Tu estantería está vacía
+      </p>
+      <p className="mb-5 text-sm text-muted-foreground">
         Aún no tienes entradas en tu colección.
       </p>
       <Button asChild variant="ink">
@@ -67,7 +74,10 @@ export function CollectionPage() {
       <div>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h1 className="font-serif text-4xl font-semibold leading-tight text-foreground">
+            <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
+              Estantería
+            </p>
+            <h1 className="mt-1 font-serif text-4xl font-semibold leading-tight text-foreground">
               Mi Colección
             </h1>
             <p className="mt-1 font-mono text-sm text-muted-foreground">
@@ -75,10 +85,13 @@ export function CollectionPage() {
             </p>
           </div>
           <Button asChild variant="ink">
-            <Link to="/entries/new">+ Nueva entrada</Link>
+            <Link to="/entries/new">
+              <Plus className="h-4 w-4" />
+              Nueva entrada
+            </Link>
           </Button>
         </div>
-        <div className="mt-4 border-b-2 border-border" />
+        <div className="rule-double mt-5" />
       </div>
 
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

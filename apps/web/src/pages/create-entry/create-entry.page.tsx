@@ -78,10 +78,13 @@ export function CreateEntryPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background py-8">
+    <div className="flex min-h-screen items-center justify-center py-8">
       <Card className="mx-4 w-full max-w-4xl">
         <CardHeader>
-          <CardTitle className="font-serif text-2xl">Nueva entrada</CardTitle>
+          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-primary">
+            Catálogo
+          </p>
+          <CardTitle className="font-serif text-3xl">Nueva entrada</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           <Form {...form}>

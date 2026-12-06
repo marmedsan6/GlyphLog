@@ -20,7 +20,11 @@ interface EntryFiltersProps {
 
 export function EntryFilters({ activeType, onChange }: EntryFiltersProps) {
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por tipo">
+    <div
+      className="inline-flex flex-wrap gap-1 rounded-[4px] border border-border bg-muted/50 p-1"
+      role="group"
+      aria-label="Filtrar por tipo"
+    >
       {FILTER_OPTIONS.map((option) => (
         <button
           key={option.value}
@@ -28,10 +32,10 @@ export function EntryFilters({ activeType, onChange }: EntryFiltersProps) {
           onClick={() => onChange(option.value)}
           aria-pressed={activeType === option.value}
           className={cn(
-            'rounded-[2px] border px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition-colors',
+            'rounded-[3px] px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition-all',
             activeType === option.value
-              ? 'border-foreground bg-foreground text-background'
-              : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              ? 'bg-card text-foreground shadow-[0_1px_2px_oklch(var(--shadow-ink)/0.12)]'
+              : 'text-muted-foreground hover:text-foreground'
           )}
         >
           {option.label}

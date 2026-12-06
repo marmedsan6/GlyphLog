@@ -85,16 +85,25 @@ export function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-background">
-      <div className="fixed right-4 top-4 z-50">
+    <main className="flex min-h-screen flex-col bg-background">
+      <header className="flex items-center justify-between px-6 py-4 sm:px-10">
+        <Link to="/" className="font-serif text-2xl leading-none text-foreground">
+          GlyphLog
+        </Link>
         <ThemeToggle />
-      </div>
-      <Card className="mx-4 w-full max-w-sm">
-        <CardHeader className="text-center">
-          <h1 className="text-2xl font-semibold leading-none tracking-tight">Iniciar sesión</h1>
-          <p className="text-sm text-muted-foreground">Accede a tu colección</p>
-        </CardHeader>
-        <CardContent>
+      </header>
+      <div className="flex flex-1 items-center justify-center px-4 pb-16">
+        <Card className="w-full max-w-sm border-border/90 shadow-card">
+          <CardHeader className="items-center text-center">
+            <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-primary">
+              Ficha de socio
+            </p>
+            <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight">
+              Iniciar sesión
+            </h1>
+            <p className="text-sm text-muted-foreground">Accede a tu colección</p>
+          </CardHeader>
+          <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
             {sessionExpired && (
               <div className="rounded-md bg-amber-100 p-3 text-sm text-amber-800">
@@ -174,6 +183,7 @@ export function LoginPage() {
         isOpen={isForgotPasswordOpen}
         onClose={() => setIsForgotPasswordOpen(false)}
       />
+      </div>
     </main>
   )
 }
