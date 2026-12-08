@@ -1,7 +1,7 @@
 # GlyphLog — Producción en el mini PC (pod02) detrás de Cloudflare Tunnel.
 #
 # Diferencias con docker-compose.prod.yml (VPS Oracle):
-#   - SIN puertos públicos: nginx solo escucha en 127.0.0.1:8080 (el túnel
+#   - SIN puertos públicos: nginx solo escucha en 127.0.0.1:8880 (el túnel
 #     cloudflared entra por ahí). Cero puertos abiertos en el router.
 #   - SIN SSL local: cloudflared termina TLS hacia fuera (dominio qzz.io).
 #   - SIN volumen de certs.
@@ -91,7 +91,7 @@ services:
     container_name: glyphlog-web
     ports:
       # Único puerto del host: loopback para cloudflared.
-      - "127.0.0.1:8080:80"
+      - "127.0.0.1:8880:80"
     volumes:
       # nginx sin SSL (el túnel termina TLS); incluye location /mcp.
       - ./apps/web/nginx.minipc.conf:/etc/nginx/conf.d/default.conf:ro

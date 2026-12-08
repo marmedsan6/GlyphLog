@@ -7,11 +7,11 @@ pod02 y publica `https://glyphlog.qzz.io` apuntando al nginx local.
 
 ```
 Internet → Cloudflare (TLS, dominio qzz.io) → cloudflared en pod02
-         → 127.0.0.1:8080 (nginx, solo loopback) → api:8000 / mcp:8787 (red docker interna)
+         → 127.0.0.1:8880 (nginx, solo loopback) → api:8000 / mcp:8787 (red docker interna)
 ```
 
 - La base de datos **no** expone puertos (solo red interna del compose).
-- El único puerto del host es `127.0.0.1:8080` (nginx); no es alcanzable desde
+- El único puerto del host es `127.0.0.1:8880` (nginx); no es alcanzable desde
   fuera salvo por el túnel autenticado de Cloudflare.
 - `.env.production` con permisos `600`, nunca en git.
 
@@ -22,7 +22,7 @@ Internet → Cloudflare (TLS, dominio qzz.io) → cloudflared en pod02
    `glyphlog-pod02`.
 2. Copia el **token** que muestra el panel (se usa una sola vez, en pod02).
 3. En la pestaña **Public Hostname** del túnel, añade:
-   - Hostname: `glyphlog.qzz.io` → Service: `http://127.0.0.1:8080`
+   - Hostname: `glyphlog.qzz.io` → Service: `http://127.0.0.1:8880`
    - (Opcional) `www.glyphlog.qzz.io` igual.
 4. Guarda. Cloudflare crea el CNAME `<tunnel-id>.cfargotunnel.com` para el
    hostname; el tráfico de `glyphlog.qzz.io` irá al conector de pod02.
@@ -61,16 +61,16 @@ sudo docker compose --env-file .env.production -f docker-compose.minipc.yml --pr
 ```
 
 Servicios: `postgres` (interno), `api` (interno), `mcp` (interno),
-`web` (nginx en `127.0.0.1:8080`). El MCP queda en
+`web` (nginx en `127.0.0.1:8880`). El MCP queda en
 `https://glyphlog.qzz.io/mcp` (auth: `Authorization: Bearer <jwt>`).
 
 ## 4. Verificación
 
 ```bash
 # Local (dentro de pod02)
-curl -s http://127.0.0.1:8080/health                 # OK
-curl -s http://127.0.0.1:8080/api/v1/entries/         # 401 esperado
-curl -s -X POST http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' \
+curl -s http://127.0.0.1:8880/health                 # OK
+curl -s http://127.0.0.1:8880/api/v1/entries/         # 401 esperado
+curl -s -X POST http://127.0.0.1:8880/mcp -H 'Content-Type: application/json' \
   -H 'Accept: application/json, text/event-stream' \
   -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}'
 
