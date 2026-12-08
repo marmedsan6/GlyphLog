@@ -1,0 +1,101 @@
+# Despliegue en el mini PC (pod02) con Cloudflare Tunnel
+
+Migración de la producción desde la VPS de Oracle (caída) al mini PC
+(`pod02`, `100.111.70.19` en Tailscale) **sin abrir ningún puerto en el
+router**: Cloudflare Tunnel (`cloudflared`) inicia una conexión saliente desde
+pod02 y publica `https://glyphlog.qzz.io` apuntando al nginx local.
+
+```
+Internet → Cloudflare (TLS, dominio qzz.io) → cloudflared en pod02
+         → 127.0.0.1:8080 (nginx, solo loopback) → api:8000 / mcp:8787 (red docker interna)
+```
+
+- La base de datos **no** expone puertos (solo red interna del compose).
+- El único puerto del host es `127.0.0.1:8080` (nginx); no es alcanzable desde
+  fuera salvo por el túnel autenticado de Cloudflare.
+- `.env.production` con permisos `600`, nunca en git.
+
+## 1. Crear el túnel en Cloudflare
+
+1. Entra en [dash.cloudflare.com](https://dash.cloudflare.com) → **Zero Trust
+   → Networks → Tunnels → Create a tunnel** → tipo **Cloudflared** → nombre
+   `glyphlog-pod02`.
+2. Copia el **token** que muestra el panel (se usa una sola vez, en pod02).
+3. En la pestaña **Public Hostname** del túnel, añade:
+   - Hostname: `glyphlog.qzz.io` → Service: `http://127.0.0.1:8080`
+   - (Opcional) `www.glyphlog.qzz.io` igual.
+4. Guarda. Cloudflare crea el CNAME `<tunnel-id>.cfargotunnel.com` para el
+   hostname; el tráfico de `glyphlog.qzz.io` irá al conector de pod02.
+
+## 2. Conector en pod02
+
+`cloudflared` ya está instalado (`/usr/local/bin/cloudflared`). Falta el token:
+
+```bash
+# En pod02 (como mariobox con sudo). Pega el token del panel cuando se pida:
+sudo mkdir -p /etc/cloudflared && sudo chmod 700 /etc/cloudflared
+sudo tee /etc/cloudflared/token > /dev/null    # pega el token y Ctrl-D
+sudo chmod 600 /etc/cloudflared/token
+
+# Servicio systemd (ya instalado en pod02; arranca solo cuando exista el token)
+sudo systemctl enable --now cloudflared
+sudo systemctl status cloudflared
+```
+
+El unit ejecuta `/usr/local/bin/cloudflared-tunnel.sh`, que espera a que
+exista `/etc/cloudflared/token` y luego corre
+`cloudflared tunnel run --token "$(cat /etc/cloudflared/token)"`.
+
+## 3. Aplicación en pod02
+
+```bash
+cd ~/glyphlog-prod          # copia del repo (rama feat/agent-access-mcp-cli o main tras mergear)
+
+# .env.production NUEVO (la VPS está caída y no hay backup de secretos):
+# genera SECRET_KEY y POSTGRES_PASSWORD nuevos; deja vacías las claves externas
+# (IGDB, YouTube, Google, Bedrock) y añádelas después desde tus cuentas.
+# Permisos 600, nunca en git.
+
+sudo docker compose --env-file .env.production -f docker-compose.minipc.yml up -d --build
+sudo docker compose --env-file .env.production -f docker-compose.minipc.yml --profile migrations run --rm migrations
+```
+
+Servicios: `postgres` (interno), `api` (interno), `mcp` (interno),
+`web` (nginx en `127.0.0.1:8080`). El MCP queda en
+`https://glyphlog.qzz.io/mcp` (auth: `Authorization: Bearer <jwt>`).
+
+## 4. Verificación
+
+```bash
+# Local (dentro de pod02)
+curl -s http://127.0.0.1:8080/health                 # OK
+curl -s http://127.0.0.1:8080/api/v1/entries/         # 401 esperado
+curl -s -X POST http://127.0.0.1:8080/mcp -H 'Content-Type: application/json' \
+  -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"check","version":"0"}}}'
+
+# Público (desde cualquier máquina, cuando el túnel esté arriba)
+curl -s https://glyphlog.qzz.io/health
+curl -s https://glyphlog.qzz.io/api/v1/entries/       # 401 esperado
+```
+
+## 5. Datos
+
+La VPS de Oracle está caída y no hay backup externo: la base de datos se crea
+nueva (migraciones) y los usuarios vuelven a iniciar sesión (el `SECRET_KEY`
+nuevo invalida los JWT anteriores). Si aparece un export (MAL, etc.), se
+reimporta desde la web (`/import`).
+
+## 6. Seguridad
+
+- Cero puertos entrantes en el router; solo sale la conexión del túnel.
+- Postgres sin `ports`; API y MCP solo accesibles dentro de la red docker.
+- `.env.production` en `600` y excluido de git (`.dockerignore`/`.gitignore`).
+- HTTPS forzado por Cloudflare; HSTS en las respuestas nginx.
+- Rate limit de login/registro en la API; auth del MCP = JWT de la API.
+
+## Rollback
+
+Si la VPS de Oracle revive: `docker compose -f docker-compose.prod.yml up -d`
+allí y se re-apunta el túnel de Cloudflare al túnel antiguo. El volumen
+`postgres_data` de pod02 se conserva mientras no se haga `down -v`.
