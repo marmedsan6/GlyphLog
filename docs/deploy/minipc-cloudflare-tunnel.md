@@ -88,11 +88,34 @@ reimporta desde la web (`/import`).
 
 ## 6. Seguridad
 
-- Cero puertos entrantes en el router; solo sale la conexión del túnel.
-- Postgres sin `ports`; API y MCP solo accesibles dentro de la red docker.
-- `.env.production` en `600` y excluido de git (`.dockerignore`/`.gitignore`).
-- HTTPS forzado por Cloudflare; HSTS en las respuestas nginx.
-- Rate limit de login/registro en la API; auth del MCP = JWT de la API.
+Estado verificado en pod02 (dic 2026):
+
+- **Cero puertos entrantes en el router**: solo sale la conexión de
+  `cloudflared`. El único puerto público del host es el 22 (SSH).
+- **SSH endurecido**: `/etc/ssh/sshd_config.d/00-glyphlog-hardening.conf`
+  (`PasswordAuthentication no`, `PermitRootLogin no`, `MaxAuthTries 3`) +
+  `fail2ban` activo + `ufw` activo. Acceso solo por llave.
+- Postgres sin `ports`; API y MCP solo accesibles dentro de la red docker;
+  nginx solo en `127.0.0.1:8880`.
+- `.env.production` en `600`, fuera de git; token del túnel en
+  `/etc/cloudflared/token` (root, `600`).
+- HTTPS terminado en Cloudflare; HSTS y cabeceras de hardening en nginx.
+- Rate limit de login/registro en la API; auth del MCP = JWT de la API
+  (mismos roles y permisos que la web).
+- Rotación de logs en todos los contenedores (`max-size 10m`, `max-file 3`).
+- **Backup diario de la BD**: `glyphlog-backup.sh` (cron 3:00) hace
+  `pg_dump` a `~/backups/glyphlog-YYYY-MM-DD.sql.gz` con retención de 14 días.
+  Pendiente recomendado: copiar los backups a un almacenamiento externo
+  (rclone/S3) para tener copia offsite.
+
+Recomendaciones opcionales (capa extra):
+
+- **Cloudflare Access** (Zero Trust) delante de `/mcp` y `/api/v1/auth/*`:
+  exige login (OTP por email o SSO) antes de llegar al túnel.
+- Mantener el sistema actualizado (`unattended-upgrades`) y reconstruir las
+  imágenes periódicamente (`docker compose pull && up -d --build`).
+- Vigilar el túnel: alertas de "tunnel health" en el panel de Cloudflare
+  (Configure alerts) y `systemctl status cloudflared`.
 
 ## Rollback
 

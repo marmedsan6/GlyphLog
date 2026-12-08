@@ -13,11 +13,20 @@
 # Uso:
 #   sudo docker compose --env-file .env.production -f docker-compose.minipc.yml up -d --build
 
+# Rotación de logs para que ningún contenedor llene el disco del mini PC.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
 services:
   postgres:
     image: postgres:15-alpine
     container_name: glyphlog-postgres
     env_file: .env.production
+    <<: *logging
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,6 +40,7 @@ services:
     # Sin ports: la BD no es alcanzable desde fuera del compose.
 
   migrations:
+    <<: *logging
     profiles: [migrations]
     image: glyphlog-api-python:local
     build:
@@ -44,6 +54,7 @@ services:
       - glyphlog-network
 
   api:
+    <<: *logging
     build:
       context: ./apps/api-rust
     container_name: glyphlog-api
@@ -62,6 +73,7 @@ services:
     # Sin ports: solo nginx llega a la API dentro de la red docker.
 
   mcp:
+    <<: *logging
     build:
       context: .
       dockerfile: apps/mcp/Dockerfile
@@ -79,6 +91,7 @@ services:
       - glyphlog-network
 
   web:
+    <<: *logging
     build:
       context: .
       dockerfile: ./apps/web/Dockerfile
