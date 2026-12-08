@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { generateChatYoutubeDiscovery } from './youtube-discovery.service'
+import { generateChatYoutubeDiscovery, addSuggestionToCollection } from './youtube-discovery.service'
 import { apiClient } from '@/lib/api-client'
 import type { GenerateChatYoutubeResponse } from './youtube-discovery.service'
 
@@ -68,5 +68,25 @@ describe('youtube-discovery.service', () => {
       channel_urls: ['https://www.youtube.com/@TheAnimeMan'],
       conversation_id: 'conv-1',
     })
+  })
+
+  it('addSuggestionToCollection crea la entrada con FormData (POST /entries), no JSON', async () => {
+    // Regresión: el backend acepta multipart/form-data en POST /entries;
+    // enviar JSON devolvía 422.
+    mockApiClient.post.mockResolvedValue({
+      data: { id: 'entry-1', title: 'Death Note', type: 'anime', status: 'plan_to_watch' },
+    })
+
+    await addSuggestionToCollection('Death Note', 'anime')
+
+    expect(mockApiClient.post).toHaveBeenCalledTimes(1)
+    const [url, body, config] = mockApiClient.post.mock.calls[0]
+    expect(url).toBe('/entries')
+    expect(body).toBeInstanceOf(FormData)
+    expect((body as FormData).get('title')).toBe('Death Note')
+    expect((body as FormData).get('type')).toBe('anime')
+    expect((body as FormData).get('status')).toBe('plan_to_watch')
+    // createEntry elimina el Content-Type para que el browser fije el boundary
+    expect((config as { headers?: Record<string, unknown> })?.headers?.['Content-Type']).toBeUndefined()
   })
 })

@@ -1,15 +1,19 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useYoutubeChannels } from './useYoutubeChannels'
+import { useYoutubeChannelsStore } from '@/stores/youtube-channels.store'
 
 describe('useYoutubeChannels', () => {
   beforeEach(() => {
-    // Limpiar localStorage antes de cada test
-    localStorage.clear()
+    // Limpiar localStorage y resetear el store global (zustand guarda estado
+    // en memoria entre tests del mismo archivo aunque se limpie localStorage)
+    window.localStorage.clear()
+    useYoutubeChannelsStore.setState({ channels: [] })
   })
 
   afterEach(() => {
-    localStorage.clear()
+    window.localStorage.clear()
+    useYoutubeChannelsStore.setState({ channels: [] })
   })
 
   it('starts with empty channels', () => {
@@ -38,26 +42,27 @@ describe('useYoutubeChannels', () => {
     })
 
     // Verificar que se guardó en localStorage
-    const stored = localStorage.getItem('glyphlog_youtube_channels')
+    const stored = window.localStorage.getItem('glyphlog_youtube_channels')
     expect(stored).toBeTruthy()
     const parsed = JSON.parse(stored!)
     expect(parsed).toHaveLength(1)
     expect(parsed[0]).toBe('https://www.youtube.com/@Channel1')
   })
 
-  it('loads channels from localStorage on mount', () => {
-    // Pre-cargar en localStorage
+  it('loads channels from localStorage on store creation (fresh module)', async () => {
+    // El store lee localStorage al crearse (module scope), así que para
+    // testear la carga inicial hay que re-importar el módulo fresco.
     const channels = [
       'https://www.youtube.com/@Channel1',
       'https://www.youtube.com/@Channel2',
     ]
-    localStorage.setItem('glyphlog_youtube_channels', JSON.stringify(channels))
+    window.localStorage.setItem('glyphlog_youtube_channels', JSON.stringify(channels))
 
-    const { result } = renderHook(() => useYoutubeChannels())
-
-    // Esperar a que se carguen del localStorage (efecto useEffect)
-    expect(result.current.channels).toHaveLength(2)
-    expect(result.current.channels).toEqual(channels)
+    vi.resetModules()
+    const { useYoutubeChannelsStore: freshStore } = await import(
+      '@/stores/youtube-channels.store'
+    )
+    expect(freshStore.getState().channels).toEqual(channels)
   })
 
   it('removes a channel', () => {
@@ -155,5 +160,27 @@ describe('useYoutubeChannels', () => {
     })
 
     expect(result.current.canAddMore).toBe(false)
+  })
+
+  it('synchronizes all hook instances through the shared store (regression: page + manager)', () => {
+    // Bug corregido: antes cada instancia del hook tenía su propio useState,
+    // así que la página /discover/youtube no veía los canales añadidos en el
+    // YoutubeChannelManager hasta recargar.
+    const page = renderHook(() => useYoutubeChannels())
+    const manager = renderHook(() => useYoutubeChannels())
+
+    act(() => {
+      manager.result.current.addChannel('https://www.youtube.com/@iLuTV')
+    })
+
+    expect(manager.result.current.channels).toHaveLength(1)
+    expect(page.result.current.channels).toEqual(['https://www.youtube.com/@iLuTV'])
+    expect(page.result.current.canAddMore).toBe(true)
+
+    act(() => {
+      page.result.current.removeChannel('https://www.youtube.com/@iLuTV')
+    })
+
+    expect(manager.result.current.channels).toEqual([])
   })
 })

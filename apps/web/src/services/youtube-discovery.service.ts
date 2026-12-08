@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from '@/lib/api-client'
+import { createEntry } from '@/services/entry.service'
 import type {
   AnalysisMetadata,
   YoutubeAnalysisRequest,
@@ -65,7 +66,12 @@ export async function generateChatYoutubeDiscovery(
 /**
  * Añade una sugerencia a la colección del usuario.
  *
- * @param suggestion - Sugerencia a añadir
+ * Usa `createEntry` (POST /entries con multipart/form-data), el mismo endpoint
+ * y formato que el alta de entradas desde el formulario: el backend acepta
+ * form-data, no JSON (un POST JSON a /entries devuelve 422).
+ *
+ * @param title - Título del contenido recomendado
+ * @param type - Tipo de contenido
  * @returns Entrada creada
  */
 export async function addSuggestionToCollection(
@@ -83,6 +89,5 @@ export async function addSuggestionToCollection(
     progress_total: null,
   }
 
-  const response = await apiClient.post('/entries/', body)
-  return response.data
+  return createEntry(body)
 }

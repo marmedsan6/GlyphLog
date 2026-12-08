@@ -1,14 +1,18 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { YoutubeChannelManager } from './youtube-channel-manager'
+import { useYoutubeChannelsStore } from '@/stores/youtube-channels.store'
 
 describe('YoutubeChannelManager', () => {
   beforeEach(() => {
-    localStorage.clear()
+    window.localStorage.clear()
+    // El store global persiste en memoria entre tests: resetearlo para aislar
+    useYoutubeChannelsStore.setState({ channels: [] })
   })
 
   afterEach(() => {
-    localStorage.clear()
+    window.localStorage.clear()
+    useYoutubeChannelsStore.setState({ channels: [] })
   })
 
   it('renders empty state initially', () => {
