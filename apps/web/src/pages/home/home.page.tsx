@@ -40,12 +40,7 @@ export function HomePage() {
     <div className="flex min-h-screen flex-col bg-background">
       <header className="flex items-center justify-between px-6 py-4 sm:px-10">
         <span className="font-serif text-2xl leading-none text-foreground">GlyphLog</span>
-        <div className="flex items-center gap-2">
-          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
-            <Link to="/login">Iniciar sesión</Link>
-          </Button>
-          <ThemeToggle />
-        </div>
+        <ThemeToggle />
       </header>
 
       <main className="flex flex-1 flex-col items-center px-4 pb-20 pt-14 sm:pt-20">

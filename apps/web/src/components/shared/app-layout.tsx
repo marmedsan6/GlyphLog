@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Bot, Compass, Library, LogOut, Menu, Plus, User } from 'lucide-react'
+import { Bot, ChevronDown, Compass, Library, LogOut, Menu, Plus, User } from 'lucide-react'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { PageSkeleton } from '@/components/shared/page-skeleton'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
@@ -124,9 +124,7 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
               aria-label="Menú de perfil"
             >
               <ProfileAvatar avatarUrl={avatarUrl} displayName={displayName} size="sm" />
-              <span className="min-w-0 flex-1 truncate text-left text-sm font-medium">
-                {displayName}
-              </span>
+              <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" side="top" className="w-52">
@@ -144,7 +142,6 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-        <ThemeToggle />
       </div>
     </div>
   )
@@ -183,6 +180,7 @@ export function AppLayout() {
             <div className="mx-auto w-full max-w-md flex-1">
               <SearchBar />
             </div>
+            <ThemeToggle />
           </div>
         </header>
 

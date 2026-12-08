@@ -126,8 +126,8 @@ export function App() {
         {import.meta.env.DEV && (
           <ReactQueryDevtools
             initialIsOpen={false}
-            position="left"
-            buttonPosition="bottom-left"
+            position="right"
+            buttonPosition="bottom-right"
           />
         )}
       </ThemeProvider>

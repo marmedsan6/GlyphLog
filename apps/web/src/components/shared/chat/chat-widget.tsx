@@ -20,7 +20,13 @@ export function ChatWidget() {
       <Button
         onClick={toggle}
         size="icon"
-        className="fixed bottom-6 right-6 z-50 h-12 w-12 rounded-full shadow-lg"
+        className={
+          // En dev, el botón de TanStack Query DevTools ocupa bottom-right:
+          // subimos el chat para que no se solapen.
+          import.meta.env.DEV
+            ? 'fixed bottom-20 right-6 z-50 h-12 w-12 rounded-full shadow-lg'
+            : 'fixed bottom-6 right-6 z-50 h-12 w-12 rounded-full shadow-lg'
+        }
         aria-label={isOpen ? 'Cerrar chat GlyphAI' : 'Abrir chat GlyphAI'}
         aria-expanded={isOpen}
       >

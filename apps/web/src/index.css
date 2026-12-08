@@ -108,6 +108,23 @@
   ::selection {
     background: oklch(var(--primary) / 0.25);
   }
+  /* Evita que el autocompletado del navegador pinte los inputs de amarillo
+     (se veía como un campo "apagado" al escribir la contraseña). */
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-text-fill-color: oklch(var(--foreground));
+    -webkit-box-shadow: 0 0 0 1000px oklch(var(--card)) inset;
+    caret-color: oklch(var(--foreground));
+    transition: background-color 9999s ease-in-out 0s;
+  }
+  .dark input:-webkit-autofill,
+  .dark input:-webkit-autofill:hover,
+  .dark input:-webkit-autofill:focus {
+    -webkit-box-shadow: 0 0 0 1000px oklch(var(--card)) inset;
+  }
 }
 
 @layer components {
