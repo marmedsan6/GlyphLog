@@ -203,3 +203,37 @@ export async function mockYoutubeDiscoveryEndpoint(page: Page) {
     })
   );
 }
+
+/**
+ * Mockea el endpoint de chat (streaming SSE) devolviendo un conversation_id
+ * concreto. El evento `conversation_id` es el que hace que el frontend cree
+ * la conversación persistente y aparezca en la sidebar.
+ *
+ * @param conversationId id que el "backend" asigna a la conversación nueva
+ * @param onStream callback opcional invocado al recibir el POST (p. ej. para
+ *   registrar la conversación nueva en el mock de GET /ai/conversations)
+ */
+export async function mockChatWithConversation(
+  page: Page,
+  conversationId: string,
+  onStream?: () => void
+) {
+  await page.route('**/api/v1/ai/chat', (route) => {
+    onStream?.();
+    route.fulfill({
+      status: 200,
+      contentType: 'text/event-stream',
+      body: [
+        `data: {"conversation_id":"${conversationId}"}`,
+        '',
+        'data: {"delta":"Hola"}',
+        '',
+        'data: {"delta":" soy GlyphAI, tu asistente."}',
+        '',
+        'data: [DONE]',
+        '',
+        '',
+      ].join('\n'),
+    });
+  });
+}

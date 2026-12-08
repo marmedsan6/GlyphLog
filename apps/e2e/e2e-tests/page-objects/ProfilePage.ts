@@ -48,6 +48,30 @@ export class ProfilePage extends AppLayout {
     return this.page.getByRole('link', { name: 'Importar entradas' });
   }
 
+  // --- Avatar ---
+
+  get changeAvatarButton() {
+    return this.page.getByRole('button', { name: 'Cambiar avatar' });
+  }
+
+  get deleteAvatarButton() {
+    return this.page.getByRole('button', { name: 'Eliminar avatar' });
+  }
+
+  /** Input file oculto que abre el cropper al seleccionar imagen. */
+  get avatarFileInput() {
+    return this.page.locator('input[type="file"]');
+  }
+
+  /** Diálogo del recortador (AlertDialog "Ajustar imagen de portada"). */
+  get cropperDialog() {
+    return this.page.getByRole('alertdialog');
+  }
+
+  get applyCropButton() {
+    return this.page.getByRole('button', { name: 'Aplicar recorte' });
+  }
+
   // --- Actions ---
 
   async navigate() {
