@@ -1,0 +1,26 @@
+{
+  "name": "@glyphlog/cli",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CLI de GlyphLog: gestiona tu colección de anime, manga y juegos desde la terminal",
+  "type": "module",
+  "bin": {
+    "glyphlog": "./dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@glyphlog/api-client": "workspace:*",
+    "commander": "^15.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.5.4",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^2.1.9"
+  }
+}
