@@ -51,6 +51,22 @@ services:
     networks:
       - glyphlog-network
 
+  # Servidor MCP de GlyphLog: HTTP streamable en /mcp (puerto interno 8787).
+  # nginx publica /mcp con TLS; la auth va en la cabecera Authorization (JWT).
+  mcp:
+    build:
+      context: .
+      dockerfile: apps/mcp/Dockerfile
+    container_name: glyphlog-mcp-prod
+    environment:
+      GLYPHLOG_API_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - glyphlog-network
+
   migrations:
     profiles: [migrations]
     image: glyphlog-api-python:local

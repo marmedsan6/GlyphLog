@@ -27,14 +27,14 @@ El proyecto tiene una doble finalidad:
 
 ## 🛠️ Stack Tecnológico
 
-| Capa | Tecnología |
-|---|---|
-| **Frontend** | React 18, Vite, TypeScript, Tailwind CSS, shadcn/ui |
-| **Backend** | FastAPI, Python 3.11+, Pydantic |
-| **Base de datos** | PostgreSQL 15, SQLAlchemy (ORM), Alembic (migraciones) |
-| **Infraestructura local** | Docker, Docker Compose |
-| **Monorepo** | Turborepo, pnpm workspaces |
-| **Despliegue** | Vercel/Netlify (frontend), Railway/Render (backend), Oracle Cloud (BD) |
+| Capa                      | Tecnología                                                             |
+| ------------------------- | ---------------------------------------------------------------------- |
+| **Frontend**              | React 18, Vite, TypeScript, Tailwind CSS, shadcn/ui                    |
+| **Backend**               | FastAPI, Python 3.11+, Pydantic                                        |
+| **Base de datos**         | PostgreSQL 15, SQLAlchemy (ORM), Alembic (migraciones)                 |
+| **Infraestructura local** | Docker, Docker Compose                                                 |
+| **Monorepo**              | Turborepo, pnpm workspaces                                             |
+| **Despliegue**            | Vercel/Netlify (frontend), Railway/Render (backend), Oracle Cloud (BD) |
 
 ---
 
@@ -90,6 +90,12 @@ GlyphLog/
 │       │   └── main.py       # Entrada de la app FastAPI
 │       ├── alembic/          # Migraciones de base de datos
 │       └── requirements.txt
+│   ├── api-rust/             # Backend activo — Rust (Axum) + SQLx + PostgreSQL
+│   ├── cli/                  # CLI `glyphlog` — consola + skill para agentes (apps/cli)
+│   └── mcp/                  # Servidor MCP `glyphlog-mcp` — conecta chats a la API (apps/mcp)
+│
+├── packages/
+│   └── api-client/           # Cliente HTTP tipado de la API, compartido por CLI y MCP
 │
 ├── docs/
 │   ├── architecture/         # Documentación de diseño y decisiones técnicas (ADRs)
@@ -113,14 +119,14 @@ GlyphLog/
 
 Asegúrate de tener instaladas las siguientes herramientas antes de continuar:
 
-| Herramienta | Versión mínima | Verificar |
-|---|---|---|
-| Node.js | >= 20 | `node --version` |
-| pnpm | >= 9 | `pnpm --version` |
-| Docker | >= 24 | `docker --version` |
-| Docker Compose | >= 2.20 | `docker compose version` |
-| Python | >= 3.11 | `python3 --version` |
-| Git | >= 2.40 | `git --version` |
+| Herramienta    | Versión mínima | Verificar                |
+| -------------- | -------------- | ------------------------ |
+| Node.js        | >= 20          | `node --version`         |
+| pnpm           | >= 9           | `pnpm --version`         |
+| Docker         | >= 24          | `docker --version`       |
+| Docker Compose | >= 2.20        | `docker compose version` |
+| Python         | >= 3.11        | `python3 --version`      |
+| Git            | >= 2.40        | `git --version`          |
 
 ---
 
@@ -198,28 +204,29 @@ La aplicación estará disponible en `http://localhost:5173` y la API en `http:/
 
 ### Turborepo (desde la raíz)
 
-| Comando | Descripción |
-|---|---|
-| `pnpm dev` | Inicia todos los servicios en modo desarrollo |
-| `pnpm build` | Compila todos los paquetes para producción |
-| `pnpm lint` | Ejecuta el linter en todos los paquetes |
-| `pnpm test` | Ejecuta los tests en todos los paquetes |
+| Comando      | Descripción                                          |
+| ------------ | ---------------------------------------------------- |
+| `pnpm dev`   | Inicia todos los servicios en modo desarrollo        |
+| `pnpm build` | Compila todos los paquetes para producción           |
+| `pnpm lint`  | Ejecuta el linter en todos los paquetes              |
+| `pnpm test`  | Ejecuta los tests en todos los paquetes              |
 | `pnpm clean` | Elimina los artefactos de build (`dist/`, `.turbo/`) |
 
 ### Docker Compose
 
-| Comando | Descripción |
-|---|---|
-| `docker compose up -d postgres` | Levanta solo PostgreSQL en segundo plano |
-| `docker compose down` | Detiene y elimina los contenedores de base de datos |
-| `docker compose logs -f` | Muestra los logs en tiempo real |
-| `docker compose ps` | Lista el estado de los servicios |
+| Comando                         | Descripción                                         |
+| ------------------------------- | --------------------------------------------------- |
+| `docker compose up -d postgres` | Levanta solo PostgreSQL en segundo plano            |
+| `docker compose down`           | Detiene y elimina los contenedores de base de datos |
+| `docker compose logs -f`        | Muestra los logs en tiempo real                     |
+| `docker compose ps`             | Lista el estado de los servicios                    |
 
 ---
 
 ## 🗺️ Roadmap
 
 ### ✅ Fase 0 — Setup
+
 - [x] Definición de arquitectura y stack
 - [x] Configuración del monorepo con Turborepo
 - [x] Estructura base del proyecto
@@ -228,6 +235,7 @@ La aplicación estará disponible en `http://localhost:5173` y la API en `http:/
 - [x] CI básico
 
 ### ✅ Fase 1 — MVP
+
 - [x] Registro e inicio de sesión local (JWT)
 - [x] Google OAuth: integración en frontend y backend (popup consent screen)
 - [x] CRUD completo de entradas: anime, manga, videojuego (incluyendo campos opcionales)
@@ -235,14 +243,17 @@ La aplicación estará disponible en `http://localhost:5173` y la API en `http:/
 - [x] Interfaz de colección paginada con filtros interactivos
 
 ### 🔲 Fase 2 — Progreso (Próxima)
+
 - [ ] Tracking de progreso detallado (episodio actual, capítulo, horas de juego)
 - [ ] Historial de actualizaciones por entrada
 
 ### 🔲 Fase 3 — Enriquecimiento
+
 - [ ] Tags y categorías personalizadas
 - [ ] Reseñas privadas y valoraciones avanzadas
 
 ### 🔲 Fase 4 — Mejoras UX & Analytics
+
 - [ ] Estadísticas personales (dashboard visual de consumo)
 - [ ] Exportación completa de datos de la colección
 

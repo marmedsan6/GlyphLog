@@ -40,6 +40,8 @@ GlyphLog es una aplicación web personal para registrar, organizar y hacer segui
 > **Agosto 2026 — Limpieza de código:** auditoría completa y limpieza de código muerto/basura git (6 commits, ver `memory-bank/sessions/session-2026-08-04-code-cleanup.md` y ADR-011).
 >
 > **Agosto 2026 — Fixes UX, import MAL y proveedor LLM:** tema sin blur, GlyphAI, DevTools solo dev, import de export real de MAL (`.xml.gz` por navegador), fix `auth.user_id` → `auth.id` (causa de 500) y abstracción `llm_client` por entorno (OpenAI local / Bedrock prod, ADR-014). Ver `memory-bank/sessions/session-2026-08-07-llm-provider-import-fixes.md`.
+>
+> **Agosto 2026 — Acceso de IA sin API de pago (ADR-020):** la API se expone como superficies de agente sin modelo propio: servidor MCP en `apps/mcp` (stdio + `--http`, tools sobre la API con el JWT del usuario) y CLI con skills en `apps/cli` (`glyphlog`, binario + `skills/glyphlog/SKILL.md`). Cliente HTTP compartido en `packages/api-client`. Ver `docs/mcps/glyphlog.md`.
 
 - `apps/web` scaffoldeado: Vite + React 18 + TypeScript strict + Tailwind CSS + shadcn/ui
 - Sistema de auth con JWT en sessionStorage

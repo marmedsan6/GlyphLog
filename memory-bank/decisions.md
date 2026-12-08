@@ -27,6 +27,7 @@
 | [ADR-015](#adr-015) | Flujo de trabajo SDD con fase de especificación formal                  | Reemplazada por ADR-017 | agosto 2026 |
 | [ADR-016](#adr-016) | Render seguro de Markdown en respuestas de GlyphAI                      | Aceptada                | agosto 2026 |
 | [ADR-017](#adr-017) | SDD opcional con test design previo y TDD                               | Aceptada                | agosto 2026 |
+| [ADR-020](#adr-020) | Acceso de IA a la API vía MCP + CLI con skills, sin modelo propio       | Aceptada                | agosto 2026 |
 
 ---
 
@@ -1013,3 +1014,97 @@ El [tramo de importación](../docs/tasks/REFACTOR-rust-importacion.md) comparte 
 El [tramo de catálogo](../docs/tasks/REFACTOR-rust-busqueda-externa.md) comparte las cachés entre búsqueda, altas e importación. HowLongToBeat usa `scraper` para extraer `script[src]` con un parser HTML, que interpreta atributos y comentarios del documento. Una expresión regular reproduce el patrón de descubrimiento sobre el JavaScript. El servidor de paridad prueba la cadena HTTP completa con respuestas locales.
 
 El [tramo de recomendaciones y YouTube](../docs/tasks/REFACTOR-rust-recomendaciones-youtube.md) reutiliza `JsonLlm`, el catálogo y `reqwest`. Para transcripciones toma el fragmento JSON de la página de vídeo y usa `roxmltree` para validar el XML y acceder a los hijos directos. `html-escape` decodifica las entidades HTML que persisten después del parseo XML. El cliente aplica un presupuesto explícito al flujo completo de cada transcripción.
+
+---
+
+## ADR-020
+
+### Acceso de IA a la API vía MCP + CLI con skills, sin modelo propio
+
+**Fecha:** agosto 2026
+**Estado:** Aceptada
+
+#### Contexto
+
+La mayoría de usuarios no quiere pagar una API de modelo por uso para chatear
+con los datos de su aplicación. Hay dos perfiles: el no técnico, que ya usa un
+chat con su propia suscripción, y el técnico, que trabaja en terminal con
+agentes (Claude Code, Codex, …). Construir un chat propio con todas las APIs
+integradas es drenar dinero; la tendencia (p. ej. Google con Maps para agentes)
+es construir solo el conector.
+
+#### Decisión
+
+Exponer la API REST existente como superficies de agente, sin añadir ningún
+modelo al backend:
+
+- **`apps/mcp` (`@glyphlog/mcp`, binario `glyphlog-mcp`)** — servidor MCP con
+  tools (`list_entries`, `get_entry`, `create_entry`, `update_entry`,
+  `delete_entry`, `update_progress`, `stats_overview`, `search_catalog`,
+  `game_playtime`, `get_profile`, `login`). Transporte stdio para clientes
+  locales y `--http` para un endpoint remoto streamable. Cada tool llama a la
+  API con el JWT del usuario (en stdio, guardado en
+  `~/.config/glyphlog/config.json` tras `login`; en HTTP, en la cabecera
+  `Authorization` de cada petición), así que roles y permisos de la API aplican
+  igual. Una buena API tiene un buen MCP.
+- **`apps/cli` (`@glyphlog/cli`, binario `glyphlog`)** — comandos de consola
+  sobre la misma API (`entries list/show/add/update/rm`, `progress`, `search`,
+  `playtime`, `stats`, `login/logout/whoami`), con `--json` para agentes, más la
+  skill [`apps/cli/skills/glyphlog/SKILL.md`](../apps/cli/skills/glyphlog/SKILL.md)
+  que guía al agente paso a paso.
+- **`packages/api-client` (`@glyphlog/api-client`)** — cliente HTTP tipado
+  compartido por CLI y MCP, con la config local de token.
+
+#### Consecuencias
+
+- Cero coste de modelo en el backend: el chat del usuario usa su propia
+  suscripción y el servidor solo reenvía llamadas autenticadas a la API.
+- La auth del MCP es la de la API (JWT/device tokens), sin un segundo método.
+- El token local se guarda con permisos 600; en HTTP cada petición trae su
+  propio token, así varios usuarios pueden compartir un endpoint.
+
+Ver [docs/mcps/glyphlog.md](../docs/mcps/glyphlog.md).
+
+---
+
+## ADR: Rediseño del frontal web (tema "biblioteca profesional")
+
+**Fecha:** 2026-08-07
+**Estado:** aceptado
+
+**Contexto.** El frontal (React + Tailwind + shadcn/ui) tenía una estética de
+fichas con cinta adhesiva pero un layout básico (header superior plano) y páginas
+públicas muy simples. Se pide un frontal más profesional sin perder la
+identidad de biblioteca.
+
+**Decisión.**
+
+- **Tokens** (`apps/web/src/index.css`, `tailwind.config.ts`): paleta oklch
+  "papel/tinta/ámbar cuero" en light y "carbón cálido" en dark; `--shadow-ink`
+  para sombras offset; radios pequeños (3-4px); sombras `card`/`popover`
+  suaves; textura de puntillismo + halo cálido superior; Fraunces con
+  `font-optical-sizing: auto` en `.font-serif`.
+- **Layout** (`app-layout.tsx`): sidebar fija izquierda en escritorio (marca,
+  menú, botón primario "Añadir entrada", explorar, perfil abajo) + topbar slim
+  con búsqueda global; en móvil, cajón lateral vía Dialog. Se preservan los
+  accessible names que usan los e2e (link "GlyphLog", "Colección", "GlyphAI",
+  botón "Menú de perfil", etc.) y se evitan links "Recomendaciones"/"Importar"
+  en el nav por restricciones de tests.
+- **Componentes base**: botones con efecto "físico" (sombra offset que se
+  aplasta al pulsar), cards con `shadow-card`, inputs con inset shadow y ring
+  primary, badges con variantes por tipo (anime/manga/game), labels en mono
+  uppercase.
+- **Páginas**: home con hero serif + features; login/register como "ficha de
+  socio"; collection/detail con kickers mono y `rule-double` (doble filete de
+  encuadernación); entry-card con badge de tipo coloreado, estrella primary y
+  progreso en barra fina.
+
+**Alternativas descartadas.** Sidebar colapsable con iconos únicamente (menos
+accesible en desktop ancho); modo "biblioteca oscura" por defecto (rompe
+contraste del tema claro existente); cambiar a otra librería de componentes
+(innecesario, shadcn/ui ya está integrada).
+
+**Consecuencias.** Los e2e de layout/collection/auth pasan en chromium sin
+cambios (se mantuvieron los locators). Fallos preexistentes no tocados: tests
+de youtube (localStorage en entorno) y `tsc -b` del build (zod v4 vs
+@hookform/resolvers) ya fallaban en main.
