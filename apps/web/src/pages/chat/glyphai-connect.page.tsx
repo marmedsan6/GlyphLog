@@ -94,66 +94,70 @@ export function GlyphAIConnectPage() {
       </div>
 
       <ol className="flex list-decimal flex-col gap-6 pl-5 text-sm">
-        <li className="flex flex-col gap-3">
-          <p>Crea un token para tu asistente.</p>
-          {createToken.data ? (
-            <div
-              role="status"
-              className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
-            >
-              Token «{createToken.data.device_name}» creado. <strong>Solo se muestra ahora</strong>:
-              cópialo en tu asistente. Dura 90 días y se renueva cada vez que lo usas. Puedes
-              revocarlo cuando quieras en{' '}
-              <Link to="/profile" className="underline">
-                tu perfil
-              </Link>
-              .
-            </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="assistant-name">Nombre</Label>
-                <Input
-                  id="assistant-name"
-                  value={name}
-                  maxLength={50}
-                  onChange={(event) => setName(event.target.value)}
-                  className="w-56"
-                />
+        <li>
+          <div className="flex flex-col gap-3">
+            <p>Crea un token para tu asistente.</p>
+            {createToken.data ? (
+              <div
+                role="status"
+                className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+              >
+                Token «{createToken.data.device_name}» creado.{' '}
+                <strong>Solo se muestra ahora</strong>: cópialo en tu asistente. Dura 90 días y se
+                renueva cada vez que lo usas. Puedes revocarlo cuando quieras en{' '}
+                <Link to="/profile" className="underline">
+                  tu perfil
+                </Link>
+                .
               </div>
-              <Button type="submit" disabled={createToken.isPending}>
-                <KeyRound className="h-4 w-4" />
-                {createToken.isPending ? 'Creando…' : 'Crear token'}
-              </Button>
-            </form>
-          )}
-          {createToken.error && (
-            <p role="alert" className="text-xs text-destructive">
-              {getApiErrorMessage(createToken.error, 'No se pudo crear el token.')}
-            </p>
-          )}
+            ) : (
+              <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="assistant-name">Nombre</Label>
+                  <Input
+                    id="assistant-name"
+                    value={name}
+                    maxLength={50}
+                    onChange={(event) => setName(event.target.value)}
+                    className="w-56"
+                  />
+                </div>
+                <Button type="submit" disabled={createToken.isPending}>
+                  <KeyRound className="h-4 w-4" />
+                  {createToken.isPending ? 'Creando…' : 'Crear token'}
+                </Button>
+              </form>
+            )}
+            {createToken.error && (
+              <p role="alert" className="text-xs text-destructive">
+                {getApiErrorMessage(createToken.error, 'No se pudo crear el token.')}
+              </p>
+            )}
+          </div>
         </li>
 
-        <li className="flex flex-col gap-4">
-          <p>Añade GlyphLog a tu asistente. Elige el tuyo:</p>
-          <Snippet
-            title="Claude Code"
-            description="Ejecuta este comando en una terminal."
-            code={buildClaudeCommand(origin, token)}
-          />
-          <Snippet
-            title="Codex (OpenAI)"
-            description="Añádelo a ~/.codex/config.toml."
-            code={buildCodexConfig(origin, token)}
-          />
-          <Snippet
-            title="Otros clientes MCP (.mcp.json)"
-            description="Cursor, Claude Desktop y clientes que acepten cabeceras en un conector HTTP."
-            code={buildMcpConfig(origin, token)}
-          />
-          <p className="text-xs text-muted-foreground">
-            ChatGPT en la web y Grok todavía no permiten conectar este tipo de conector con token.
-          </p>
+        <li>
+          <div className="flex flex-col gap-4">
+            <p>Añade GlyphLog a tu asistente. Elige el tuyo:</p>
+            <Snippet
+              title="Claude Code"
+              description="Ejecuta este comando en una terminal."
+              code={buildClaudeCommand(origin, token)}
+            />
+            <Snippet
+              title="Codex (OpenAI)"
+              description="Añádelo a ~/.codex/config.toml."
+              code={buildCodexConfig(origin, token)}
+            />
+            <Snippet
+              title="Otros clientes MCP (.mcp.json)"
+              description="Cursor, Claude Desktop y clientes que acepten cabeceras en un conector HTTP."
+              code={buildMcpConfig(origin, token)}
+            />
+            <p className="text-xs text-muted-foreground">
+              ChatGPT en la web y Grok todavía no permiten conectar este tipo de conector con token.
+            </p>
+          </div>
         </li>
 
         <li>
