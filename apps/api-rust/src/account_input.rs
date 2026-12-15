@@ -40,6 +40,31 @@ pub(crate) struct Activation {
     pub(crate) name: String,
 }
 
+/// Nombre del token de asistente (MCP) que el usuario crea desde la web.
+pub(crate) struct AssistantTokenRequest {
+    pub(crate) name: String,
+}
+
+impl AssistantTokenRequest {
+    pub(crate) fn parse(value: Value) -> Result<Self, ApiError> {
+        let fields = body_object(&value)?;
+        let name = field(fields, "device_name")
+            .and_then(|name| {
+                length(
+                    trim_python(name),
+                    1,
+                    50,
+                    "String should have at least 1 character",
+                    "String should have at most 50 characters",
+                )
+            })
+            .map_err(|detail| ApiError::Invalid(detail.into()))?;
+        Ok(Self {
+            name: name.to_owned(),
+        })
+    }
+}
+
 impl Activation {
     pub(crate) fn parse(value: Value) -> Result<Self, ApiError> {
         let fields = body_object(&value)?;
@@ -231,6 +256,25 @@ fn valid_local(local: &str, unsafe_character: &Regex) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assistant_token_name_is_trimmed_and_bounded() {
+        let parsed =
+            AssistantTokenRequest::parse(serde_json::json!({"device_name": "  Claude Code  "}));
+        assert_eq!(
+            parsed.ok().map(|request| request.name).as_deref(),
+            Some("Claude Code")
+        );
+
+        for invalid in [
+            serde_json::json!({}),
+            serde_json::json!({"device_name": "   "}),
+            serde_json::json!({"device_name": 7}),
+            serde_json::json!({"device_name": "x".repeat(51)}),
+        ] {
+            assert!(AssistantTokenRequest::parse(invalid).is_err());
+        }
+    }
 
     #[test]
     fn normalizes_unicode_email_and_rejects_reserved_domains() {

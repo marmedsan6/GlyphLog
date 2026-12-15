@@ -130,8 +130,37 @@ async fn authenticate_device(
     auth_repository::touch_device(db, device.id, Utc::now(), now + TimeDelta::days(90)).await?;
     Ok(AuthenticatedUser {
         id: device.user_id,
-        source: "browser_extension",
+        source: device_source(&device.scope),
     })
+}
+
+/// Origen registrado en el historial de progreso según el tipo de token.
+fn device_source(scope: &str) -> &'static str {
+    if scope == ASSISTANT_SCOPE {
+        ASSISTANT_SOURCE
+    } else {
+        "browser_extension"
+    }
+}
+
+/// Tokens que el usuario crea para su asistente (MCP). Además de lo que puede
+/// hacer la extensión, gestionan la colección: perfil, editar y borrar entradas.
+pub(crate) const ASSISTANT_SCOPE: &str = "assistant";
+const ASSISTANT_SOURCE: &str = "assistant";
+
+/// Acepta el JWT de la web o un token de asistente; rechaza los de la extensión.
+pub(crate) async fn authenticate_assistant(
+    db: &mut PgConnection,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<AuthenticatedUser, ApiError> {
+    let user = authenticate(db, jwt, token).await?;
+    if user.source == "browser_extension" {
+        return Err(ApiError::Unauthorized(
+            "Este token de dispositivo no tiene permiso para esta operación.",
+        ));
+    }
+    Ok(user)
 }
 
 async fn assert_user_exists(db: &mut PgConnection, id: Uuid) -> Result<(), ApiError> {
@@ -151,6 +180,13 @@ mod tests {
     use super::*;
 
     const KEY: &str = "glyphlog-testing-only-secret-no-production";
+
+    #[test]
+    fn only_assistant_scope_is_recorded_as_assistant() {
+        assert_eq!(device_source("assistant"), "assistant");
+        assert_eq!(device_source("companion"), "browser_extension");
+        assert_eq!(device_source(""), "browser_extension");
+    }
 
     #[test]
     fn accepts_the_configured_algorithm_and_rejects_expired_tokens() {

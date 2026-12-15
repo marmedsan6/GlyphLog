@@ -60,6 +60,7 @@ pub(crate) struct Device {
     pub(crate) user_id: Uuid,
     pub(crate) expires_at: DateTime<Utc>,
     pub(crate) pairing_code: Option<String>,
+    pub(crate) scope: String,
 }
 
 pub(crate) async fn user_exists(db: &mut PgConnection, user_id: Uuid) -> Result<bool, sqlx::Error> {
@@ -74,7 +75,7 @@ pub(crate) async fn active_device(
     hash: &str,
 ) -> Result<Option<Device>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, user_id, expires_at, pairing_code FROM device_tokens
+        "SELECT id, user_id, expires_at, pairing_code, scope FROM device_tokens
          WHERE token_hash = $1 AND is_revoked IS FALSE",
     )
     .bind(hash)

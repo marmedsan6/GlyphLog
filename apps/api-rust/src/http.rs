@@ -27,7 +27,7 @@ use tower_http::{
 use uuid::Uuid;
 
 use crate::{
-    account_input::{Activation, Credentials, device_uuid, google_token},
+    account_input::{Activation, AssistantTokenRequest, Credentials, device_uuid, google_token},
     account_service::{AccountService, RegisterResponse, TokenResponse},
     auth::{JwtVerifier, authenticate, authenticate_jwt, bearer_token},
     avatar,
@@ -99,6 +99,7 @@ pub(crate) fn router(
             "/api/v1/devices/pair",
             post(pair_device).delete(revoke_reserved_device),
         )
+        .route("/api/v1/devices/assistant", post(create_assistant_token))
         .route(
             "/api/v1/devices/activate",
             post(activate_device).delete(revoke_reserved_device),
@@ -303,6 +304,18 @@ async fn activate_device(
     device_service::activate(&state.pool, activation)
         .await
         .map(Json)
+}
+
+async fn create_assistant_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(StatusCode, Json<ActivationResponse>), ApiError> {
+    let token = bearer_token(&headers)?;
+    let request = parse_json(&headers, &body).and_then(AssistantTokenRequest::parse);
+    let response =
+        device_service::create_assistant(&state.pool, &state.jwt, token, request).await?;
+    Ok((StatusCode::CREATED, Json(response)))
 }
 
 async fn list_devices(

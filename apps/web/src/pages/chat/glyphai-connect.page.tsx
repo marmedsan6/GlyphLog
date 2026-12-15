@@ -1,46 +1,81 @@
-import { useState } from 'react'
-import { Bot, Check, Copy } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { Bot, Check, Copy, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { getAccessToken } from '@/lib/auth-token'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { useCreateAssistantToken } from '@/hooks/use-devices'
+import { getApiErrorMessage } from '@/utils/api-errors'
+import { buildClaudeCommand, buildCodexConfig, buildMcpConfig } from '@/lib/mcp-config'
 
 const TOKEN_PLACEHOLDER = '<tu_token>'
+const DEFAULT_NAME = 'Mi asistente'
 
-/** Configuración MCP remota (formato `.mcp.json`) para el origen indicado. */
-export function buildMcpConfig(origin: string, token: string): string {
-  const config = {
-    mcpServers: {
-      glyphlog: {
-        type: 'http',
-        url: `${origin}/mcp`,
-        headers: { Authorization: `Bearer ${token}` },
-      },
-    },
-  }
-  return JSON.stringify(config, null, 2)
+interface SnippetProps {
+  title: string
+  description: string
+  code: string
 }
 
-type CopyState = 'idle' | 'copied' | 'error'
-
-/**
- * Sustituye a /chat cuando el servidor no tiene modelo (VITE_ENABLE_GLYPHAI=false).
- * GlyphAI se usa desde el chat del propio usuario (Claude, Codex, Cursor…) a
- * través del servidor MCP, así que el coste del modelo va con su suscripción.
- *
- * El token no se pinta en pantalla: solo se inserta al copiar la configuración.
- */
-export function GlyphAIConnectPage() {
-  const [copyState, setCopyState] = useState<CopyState>('idle')
-  const origin = window.location.origin
-  const mcpUrl = `${origin}/mcp`
+function Snippet({ title, description, code }: SnippetProps) {
+  const [state, setState] = useState<'idle' | 'copied' | 'error'>('idle')
 
   async function handleCopy(): Promise<void> {
-    const token = getAccessToken() ?? TOKEN_PLACEHOLDER
     try {
-      await navigator.clipboard.writeText(buildMcpConfig(origin, token))
-      setCopyState('copied')
+      await navigator.clipboard.writeText(code)
+      setState('copied')
     } catch {
-      setCopyState('error')
+      setState('error')
     }
+  }
+
+  return (
+    <section className="flex flex-col gap-2" aria-label={title}>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-medium">{title}</h3>
+          <p className="text-xs text-muted-foreground">{description}</p>
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => void handleCopy()}
+          aria-label={`Copiar ${title}`}
+        >
+          {state === 'copied' ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          {state === 'copied' ? 'Copiado' : 'Copiar'}
+        </Button>
+      </div>
+      <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs">
+        {code}
+      </pre>
+      {state === 'error' && (
+        <p role="alert" className="text-xs text-destructive">
+          No se pudo copiar al portapapeles. Selecciona el texto y cópialo a mano.
+        </p>
+      )}
+    </section>
+  )
+}
+
+/**
+ * Sustituye a las funciones de IA de la web cuando el servidor no tiene modelo
+ * (VITE_ENABLE_GLYPHAI=false). GlyphAI se usa desde el chat del propio usuario
+ * (Claude, Codex…) a través del servidor MCP, con su propia suscripción.
+ *
+ * El usuario crea un token de asistente (90 días, se renueva con el uso y se
+ * revoca desde Perfil → Dispositivos). El token solo se muestra al crearlo.
+ */
+export function GlyphAIConnectPage() {
+  const origin = window.location.origin
+  const [name, setName] = useState(DEFAULT_NAME)
+  const createToken = useCreateAssistantToken()
+  const token = createToken.data?.device_token ?? TOKEN_PLACEHOLDER
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault()
+    createToken.mutate(name.trim() || DEFAULT_NAME)
   }
 
   return (
@@ -52,53 +87,75 @@ export function GlyphAIConnectPage() {
         <div>
           <h1 className="text-xl font-semibold">Usa GlyphAI con tu propio asistente</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Conecta GlyphLog a tu chat de IA (Claude, ChatGPT/Codex, Cursor…) y pregúntale por tu
-            colección, pídele recomendaciones o que registre tu progreso. Usa el modelo y la
-            suscripción que ya tienes.
+            Conecta GlyphLog a tu chat de IA y pregúntale por tu colección, pídele recomendaciones o
+            que registre tu progreso. Usa el modelo y la suscripción que ya tienes.
           </p>
         </div>
       </div>
 
-      <ol className="flex list-decimal flex-col gap-4 pl-5 text-sm">
-        <li>
-          <p>En tu cliente, añade un conector MCP remoto con esta URL:</p>
-          <code className="mt-2 block rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs">
-            {mcpUrl}
-          </code>
+      <ol className="flex list-decimal flex-col gap-6 pl-5 text-sm">
+        <li className="flex flex-col gap-3">
+          <p>Crea un token para tu asistente.</p>
+          {createToken.data ? (
+            <div
+              role="status"
+              className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs"
+            >
+              Token «{createToken.data.device_name}» creado. <strong>Solo se muestra ahora</strong>:
+              cópialo en tu asistente. Dura 90 días y se renueva cada vez que lo usas. Puedes
+              revocarlo cuando quieras en{' '}
+              <Link to="/profile" className="underline">
+                tu perfil
+              </Link>
+              .
+            </div>
+          ) : (
+            <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-3">
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="assistant-name">Nombre</Label>
+                <Input
+                  id="assistant-name"
+                  value={name}
+                  maxLength={50}
+                  onChange={(event) => setName(event.target.value)}
+                  className="w-56"
+                />
+              </div>
+              <Button type="submit" disabled={createToken.isPending}>
+                <KeyRound className="h-4 w-4" />
+                {createToken.isPending ? 'Creando…' : 'Crear token'}
+              </Button>
+            </form>
+          )}
+          {createToken.error && (
+            <p role="alert" className="text-xs text-destructive">
+              {getApiErrorMessage(createToken.error, 'No se pudo crear el token.')}
+            </p>
+          )}
         </li>
-        <li>
-          <p>
-            Añade la cabecera <code className="font-mono text-xs">Authorization</code> con tu token.
-            Por ejemplo, en Claude Code (<code className="font-mono text-xs">.mcp.json</code>):
-          </p>
-          <pre className="mt-2 overflow-x-auto rounded-md border border-border bg-muted px-3 py-2 font-mono text-xs">
-            {buildMcpConfig(origin, TOKEN_PLACEHOLDER)}
-          </pre>
-          <div className="mt-3 flex flex-wrap items-center gap-3">
-            <Button type="button" variant="outline" size="sm" onClick={() => void handleCopy()}>
-              {copyState === 'copied' ? (
-                <Check className="h-4 w-4" />
-              ) : (
-                <Copy className="h-4 w-4" />
-              )}
-              Copiar configuración con mi token
-            </Button>
-            {copyState === 'copied' && (
-              <span role="status" className="text-xs text-muted-foreground">
-                Configuración copiada. No la compartas: da acceso a tu cuenta.
-              </span>
-            )}
-            {copyState === 'error' && (
-              <span role="alert" className="text-xs text-destructive">
-                No se pudo copiar al portapapeles. Copia el ejemplo y sustituye el token a mano.
-              </span>
-            )}
-          </div>
-          <p className="mt-2 text-xs text-muted-foreground">
-            El token caduca al poco tiempo. Si tu asistente empieza a dar errores de autenticación,
-            vuelve a esta página y copia la configuración de nuevo.
+
+        <li className="flex flex-col gap-4">
+          <p>Añade GlyphLog a tu asistente. Elige el tuyo:</p>
+          <Snippet
+            title="Claude Code"
+            description="Ejecuta este comando en una terminal."
+            code={buildClaudeCommand(origin, token)}
+          />
+          <Snippet
+            title="Codex (OpenAI)"
+            description="Añádelo a ~/.codex/config.toml."
+            code={buildCodexConfig(origin, token)}
+          />
+          <Snippet
+            title="Otros clientes MCP (.mcp.json)"
+            description="Cursor, Claude Desktop y clientes que acepten cabeceras en un conector HTTP."
+            code={buildMcpConfig(origin, token)}
+          />
+          <p className="text-xs text-muted-foreground">
+            ChatGPT en la web y Grok todavía no permiten conectar este tipo de conector con token.
           </p>
         </li>
+
         <li>
           <p>
             Abre un chat nuevo y pregunta, por ejemplo, «¿qué anime me recomiendas según mi

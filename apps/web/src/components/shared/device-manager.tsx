@@ -122,13 +122,9 @@ export function DeviceManager() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-xl font-bold flex items-center justify-between">
-        <h2>Dispositivos emparejados</h2>
-          <Button
-            onClick={handleGenerateCode}
-            disabled={generateMutation.isPending}
-            size="sm"
-          >
+        <CardTitle className="flex items-center justify-between text-xl font-bold">
+          <h2>Dispositivos emparejados</h2>
+          <Button onClick={handleGenerateCode} disabled={generateMutation.isPending} size="sm">
             {generateMutation.isPending ? 'Generando...' : 'Emparejar nuevo dispositivo'}
           </Button>
         </CardTitle>
@@ -146,31 +142,32 @@ export function DeviceManager() {
         />
 
         {pairingCode && (
-          <div className="rounded-lg border border-primary/50 bg-primary/10 p-4 text-center space-y-2">
+          <div className="space-y-2 rounded-lg border border-primary/50 bg-primary/10 p-4 text-center">
             <p className="text-sm font-medium text-primary">
               Código de emparejamiento (expira en {formatTime(timeLeft)})
             </p>
-            <div className="text-3xl font-mono font-bold tracking-widest text-primary">
+            <div className="font-mono text-3xl font-bold tracking-widest text-primary">
               {pairingCode}
             </div>
             <p className="text-xs text-muted-foreground">
-              Abre GlyphLog Companion e introduce este código de 6 caracteres. No copies el token de sesión de GlyphLog.
+              Abre GlyphLog Companion e introduce este código de 6 caracteres. No copies el token de
+              sesión de GlyphLog.
             </p>
           </div>
         )}
 
         {/* Devices list */}
         {isLoading ? (
-          <p className="text-sm text-muted-foreground py-4 text-center">Cargando dispositivos...</p>
+          <p className="py-4 text-center text-sm text-muted-foreground">Cargando dispositivos...</p>
         ) : error ? (
-          <p className="text-sm text-destructive py-4 text-center">
+          <p className="py-4 text-center text-sm text-destructive">
             Error al cargar dispositivos.{' '}
             <button className="underline" onClick={() => refetch()}>
               Reintentar
             </button>
           </p>
         ) : !devices || devices.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-6 text-center border border-dashed rounded-lg">
+          <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">
             {companionStatus === 'paired'
               ? 'Companion está emparejada en este navegador. Si revocas el acceso, genera un código nuevo para volver a vincularla.'
               : 'No tienes ningún dispositivo emparejado.'}
@@ -178,17 +175,20 @@ export function DeviceManager() {
         ) : (
           <div className="divide-y divide-border rounded-lg border">
             {devices.map((device) => (
-              <div
-                key={device.id}
-                className="flex items-center justify-between p-4"
-              >
+              <div key={device.id} className="flex items-center justify-between p-4">
                 <div className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className="font-semibold text-sm">{device.device_name}</span>
+                    <span className="text-sm font-semibold">{device.device_name}</span>
+                    <Badge variant="outline">
+                      {device.scope === 'assistant' ? 'Asistente (MCP)' : 'Extensión'}
+                    </Badge>
                     {device.is_revoked ? (
                       <Badge variant="destructive">Revocado</Badge>
                     ) : (
-                      <Badge variant="secondary" className="bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20">
+                      <Badge
+                        variant="secondary"
+                        className="bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
+                      >
                         Activo
                       </Badge>
                     )}
@@ -223,13 +223,14 @@ export function DeviceManager() {
           <AlertDialogHeader>
             <AlertDialogTitle>¿Revocar acceso al dispositivo?</AlertDialogTitle>
             <AlertDialogDescription>
-              La extensión vinculada dejará de tener acceso a tu colección inmediatamente. Tendrás que emparejarla de nuevo si quieres volver a usarla.
+              La extensión vinculada dejará de tener acceso a tu colección inmediatamente. Tendrás
+              que emparejarla de nuevo si quieres volver a usarla.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive hover:bg-destructive/90 text-white"
+              className="bg-destructive text-white hover:bg-destructive/90"
               onClick={handleConfirmRevoke}
             >
               Sí, revocar
@@ -253,9 +254,9 @@ function CompanionGuide({
   pairingPending: boolean
 }) {
   return (
-    <div className="rounded-lg border bg-muted/40 p-4 space-y-3">
+    <div className="space-y-3 rounded-lg border bg-muted/40 p-4">
       <div className="flex items-start gap-4">
-        <span className="text-2xl select-none">⬡</span>
+        <span className="select-none text-2xl">⬡</span>
         <div className="flex-1 space-y-1">
           <p className="text-sm font-medium">GlyphLog Companion</p>
           <p className="text-xs text-muted-foreground">{statusLabel(status)}</p>
@@ -267,7 +268,8 @@ function CompanionGuide({
       {status === 'unpaired' && (
         <div className="space-y-2 text-xs text-muted-foreground">
           <p>
-            Companion ya está instalada. Pulsa <strong>Emparejar</strong>, copia el código de 6 caracteres y pégalo en el popup. No uses el token de sesión de GlyphLog.
+            Companion ya está instalada. Pulsa <strong>Emparejar</strong>, copia el código de 6
+            caracteres y pégalo en el popup. No uses el token de sesión de GlyphLog.
           </p>
           <Button size="sm" onClick={onPair} disabled={pairingPending}>
             {pairingPending ? 'Generando...' : 'Emparejar'}
@@ -277,7 +279,9 @@ function CompanionGuide({
 
       {status === 'paired' && (
         <p className="text-xs text-muted-foreground">
-          Para actualizar la instalación desde zip, recarga la extensión en chrome://extensions o brave://extensions. Si usas la Store, se actualizará sola. Revocar aquí desvincula el acceso de inmediato.
+          Para actualizar la instalación desde zip, recarga la extensión en chrome://extensions o
+          brave://extensions. Si usas la Store, se actualizará sola. Revocar aquí desvincula el
+          acceso de inmediato.
         </p>
       )}
 
@@ -285,22 +289,29 @@ function CompanionGuide({
         <summary className="cursor-pointer font-medium text-foreground">Guía de Companion</summary>
         <div className="mt-2 space-y-2">
           <p>
-            <strong>Requisitos:</strong> Chrome o Brave. Edge Chromium también funciona. Firefox y Safari no están soportados.
+            <strong>Requisitos:</strong> Chrome o Brave. Edge Chromium también funciona. Firefox y
+            Safari no están soportados.
           </p>
           <p>
-            <strong>Emparejar:</strong> genera un código de 6 caracteres (caduca en 5 minutos), ábrelo en el popup y confírmalo. Nunca copies el JWT ni el token de sesión.
+            <strong>Emparejar:</strong> genera un código de 6 caracteres (caduca en 5 minutos),
+            ábrelo en el popup y confírmalo. Nunca copies el JWT ni el token de sesión.
           </p>
           <p>
-            <strong>Permisos:</strong> guarda un token de dispositivo en el navegador, habla con la API de GlyphLog y lee Crunchyroll, AnimeFLV y MangaDex para detectar el título o capítulo. No ve el resto de tu navegación.
+            <strong>Permisos:</strong> guarda un token de dispositivo en el navegador, habla con la
+            API de GlyphLog y lee Crunchyroll, AnimeFLV y MangaDex para detectar el título o
+            capítulo. No ve el resto de tu navegación.
           </p>
           <p>
-            <strong>Actualizar:</strong> la Store se actualiza sola. Con el zip, vuelve a cargar la carpeta descomprimida en chrome://extensions o brave://extensions.
+            <strong>Actualizar:</strong> la Store se actualiza sola. Con el zip, vuelve a cargar la
+            carpeta descomprimida en chrome://extensions o brave://extensions.
           </p>
           <p>
-            <strong>Revocar:</strong> usa Revocar en esta lista. Companion volverá a pedir un código nuevo.
+            <strong>Revocar:</strong> usa Revocar en esta lista. Companion volverá a pedir un código
+            nuevo.
           </p>
           <p>
-            <strong>Problemas:</strong> si el código caduca, genera otro. Si la API no responde, revisa tu conexión en el popup. Si revocaste el dispositivo, empareja de nuevo.
+            <strong>Problemas:</strong> si el código caduca, genera otro. Si la API no responde,
+            revisa tu conexión en el popup. Si revocaste el dispositivo, empareja de nuevo.
           </p>
         </div>
       </details>
@@ -312,7 +323,8 @@ function InstallSteps({ storeUrl }: { storeUrl: string }) {
   return (
     <div className="space-y-3 text-xs text-muted-foreground">
       <p>
-        Instala Companion en Chrome o Brave y luego empareja con un código. Firefox y Safari no están soportados.
+        Instala Companion en Chrome o Brave y luego empareja con un código. Firefox y Safari no
+        están soportados.
       </p>
       <div className="flex flex-wrap gap-2">
         {storeUrl ? (

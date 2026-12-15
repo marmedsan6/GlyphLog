@@ -7,7 +7,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    account_input::Activation,
+    account_input::{Activation, AssistantTokenRequest},
     auth::{self, JwtVerifier},
     device_repository,
     error::ApiError,
@@ -15,6 +15,8 @@ use crate::{
 
 const PAIRING_TTL: TimeDelta = TimeDelta::minutes(5);
 const DEVICE_TTL: TimeDelta = TimeDelta::days(90);
+const MAX_ACTIVE_DEVICES: i64 = 5;
+const DEVICE_LIMIT: &str = "Has alcanzado el límite de 5 dispositivos activos. Revoca un dispositivo existente antes de emparejar uno nuevo.";
 
 #[derive(Serialize)]
 pub(crate) struct PairingResponse {
@@ -42,6 +44,7 @@ struct DeviceResponse {
     is_revoked: bool,
     expires_at: String,
     created_at: String,
+    scope: String,
 }
 
 pub(crate) async fn pair(
@@ -53,10 +56,8 @@ pub(crate) async fn pair(
     // https://aprenderust.dev/referencias-y-prestamos
     let mut tx = pool.begin().await?;
     let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
-    if device_repository::active_count(&mut tx, user).await? >= 5 {
-        return Err(ApiError::Conflict(
-            "Has alcanzado el límite de 5 dispositivos activos. Revoca un dispositivo existente antes de emparejar uno nuevo.",
-        ));
+    if device_repository::active_count(&mut tx, user).await? >= MAX_ACTIVE_DEVICES {
+        return Err(ApiError::Conflict(DEVICE_LIMIT));
     }
     // La limpieza heredada es global y se confirma junto con el nuevo código.
     device_repository::cleanup_expired_codes(&mut tx, Utc::now()).await?;
@@ -76,6 +77,38 @@ pub(crate) async fn pair(
     Ok(PairingResponse {
         pairing_code: code,
         expires_in: PAIRING_TTL.num_seconds(),
+    })
+}
+
+/// Crea un token de asistente (MCP) para la sesión web, sin emparejamiento:
+/// el usuario ya está autenticado y el token se devuelve una única vez.
+pub(crate) async fn create_assistant(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    request: Result<AssistantTokenRequest, ApiError>,
+) -> Result<ActivationResponse, ApiError> {
+    let mut tx = pool.begin().await?;
+    let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let request = request?;
+    if device_repository::active_count(&mut tx, user).await? >= MAX_ACTIVE_DEVICES {
+        return Err(ApiError::Conflict(DEVICE_LIMIT));
+    }
+    let (token, hash) = device_credential()?;
+    let device_id = device_repository::insert_active(
+        &mut tx,
+        user,
+        &request.name,
+        &hash,
+        auth::ASSISTANT_SCOPE,
+        Utc::now() + DEVICE_TTL,
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ActivationResponse {
+        device_token: token,
+        device_id,
+        device_name: request.name,
     })
 }
 
@@ -132,6 +165,7 @@ pub(crate) async fn list(
             is_revoked: row.is_revoked,
             expires_at: timestamp(row.expires_at),
             created_at: timestamp(row.created_at),
+            scope: row.scope,
         })
         .collect();
     Ok(DeviceList { devices })

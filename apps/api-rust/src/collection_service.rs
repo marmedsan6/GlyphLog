@@ -111,7 +111,7 @@ pub(crate) async fn update_entry(
     request: Result<(Uuid, EntryUpdate), ApiError>,
 ) -> Result<Entry, ApiError> {
     let mut tx = pool.begin().await?;
-    let user_id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let user_id = auth::authenticate_assistant(&mut tx, jwt, token).await?.id;
     let (entry_id, data) = request?;
     let entry = update_owned(&mut tx, user_id, entry_id, data).await?;
     tx.commit().await?;
@@ -191,7 +191,7 @@ pub(crate) async fn delete_entry(
     entry_id: Result<Uuid, ApiError>,
 ) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
-    let user_id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let user_id = auth::authenticate_assistant(&mut tx, jwt, token).await?.id;
     if !entry_repository::delete_owned(&mut tx, entry_id?, user_id).await? {
         return Err(ApiError::NotFound);
     }

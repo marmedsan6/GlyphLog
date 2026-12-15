@@ -19,6 +19,7 @@ pub(crate) struct ListedDevice {
     pub(crate) is_revoked: bool,
     pub(crate) expires_at: DateTime<Utc>,
     pub(crate) created_at: DateTime<Utc>,
+    pub(crate) scope: String,
 }
 
 pub(crate) async fn active_count(db: &mut PgConnection, user: Uuid) -> Result<i64, sqlx::Error> {
@@ -69,6 +70,31 @@ pub(crate) async fn insert_pending(
     Ok(())
 }
 
+pub(crate) async fn insert_active(
+    db: &mut PgConnection,
+    user: Uuid,
+    name: &str,
+    hash: &str,
+    scope: &str,
+    token_expiry: DateTime<Utc>,
+) -> Result<Uuid, sqlx::Error> {
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO device_tokens
+         (id, user_id, device_name, token_hash, is_revoked, expires_at, scope)
+         VALUES ($1, $2, $3, $4, FALSE, $5, $6)",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(name)
+    .bind(hash)
+    .bind(token_expiry)
+    .bind(scope)
+    .execute(db)
+    .await?;
+    Ok(id)
+}
+
 pub(crate) async fn by_code(
     db: &mut PgConnection,
     code: &str,
@@ -107,7 +133,7 @@ pub(crate) async fn list(
     user: Uuid,
 ) -> Result<Vec<ListedDevice>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, device_name, last_used_at, is_revoked, expires_at, created_at FROM device_tokens
+        "SELECT id, device_name, last_used_at, is_revoked, expires_at, created_at, scope FROM device_tokens
          WHERE user_id = $1 AND is_revoked IS FALSE AND pairing_code IS NULL ORDER BY created_at DESC",
     )
     .bind(user)

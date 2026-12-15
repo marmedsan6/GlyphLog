@@ -115,7 +115,7 @@ pub(crate) async fn get(
     token: &str,
 ) -> Result<ProfileResponse, ApiError> {
     let mut db = pool.acquire().await?;
-    let id = auth::authenticate_jwt(&mut db, jwt, token).await?;
+    let id = auth::authenticate_assistant(&mut db, jwt, token).await?.id;
     let profile = profile_repository::find(&mut db, id, false)
         .await?
         .ok_or(USER_MISSING)?;

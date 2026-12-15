@@ -132,8 +132,14 @@ Resultado: `POST https://tu-dominio/mcp` con cabecera
 
 Cómo lo configura el usuario cuando la app ya está en internet:
 
-1. Obtiene su token: `glyphlog login tu@email.com --api-url https://tu-dominio` (CLI)
-   o `POST https://tu-dominio/api/v1/auth/login` con `{email, password}`.
+1. Obtiene un **token de asistente** en la web: menú **GlyphAI** → «Crear token»
+   (o `POST /api/v1/devices/assistant` con `{"device_name": "..."}` y su JWT).
+   Empieza por `dt_`, dura 90 días, se renueva con cada uso y se revoca en
+   Perfil → Dispositivos. Solo se muestra al crearlo. Cuenta para el límite de
+   5 dispositivos activos. A diferencia del token de la extensión (`companion`),
+   también puede leer el perfil y editar o borrar entradas. No sirve para
+   gestionar dispositivos, cambiar el perfil ni usar las funciones de IA.
+   El JWT de `POST /api/v1/auth/login` también funciona, pero caduca en 60 min.
 2. Registra el conector remoto en su cliente MCP, por ejemplo en Claude Code
    (`.mcp.json`):
 

@@ -49,6 +49,11 @@ class DeviceToken(Base, TimestampMixin):
     )
     # Si el usuario revocó el token manualmente desde la SPA.
     is_revoked: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # 'companion' (extensión del navegador, permisos mínimos) o 'assistant'
+    # (MCP: el asistente del usuario gestiona su colección).
+    scope: Mapped[str] = mapped_column(
+        String(20), nullable=False, default='companion', server_default='companion'
+    )
     # Código de emparejamiento efímero (6 chars, uppercase alfanumérico).
     # Se establece al crear, se borra al activar (NULL tras activación).
     pairing_code: Mapped[str | None] = mapped_column(String(10), nullable=True)

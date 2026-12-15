@@ -12,6 +12,14 @@ export interface DeviceResponse {
   is_revoked: boolean
   expires_at: string
   created_at: string
+  /** 'companion' (extensión) o 'assistant' (token MCP para el chat del usuario). */
+  scope?: 'companion' | 'assistant'
+}
+
+export interface AssistantTokenResponse {
+  device_token: string
+  device_id: string
+  device_name: string
 }
 
 export interface DeviceListResponse {
@@ -27,6 +35,14 @@ export const deviceService = {
   async listDevices(): Promise<DeviceResponse[]> {
     const response = await apiClient.get<DeviceListResponse>('/devices/')
     return response.data.devices
+  },
+
+  /** Crea un token de asistente (MCP). El token solo se devuelve esta vez. */
+  async createAssistantToken(deviceName: string): Promise<AssistantTokenResponse> {
+    const response = await apiClient.post<AssistantTokenResponse>('/devices/assistant', {
+      device_name: deviceName,
+    })
+    return response.data
   },
 
   async revokeDevice(deviceId: string): Promise<void> {
