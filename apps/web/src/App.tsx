@@ -1,9 +1,10 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, type ReactElement } from 'react'
 import { RouterProvider, createBrowserRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/components/shared/theme-provider'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
 import { Toaster } from '@/components/ui/toaster'
+import { env } from '@/lib/env'
 import { queryClient } from '@/lib/query-client'
 import { ProtectedRoute } from '@/components/shared/protected-route'
 import { AppLayout } from '@/components/shared/app-layout'
@@ -23,7 +24,9 @@ const NotFoundPage = lazy(async () => ({
 }))
 
 const CollectionPage = lazy(() =>
-  import('@/pages/collection/collection.page').then((module) => ({ default: module.CollectionPage }))
+  import('@/pages/collection/collection.page').then((module) => ({
+    default: module.CollectionPage,
+  }))
 )
 const CreateEntryPage = lazy(() =>
   import('@/pages/create-entry/create-entry.page').then((module) => ({
@@ -49,9 +52,21 @@ const RecommendationsPage = lazy(() =>
 const ChatPage = lazy(() =>
   import('@/pages/chat/chat.page').then((module) => ({ default: module.ChatPage }))
 )
+const GlyphAIConnectPage = lazy(() =>
+  import('@/pages/chat/glyphai-connect.page').then((module) => ({
+    default: module.GlyphAIConnectPage,
+  }))
+)
 const YoutubeDiscoveryPage = lazy(() =>
   import('@/pages/discover/youtube').then((module) => ({ default: module.YoutubeDiscoveryPage }))
 )
+
+// Chat, importación, recomendaciones y descubrir YouTube llaman a un modelo
+// en el servidor. Sin él (VITE_ENABLE_GLYPHAI=false), esas rutas explican cómo
+// usar GlyphAI con la suscripción propia del usuario vía MCP.
+function withGlyphAI(page: ReactElement): ReactElement {
+  return env.glyphaiEnabled ? page : <GlyphAIConnectPage />
+}
 
 const router = createBrowserRouter([
   // ── Rutas públicas ─────────────────────────────────────────────────────────
@@ -65,9 +80,7 @@ const router = createBrowserRouter([
         {
           path: '/avatar-preview',
           lazy: async () => {
-            const { AvatarPreviewPage } = await import(
-              '@/pages/avatar-preview/avatar-preview.page'
-            )
+            const { AvatarPreviewPage } = await import('@/pages/avatar-preview/avatar-preview.page')
             return { Component: AvatarPreviewPage }
           },
         },
@@ -86,10 +99,10 @@ const router = createBrowserRouter([
           { path: '/collection', element: <CollectionPage /> },
           { path: '/entries/new', element: <CreateEntryPage /> },
           { path: '/entries/:id', element: <EntryDetailPage /> },
-          { path: '/import', element: <ImportPage /> },
-          { path: '/recommendations', element: <RecommendationsPage /> },
-          { path: '/chat', element: <ChatPage /> },
-          { path: '/discover/youtube', element: <YoutubeDiscoveryPage /> },
+          { path: '/import', element: withGlyphAI(<ImportPage />) },
+          { path: '/recommendations', element: withGlyphAI(<RecommendationsPage />) },
+          { path: '/chat', element: withGlyphAI(<ChatPage />) },
+          { path: '/discover/youtube', element: withGlyphAI(<YoutubeDiscoveryPage />) },
           { path: '/profile', element: <ProfilePage /> },
         ],
       },

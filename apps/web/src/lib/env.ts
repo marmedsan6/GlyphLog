@@ -34,4 +34,9 @@ export const env = {
   googleClientId: optionalEnvVar('VITE_GOOGLE_CLIENT_ID'),
   companionExtensionId: optionalEnvVar('VITE_COMPANION_EXTENSION_ID'),
   companionStoreUrl: optionalEnvVar('VITE_COMPANION_STORE_URL'),
+  // Las funciones de IA de la web (chat, widget, importación, recomendaciones y
+  // descubrir YouTube) necesitan un modelo en el servidor (Bedrock). Con
+  // VITE_ENABLE_GLYPHAI=false se ocultan y sus rutas explican cómo usar GlyphAI
+  // con la suscripción propia del usuario vía MCP. Activado por defecto.
+  glyphaiEnabled: optionalEnvVar('VITE_ENABLE_GLYPHAI') !== 'false',
 } as const

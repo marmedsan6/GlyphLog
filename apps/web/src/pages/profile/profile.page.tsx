@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useProfile, useUpdateProfile, useUploadAvatar, useDeleteAvatar } from '@/hooks/useProfile'
 import { useToast } from '@/hooks/use-toast'
+import { env } from '@/lib/env'
 import { validateAvatarFile } from '@/utils/avatar-validation'
 import { getApiErrorMessage } from '@/utils/api-errors'
 
@@ -46,7 +47,7 @@ export function ProfilePage() {
 
   if (isError || !profile) {
     return (
-      <div className="border-destructive/50 bg-destructive/10 rounded-md border p-8 text-center">
+      <div className="rounded-md border border-destructive/50 bg-destructive/10 p-8 text-center">
         <p className="mb-4 text-destructive">{error?.message || 'No se pudo cargar el perfil.'}</p>
         <Button type="button" variant="outline" onClick={() => refetch()}>
           Reintentar
@@ -174,7 +175,7 @@ export function ProfilePage() {
               <button
                 type="button"
                 onClick={() => inputRef.current?.click()}
-                className="hover:bg-primary/90 absolute bottom-0 right-0 rounded-full bg-primary p-2 text-primary-foreground shadow-sm"
+                className="absolute bottom-0 right-0 rounded-full bg-primary p-2 text-primary-foreground shadow-sm hover:bg-primary/90"
                 aria-label="Cambiar avatar"
                 disabled={uploadAvatar.isPending}
               >
@@ -305,22 +306,27 @@ export function ProfilePage() {
         />
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle role="heading" aria-level={2}>
-            Importaciones
-          </CardTitle>
-          <CardDescription>Importa tu lista desde MyAnimeList, AniList u otras fuentes.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <Button asChild variant="outline">
-            <Link to="/import">
-              <Upload className="mr-2 h-4 w-4" />
-              Importar entradas
-            </Link>
-          </Button>
-        </CardContent>
-      </Card>
+      {/* La importación interpreta la lista con el modelo del servidor. */}
+      {env.glyphaiEnabled && (
+        <Card>
+          <CardHeader>
+            <CardTitle role="heading" aria-level={2}>
+              Importaciones
+            </CardTitle>
+            <CardDescription>
+              Importa tu lista desde MyAnimeList, AniList u otras fuentes.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button asChild variant="outline">
+              <Link to="/import">
+                <Upload className="mr-2 h-4 w-4" />
+                Importar entradas
+              </Link>
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <DeviceManager />
     </div>

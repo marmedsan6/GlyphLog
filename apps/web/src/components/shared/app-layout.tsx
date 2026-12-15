@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useAuth } from '@/hooks/useAuth'
 import { useProfile } from '@/hooks/useProfile'
+import { env } from '@/lib/env'
 import { cn } from '@/lib/utils'
 
 // Layout principal para las páginas protegidas.
@@ -27,7 +28,10 @@ const NAV_ITEMS = [
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 
-const EXPLORE_ITEMS = [{ to: '/discover/youtube', label: 'Descubrir', icon: Compass }]
+// Descubrir (YouTube) analiza vídeos con el modelo del servidor.
+const EXPLORE_ITEMS = env.glyphaiEnabled
+  ? [{ to: '/discover/youtube', label: 'Descubrir', icon: Compass }]
+  : []
 
 interface SidebarContentProps {
   onNavigate?: () => void
@@ -75,7 +79,13 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
             Menú
           </p>
           {NAV_ITEMS.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.to === '/collection'} onClick={onNavigate} className={navLinkClass}>
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === '/collection'}
+              onClick={onNavigate}
+              className={navLinkClass}
+            >
               <item.icon className="h-4 w-4 shrink-0" />
               {item.label}
             </NavLink>
@@ -90,29 +100,31 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
           </div>
         </div>
 
-        <div className="space-y-1">
-          <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
-            Explorar
-          </p>
-          {EXPLORE_ITEMS.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              onClick={onNavigate}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm transition-colors',
-                  isActive
-                    ? 'bg-sidebar-accent font-medium text-foreground shadow-[inset_2px_0_0_oklch(var(--sidebar-primary))]'
-                    : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
-                )
-              }
-            >
-              <item.icon className="h-4 w-4 shrink-0" />
-              {item.label}
-            </NavLink>
-          ))}
-        </div>
+        {EXPLORE_ITEMS.length > 0 && (
+          <div className="space-y-1">
+            <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
+              Explorar
+            </p>
+            {EXPLORE_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  cn(
+                    'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm transition-colors',
+                    isActive
+                      ? 'bg-sidebar-accent font-medium text-foreground shadow-[inset_2px_0_0_oklch(var(--sidebar-primary))]'
+                      : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+                  )
+                }
+              >
+                <item.icon className="h-4 w-4 shrink-0" />
+                {item.label}
+              </NavLink>
+            ))}
+          </div>
+        )}
       </nav>
 
       <div className="flex items-center gap-1 border-t border-sidebar-border p-3">
@@ -209,8 +221,9 @@ export function AppLayout() {
         </DialogContent>
       </Dialog>
 
-      {/* Widget de chat flotante: visible en todas las páginas protegidas. */}
-      <ChatWidget />
+      {/* Widget de chat flotante: visible en todas las páginas protegidas
+          salvo que el servidor no tenga modelo (VITE_ENABLE_GLYPHAI=false). */}
+      {env.glyphaiEnabled && <ChatWidget />}
     </div>
   )
 }

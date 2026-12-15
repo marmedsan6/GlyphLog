@@ -6,6 +6,7 @@ interface ImportMetaEnv {
   readonly VITE_GOOGLE_CLIENT_ID: string
   readonly VITE_COMPANION_EXTENSION_ID: string
   readonly VITE_COMPANION_STORE_URL: string
+  readonly VITE_ENABLE_GLYPHAI?: string
   readonly MODE: 'development' | 'production'
   readonly DEV: boolean
   readonly PROD: boolean
