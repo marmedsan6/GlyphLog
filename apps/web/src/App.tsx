@@ -102,6 +102,7 @@ const router = createBrowserRouter([
           { path: '/import', element: withGlyphAI(<ImportPage />) },
           { path: '/recommendations', element: withGlyphAI(<RecommendationsPage />) },
           { path: '/chat', element: withGlyphAI(<ChatPage />) },
+          { path: '/glyphai/connect', element: <GlyphAIConnectPage /> },
           { path: '/discover/youtube', element: withGlyphAI(<YoutubeDiscoveryPage />) },
           { path: '/profile', element: <ProfilePage /> },
         ],

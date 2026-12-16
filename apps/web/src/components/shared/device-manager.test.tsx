@@ -1,9 +1,14 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { DeviceManager } from './device-manager'
 import { createTestQueryClient } from '@/test/create-test-query-client'
-import { pingCompanion, clearCompanionToken, getCompanionStoreUrl } from '@/utils/companion-extension'
+import {
+  pingCompanion,
+  clearCompanionToken,
+  getCompanionStoreUrl,
+} from '@/utils/companion-extension'
 
 vi.mock('@/utils/companion-extension', async () => {
   const actual = await vi.importActual<typeof import('@/utils/companion-extension')>(
@@ -44,7 +49,9 @@ const mockStoreUrl = vi.mocked(getCompanionStoreUrl)
 function renderManager() {
   return render(
     <QueryClientProvider client={createTestQueryClient()}>
-      <DeviceManager />
+      <MemoryRouter>
+        <DeviceManager />
+      </MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -84,9 +91,7 @@ describe('DeviceManager', () => {
 
   it('trata un ping nulo como no instalada', async () => {
     renderManager()
-    expect(
-      await screen.findByText(/No está instalada en este navegador/i)
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/No está instalada en este navegador/i)).toBeInTheDocument()
   })
 
   it('ofrece emparejar cuando está instalada y no emparejada', async () => {
@@ -101,9 +106,7 @@ describe('DeviceManager', () => {
     mockPing.mockResolvedValue({ version: '0.2.0', paired: true })
     renderManager()
     expect(await screen.findByText(/Instalada y emparejada/i)).toBeInTheDocument()
-    expect(
-      screen.getByText(/Companion está emparejada en este navegador/i)
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Companion está emparejada en este navegador/i)).toBeInTheDocument()
   })
 
   it('nunca pide copiar el token de sesión', async () => {

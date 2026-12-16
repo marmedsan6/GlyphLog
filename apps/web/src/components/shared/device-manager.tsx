@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { Link } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -129,7 +130,12 @@ export function DeviceManager() {
           </Button>
         </CardTitle>
         <CardDescription>
-          Gestiona las extensiones y aplicaciones externas vinculadas a tu cuenta de GlyphLog.
+          Gestiona las extensiones y aplicaciones externas vinculadas a tu cuenta de GlyphLog. ¿Usas
+          Claude Code, Codex u otro asistente?{' '}
+          <Link to="/glyphai/connect" className="text-primary underline-offset-4 hover:underline">
+            Conéctalo a tu colección
+          </Link>
+          .
         </CardDescription>
       </CardHeader>
 

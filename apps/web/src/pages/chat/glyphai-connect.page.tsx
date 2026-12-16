@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCreateAssistantToken } from '@/hooks/use-devices'
 import { getApiErrorMessage } from '@/utils/api-errors'
+import { env } from '@/lib/env'
 import { buildClaudeCommand, buildCodexConfig, buildMcpConfig } from '@/lib/mcp-config'
 
 const TOKEN_PLACEHOLDER = '<tu_token>'
@@ -87,9 +88,11 @@ export function GlyphAIConnectPage() {
         <div>
           <h1 className="text-xl font-semibold">Usa GlyphAI con tu propio asistente</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            El chat de GlyphAI no está disponible dentro de GlyphLog. Conecta GlyphLog a tu propio
-            asistente de IA y pregúntale allí por tu colección, pídele recomendaciones o que
-            registre tu progreso. Usa el modelo y la suscripción que ya tienes.
+            {env.glyphaiEnabled
+              ? 'Además del chat de GlyphLog, puedes conectar tu colección a tu propio asistente de IA'
+              : 'El chat de GlyphAI no está disponible dentro de GlyphLog. Conecta GlyphLog a tu propio asistente de IA'}{' '}
+            y pregúntale allí por tu colección, pídele recomendaciones o que registre tu progreso.
+            Usa el modelo y la suscripción que ya tienes.
           </p>
         </div>
       </div>

@@ -4,6 +4,7 @@
 
 mod account_input;
 mod account_service;
+mod ai_quota;
 mod auth;
 mod auth_repository;
 mod avatar;

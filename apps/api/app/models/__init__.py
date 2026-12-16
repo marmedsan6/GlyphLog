@@ -1,5 +1,6 @@
 # Importar todos los modelos para que SQLAlchemy los registre en Base.metadata.
 # Requerido para que Alembic detecte todas las tablas en autogenerate.
+from app.models.ai_usage import AiUsage
 from app.models.conversation import ChatMessage, Conversation
 from app.models.device_token import DeviceToken
 from app.models.entry import Entry
@@ -13,4 +14,5 @@ __all__ = [
     "DeviceToken",
     "Conversation",
     "ChatMessage",
+    "AiUsage",
 ]
