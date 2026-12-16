@@ -87,8 +87,9 @@ export function GlyphAIConnectPage() {
         <div>
           <h1 className="text-xl font-semibold">Usa GlyphAI con tu propio asistente</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Conecta GlyphLog a tu chat de IA y pregúntale por tu colección, pídele recomendaciones o
-            que registre tu progreso. Usa el modelo y la suscripción que ya tienes.
+            El chat de GlyphAI no está disponible dentro de GlyphLog. Conecta GlyphLog a tu propio
+            asistente de IA y pregúntale allí por tu colección, pídele recomendaciones o que
+            registre tu progreso. Usa el modelo y la suscripción que ya tienes.
           </p>
         </div>
       </div>
@@ -161,10 +162,17 @@ export function GlyphAIConnectPage() {
         </li>
 
         <li>
-          <p>
-            Abre un chat nuevo y pregunta, por ejemplo, «¿qué anime me recomiendas según mi
-            colección?».
-          </p>
+          <div className="flex flex-col gap-2">
+            <p>
+              Abre una sesión nueva de tu asistente (en Claude Code, ejecuta{' '}
+              <code className="rounded bg-muted px-1 font-mono text-xs">claude</code>) y pregúntale
+              allí, por ejemplo, «¿qué anime me recomiendas según mi colección?».
+            </p>
+            <p className="text-xs text-muted-foreground">
+              La conversación ocurre en tu asistente, no en esta página. Lo que cambie en tu
+              colección lo verás en GlyphLog al recargar.
+            </p>
+          </div>
         </li>
       </ol>
     </div>
