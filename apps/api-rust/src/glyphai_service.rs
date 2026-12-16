@@ -132,7 +132,14 @@ impl Agent<'_> {
                 .invoke(system, &history, &glyphai_tools::DEFINITIONS)
                 .await
                 .map_err(|error| error.to_string())?;
+            let mut first = true;
             while let Some(text) = turn.next_delta().await.map_err(|error| error.to_string())? {
+                // Cada turno tras una herramienta empieza en un párrafo nuevo: sin esto el
+                // texto de los pasos sale pegado («…primero:Ahora actualizo…»).
+                if first && needs_break(self.collected, &text) {
+                    self.delta("\n\n").await?;
+                }
+                first = false;
                 self.delta(&text).await?;
             }
             let (content, calls) = turn.finish();
@@ -177,6 +184,10 @@ impl Agent<'_> {
         self.collected.push_str(text);
         send(self.sender, frame("delta", text)).await
     }
+}
+
+fn needs_break(collected: &str, next: &str) -> bool {
+    !collected.is_empty() && !collected.ends_with('\n') && !next.starts_with('\n')
 }
 
 struct StepBudget(usize);
@@ -326,4 +337,20 @@ async fn persist_payload(
     conversation_repository::add_message(db, id, "assistant", text, Some(json!({key: value})))
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::needs_break;
+
+    #[test]
+    fn turns_after_a_tool_start_a_new_paragraph() {
+        assert!(needs_break(
+            "Déjame buscarla primero:",
+            "Ahora la actualizo"
+        ));
+        assert!(!needs_break("", "Hola"));
+        assert!(!needs_break("Listo.\n", "Además"));
+        assert!(!needs_break("Listo.", "\n\nAdemás"));
+    }
 }

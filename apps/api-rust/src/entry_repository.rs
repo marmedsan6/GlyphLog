@@ -89,7 +89,7 @@ pub(crate) struct Entry {
     pub(crate) r#type: EntryType,
     pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
-    rating: Option<Decimal>,
+    pub(crate) rating: Option<Decimal>,
     year: Option<i32>,
     notes: Option<String>,
     cover_image: Option<String>,
@@ -127,14 +127,14 @@ pub(crate) struct EntryListItem {
     pub(crate) r#type: EntryType,
     pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
-    rating: Option<Decimal>,
+    pub(crate) rating: Option<Decimal>,
     cover_image: Option<String>,
     genres: Option<Json<Vec<String>>>,
     progress_unit: Option<ProgressUnit>,
     #[serde(serialize_with = "serialize_number")]
-    progress_total: Option<Decimal>,
+    pub(crate) progress_total: Option<Decimal>,
     #[serde(serialize_with = "serialize_number")]
-    current_progress: Option<Decimal>,
+    pub(crate) current_progress: Option<Decimal>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
 }

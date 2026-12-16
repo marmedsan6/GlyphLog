@@ -48,6 +48,7 @@ export interface GenerateChatRecommendationsResponse {
 export type AIStreamEvent =
   | { type: 'conversation_id'; conversationId: string }
   | { type: 'delta'; delta: string }
+  | { type: 'tool'; result: string }
   | { type: 'done' }
   | { type: 'error'; message: string }
 
@@ -58,7 +59,8 @@ const CHAT_ENDPOINT = `${env.apiUrl}/ai/chat`
  *
  * El backend emite:
  *   1. `data: {"conversation_id": "..."}` — id de la conversación creada/reanudada
- *   2. `data: {"delta": "texto"}` × N
+ *   2. `data: {"delta": "texto"}` × N, intercalado con `data: {"tool": "resultado"}`
+ *      cada vez que GlyphAI usa una herramienta sobre la colección
  *   3. `data: [DONE]` — o `data: {"error": "..."}` si falla a mitad del stream
  *
  * Errores HTTP: 401 → sesión expirada (limpiar y redirigir, como el interceptor
@@ -122,6 +124,8 @@ export async function* streamChat(
           yield { type: 'conversation_id', conversationId: data.conversation_id }
         } else if (typeof data.delta === 'string') {
           yield { type: 'delta', delta: data.delta }
+        } else if (typeof data.tool === 'string') {
+          yield { type: 'tool', result: data.tool }
         } else if (typeof data.error === 'string') {
           yield { type: 'error', message: data.error }
         }

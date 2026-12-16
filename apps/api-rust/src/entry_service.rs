@@ -40,7 +40,21 @@ pub(crate) async fn update_progress(
     let mut tx = pool.begin().await?;
     let user = auth::authenticate(&mut tx, jwt, token).await?;
     let (entry_id, update) = request?;
-    let mut entry = entry_repository::lock_owned(&mut tx, entry_id, user.id)
+    let entry = record_owned(&mut tx, user.id, user.source, entry_id, &update).await?;
+    tx.commit().await?;
+    Ok(entry)
+}
+
+/// Registra un avance de progreso de una entrada del usuario dentro de la transacción
+/// del llamador: añade el evento al historial y completa la entrada si llega al total.
+pub(crate) async fn record_owned(
+    tx: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    source: &str,
+    entry_id: Uuid,
+    update: &ProgressUpdate,
+) -> Result<Entry, ApiError> {
+    let mut entry = entry_repository::lock_owned(&mut *tx, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     let unit = progress_unit(entry.progress_unit).map_err(ApiError::Invalid)?;
@@ -54,8 +68,7 @@ pub(crate) async fn update_progress(
         entry.status
     };
 
-    entry_repository::record_progress(&mut tx, &entry, unit, &update, new_value, user.source)
-        .await?;
+    entry_repository::record_progress(&mut *tx, &entry, unit, update, new_value, source).await?;
     // La escritura repetida crea historial, pero FastAPI deja el timestamp si el ORM
     // considera iguales el valor y el estado. Compara los mismos tipos que el original.
     if entry
@@ -63,13 +76,12 @@ pub(crate) async fn update_progress(
         .is_none_or(|value| update.compare(value) != Ordering::Equal)
         || new_status != entry.status
     {
-        entry_repository::update_progress(&mut tx, entry_id, user.id, new_value, new_status)
+        entry_repository::update_progress(&mut *tx, entry_id, user_id, new_value, new_status)
             .await?;
-        entry = entry_repository::find_owned(&mut tx, entry_id, user.id)
+        entry = entry_repository::find_owned(&mut *tx, entry_id, user_id)
             .await?
             .ok_or(ApiError::NotFound)?;
     }
     entry.has_history = true;
-    tx.commit().await?;
     Ok(entry)
 }

@@ -21,6 +21,7 @@ import { generateChatYoutubeDiscovery } from '@/services/youtube-discovery.servi
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 import type { EntryType } from '@/types'
 import { getApiErrorMessage } from '@/utils/api-errors'
+import { queryClient } from '@/lib/query-client'
 
 export interface AIChatMessage {
   id: string
@@ -118,6 +119,7 @@ export function useAIChat(
       setIsStreaming(true)
       isStreamingRef.current = true
 
+      let usedTools = false
       try {
         for await (const event of streamChat(history, conversationIdRef.current)) {
           if (event.type === 'conversation_id') {
@@ -131,6 +133,8 @@ export function useAIChat(
                   : message
               )
             )
+          } else if (event.type === 'tool') {
+            usedTools = true
           } else if (event.type === 'error') {
             setError(event.message)
             break
@@ -146,6 +150,9 @@ export function useAIChat(
         )
         setIsStreaming(false)
         isStreamingRef.current = false
+        // GlyphAI puede haber creado o editado entradas: la colección, las estadísticas y
+        // el historial de progreso en caché ya no valen.
+        if (usedTools) void queryClient.invalidateQueries()
       }
     },
     [input]

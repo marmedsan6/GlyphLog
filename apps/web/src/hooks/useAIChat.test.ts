@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { useAIChat } from './useAIChat'
 import { streamChat, type AIStreamEvent } from '@/services/ai.service'
 import { generateChatYoutubeDiscovery, type GenerateChatYoutubeResponse } from '@/services/youtube-discovery.service'
+import { queryClient } from '@/lib/query-client'
 
 vi.mock('@/services/ai.service', () => ({
   streamChat: vi.fn(),
@@ -19,6 +20,39 @@ describe('useAIChat', () => {
   beforeEach(() => {
     mockStreamChat.mockReset()
     mockGenerateChatYoutube.mockReset()
+  })
+
+  it('refresca la caché cuando GlyphAI cambia la colección con una herramienta', async () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue()
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: 'tool', result: 'Entrada actualizada: Frieren [anime] — watching' }
+      yield { type: 'delta', delta: 'Hecho.' }
+      yield { type: 'done' }
+    })
+    const { result } = renderHook(() => useAIChat())
+
+    await act(async () => {
+      await result.current.sendMessage('Voy por el episodio 12 de Frieren')
+    })
+
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    invalidate.mockRestore()
+  })
+
+  it('no refresca la caché si GlyphAI solo responde', async () => {
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue()
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: 'delta', delta: 'Hola' }
+      yield { type: 'done' }
+    })
+    const { result } = renderHook(() => useAIChat())
+
+    await act(async () => {
+      await result.current.sendMessage('Hola')
+    })
+
+    expect(invalidate).not.toHaveBeenCalled()
+    invalidate.mockRestore()
   })
 
   it('envía el mensaje y acumula los deltas en la burbuja del asistente', async () => {
