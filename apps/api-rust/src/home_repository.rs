@@ -1,0 +1,125 @@
+//! Lecturas de la capa personal de la portada (`/home/me`, `/home/for-you`).
+//!
+//! Las dos consultas filtran por el propietario; los cálculos se hacen en `home_service` y
+//! `for_you`, que se prueban sin base de datos.
+
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
+use sqlx::{PgConnection, types::Json};
+use uuid::Uuid;
+
+use crate::{
+    entry_repository::{EntryStatus, EntryType, ExternalSource},
+    progress::ProgressUnit,
+};
+
+/// Entrada de la biblioteca con lo que usan «Sigues viendo», «En tu lista» y «Para ti».
+#[derive(sqlx::FromRow)]
+pub(crate) struct LibraryEntry {
+    pub(crate) id: Uuid,
+    pub(crate) title: String,
+    pub(crate) kind: EntryType,
+    pub(crate) status: EntryStatus,
+    pub(crate) rating: Option<f64>,
+    pub(crate) genres: Option<Json<Vec<String>>>,
+    pub(crate) cover_image: Option<String>,
+    pub(crate) season: Option<String>,
+    pub(crate) year: Option<i32>,
+    pub(crate) current_progress: Option<Decimal>,
+    pub(crate) progress_total: Option<Decimal>,
+    pub(crate) progress_unit: Option<ProgressUnit>,
+    pub(crate) external_source: Option<String>,
+    pub(crate) external_id: Option<String>,
+    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) updated_at: DateTime<Utc>,
+    /// Último `recorded_at` de sus eventos de progreso.
+    pub(crate) last_event_at: Option<DateTime<Utc>>,
+}
+
+impl LibraryEntry {
+    /// Id externo si su origen corresponde al tipo (AniList para anime y manga, IGDB para
+    /// juegos). Una entrada sin él se empareja por título.
+    pub(crate) fn catalog_id(&self) -> Option<&str> {
+        let id = self.external_id.as_deref()?;
+        let source = ExternalSource::parse(self.external_source.as_deref()?)?;
+        (source == ExternalSource::for_type(self.kind)).then_some(id)
+    }
+}
+
+/// Evento de progreso para «Tu ritmo».
+#[derive(sqlx::FromRow)]
+pub(crate) struct PaceEvent {
+    pub(crate) previous_value: Option<Decimal>,
+    pub(crate) current_value: Decimal,
+    pub(crate) unit: ProgressUnit,
+    pub(crate) event_type: String,
+    pub(crate) recorded_at: DateTime<Utc>,
+}
+
+pub(crate) async fn entries(
+    db: &mut PgConnection,
+    owner: Uuid,
+) -> Result<Vec<LibraryEntry>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.id, e.title, e.type AS kind, e.status, e.rating::float8 AS rating, e.genres,
+                e.cover_image, e.season, e.year, e.current_progress, e.progress_total,
+                e.progress_unit, e.external_source, e.external_id, e.created_at, e.updated_at,
+                (SELECT max(p.recorded_at) FROM progress_events p WHERE p.entry_id = e.id)
+                    AS last_event_at
+         FROM entries e WHERE e.user_id = $1 ORDER BY e.title",
+    )
+    .bind(owner)
+    .fetch_all(db)
+    .await
+}
+
+/// Eventos del propietario registrados desde `since`; el servicio decide cuáles cuentan.
+pub(crate) async fn events_since(
+    db: &mut PgConnection,
+    owner: Uuid,
+    since: DateTime<Utc>,
+) -> Result<Vec<PaceEvent>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT p.previous_value, p.current_value, p.unit, p.event_type::text AS event_type,
+                p.recorded_at
+         FROM progress_events p JOIN entries e ON e.id = p.entry_id
+         WHERE e.user_id = $1 AND p.recorded_at >= $2",
+    )
+    .bind(owner)
+    .bind(since)
+    .fetch_all(db)
+    .await
+}
+
+#[cfg(test)]
+impl LibraryEntry {
+    /// Entrada pendiente, sin nota, géneros, progreso ni id externo.
+    pub(crate) fn sample(title: &str, kind: EntryType) -> Self {
+        let created_at = "2026-01-01T00:00:00Z".parse().unwrap();
+        Self {
+            id: Uuid::new_v4(),
+            title: title.into(),
+            kind,
+            status: EntryStatus::PlanToWatch,
+            rating: None,
+            genres: None,
+            cover_image: None,
+            season: None,
+            year: None,
+            current_progress: None,
+            progress_total: None,
+            progress_unit: Some(kind.fixed_unit()),
+            external_source: None,
+            external_id: None,
+            created_at,
+            updated_at: created_at,
+            last_event_at: None,
+        }
+    }
+
+    pub(crate) fn with_external(mut self, source: &str, id: &str) -> Self {
+        self.external_source = Some(source.into());
+        self.external_id = Some(id.into());
+        self
+    }
+}

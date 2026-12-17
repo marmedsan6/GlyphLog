@@ -18,7 +18,7 @@ const KEY: &str = "glyphlog-testing-only-secret-no-production";
 
 /// Servidor con la API completa. El pool apunta a un puerto cerrado: cualquier consulta a la
 /// base de datos haría fallar la petición.
-async fn api(origin: &FakeOrigin, igdb_client_id: &str) -> String {
+pub(super) async fn api(origin: &FakeOrigin, igdb_client_id: &str) -> String {
     let pool = PgPoolOptions::new()
         .acquire_timeout(std::time::Duration::from_secs(1))
         .connect_lazy("postgresql://glyphlog@127.0.0.1:9/glyphlog")
@@ -55,7 +55,7 @@ fn valid_token() -> String {
     .unwrap()
 }
 
-async fn get(url: &str, authorization: Option<&str>) -> reqwest::Response {
+pub(super) async fn get(url: &str, authorization: Option<&str>) -> reqwest::Response {
     let request = reqwest::Client::new().get(url);
     let request = match authorization {
         Some(value) => request.header(header::AUTHORIZATION, value),
