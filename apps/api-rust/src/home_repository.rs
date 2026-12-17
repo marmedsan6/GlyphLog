@@ -56,21 +56,22 @@ pub(crate) struct PaceEvent {
     pub(crate) recorded_at: DateTime<Utc>,
 }
 
+// `genres` es JSON y SQLAlchemy guarda el literal `null` cuando no hay géneros: NULLIF lo
+// convierte en NULL de SQL para que se lea como `None`, como en `entry_repository`.
+const ENTRIES: &str = "
+    SELECT e.id, e.title, e.type AS kind, e.status, e.rating::float8 AS rating,
+        NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres, e.cover_image, e.season, e.year, e.current_progress,
+        e.progress_total, e.progress_unit, e.external_source, e.external_id, e.created_at,
+        e.updated_at,
+        (SELECT max(p.recorded_at) FROM progress_events p WHERE p.entry_id = e.id)
+            AS last_event_at
+    FROM entries e WHERE e.user_id = $1 ORDER BY e.title";
+
 pub(crate) async fn entries(
     db: &mut PgConnection,
     owner: Uuid,
 ) -> Result<Vec<LibraryEntry>, sqlx::Error> {
-    sqlx::query_as(
-        "SELECT e.id, e.title, e.type AS kind, e.status, e.rating::float8 AS rating, e.genres,
-                e.cover_image, e.season, e.year, e.current_progress, e.progress_total,
-                e.progress_unit, e.external_source, e.external_id, e.created_at, e.updated_at,
-                (SELECT max(p.recorded_at) FROM progress_events p WHERE p.entry_id = e.id)
-                    AS last_event_at
-         FROM entries e WHERE e.user_id = $1 ORDER BY e.title",
-    )
-    .bind(owner)
-    .fetch_all(db)
-    .await
+    sqlx::query_as(ENTRIES).bind(owner).fetch_all(db).await
 }
 
 /// Eventos del propietario registrados desde `since`; el servicio decide cuáles cuentan.
@@ -121,5 +122,14 @@ impl LibraryEntry {
         self.external_source = Some(source.into());
         self.external_id = Some(id.into());
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn entries_query_reads_json_null_genres_as_sql_null() {
+        assert!(super::ENTRIES.contains("NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres"));
+        assert!(super::ENTRIES.contains("WHERE e.user_id = $1"));
     }
 }

@@ -128,7 +128,7 @@ pub(crate) async fn for_you(
     let owner = auth::authenticate(&mut tx, jwt, token).await?.id;
     let library = home_repository::entries(&mut tx, owner).await?;
     tx.rollback().await?;
-    build_for_you(&library, discover).await
+    build_for_you(&library, discover, Utc::now()).await
 }
 
 /// Respuesta de `/home/me` a partir de las filas del usuario y de la caché de temporada.
@@ -152,12 +152,26 @@ pub(crate) fn build_me(
     }
 }
 
-/// Respuesta de `/home/for-you`: recarga la temporada actual si hace falta. Se carga aunque
-/// el usuario no tenga datos suficientes, para que `fetched_at` y `stale` existan siempre.
+/// Respuesta de `/home/for-you`. Sin datos suficientes responde `not_enough_data` sin pedir
+/// la temporada, así que un fallo de AniList no lo convierte en 503 (EC-8). En ese caso
+/// `fetched_at` y `stale` son los de la temporada en caché si la hay y, si no, `now` y
+/// `false`, para que el contrato no cambie de tipos. Con datos suficientes recarga la
+/// temporada actual si hace falta, como el endpoint público.
 pub(crate) async fn build_for_you(
     library: &[LibraryEntry],
     discover: &DiscoverService,
+    now: DateTime<Utc>,
 ) -> Result<ForYouResponse, ApiError> {
+    if !for_you::has_enough_data(library) {
+        let (fetched_at, stale) = discover
+            .peek_current_season()
+            .map_or((now, false), |cached| (cached.fetched_at, cached.stale));
+        return Ok(ForYouResponse {
+            recommendations: Recommendations::not_enough_data(),
+            fetched_at: iso_utc(fetched_at),
+            stale,
+        });
+    }
     let season = discover
         .current_season()
         .await
@@ -765,8 +779,12 @@ mod tests {
     #[tokio::test]
     async fn for_you_loads_the_season_and_recommends() {
         let (service, origin) = discover(Reply::Json(season_page())).await;
-        let body =
-            serde_json::to_value(build_for_you(&liked_library(), &service).await.unwrap()).unwrap();
+        let body = serde_json::to_value(
+            build_for_you(&liked_library(), &service, at(TODAY))
+                .await
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(origin.count(), 1);
         assert_eq!(body["status"], "ok");
         assert_eq!(body["favorite_genres"], json!(["Drama"]));
@@ -775,7 +793,8 @@ mod tests {
         assert_eq!(body["fetched_at"], "2026-12-17T10:00:00Z");
         assert_eq!(body["stale"], false);
 
-        let body = serde_json::to_value(build_for_you(&[], &service).await.unwrap()).unwrap();
+        let body =
+            serde_json::to_value(build_for_you(&[], &service, at(TODAY)).await.unwrap()).unwrap();
         assert_eq!(
             (body["status"].clone(), body["items"].clone()),
             (json!("not_enough_data"), json!([]))
@@ -784,9 +803,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn for_you_without_enough_data_is_200_even_if_anilist_fails() {
+        let (service, origin) = discover(Reply::Status(500, None)).await;
+        let mut two_liked = liked_library();
+        two_liked.pop();
+        let now = at("2026-12-17T11:00:00Z");
+        for library in [Vec::new(), two_liked] {
+            let response = build_for_you(&library, &service, now).await.unwrap();
+            assert_eq!(
+                serde_json::to_value(response).unwrap(),
+                json!({
+                    "status": "not_enough_data",
+                    "favorite_genres": [],
+                    "items": [],
+                    // Sin temporada en caché: el momento de la respuesta y stale = false.
+                    "fetched_at": "2026-12-17T11:00:00Z",
+                    "stale": false
+                })
+            );
+        }
+        // Sin datos suficientes no hace falta la temporada: no se llama a AniList.
+        assert_eq!(origin.count(), 0);
+    }
+
+    #[tokio::test]
+    async fn for_you_without_enough_data_reports_the_cached_season_time() {
+        let (service, origin) = discover(Reply::Json(season_page())).await;
+        service.anime_season(SeasonPeriod::Current).await.unwrap();
+        let response = build_for_you(&[], &service, at("2026-12-17T11:00:00Z"))
+            .await
+            .unwrap();
+        let body = serde_json::to_value(response).unwrap();
+        assert_eq!(body["status"], "not_enough_data");
+        assert_eq!(body["fetched_at"], "2026-12-17T10:00:00Z");
+        assert_eq!(body["stale"], false);
+        assert_eq!(origin.count(), 1);
+    }
+
+    #[tokio::test]
     async fn for_you_is_503_when_anilist_fails_without_cache_but_home_me_still_answers() {
         let (service, origin) = discover(Reply::Status(500, None)).await;
-        match build_for_you(&liked_library(), &service).await {
+        match build_for_you(&liked_library(), &service, at(TODAY)).await {
             Err(ApiError::Unavailable(detail)) => assert_eq!(detail, FOR_YOU_UNAVAILABLE),
             Err(other) => panic!("error inesperado: {other:?}"),
             Ok(_) => panic!("debía fallar sin datos de temporada"),
