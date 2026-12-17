@@ -34,7 +34,7 @@ export function LoginPage() {
       try {
         const response = await loginWithGoogle(idToken)
         login(response.access_token)
-        navigate('/collection')
+        navigate('/')
       } catch (err) {
         if (isAxiosError(err) && err.response?.data?.detail) {
           setError(err.response.data.detail)
@@ -72,7 +72,7 @@ export function LoginPage() {
     try {
       const response = await loginUser({ email, password })
       login(response.access_token)
-      navigate('/collection')
+      navigate('/')
     } catch (err) {
       if (isAxiosError(err) && err.response?.data?.detail) {
         setError(err.response.data.detail)
