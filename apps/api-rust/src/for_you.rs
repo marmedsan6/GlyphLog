@@ -54,6 +54,21 @@ struct Liked<'a> {
     genres: Vec<&'a str>,
 }
 
+impl Recommendations {
+    pub(crate) fn not_enough_data() -> Self {
+        Self {
+            status: "not_enough_data",
+            favorite_genres: Vec::new(),
+            items: Vec::new(),
+        }
+    }
+}
+
+/// Paso 1 de la regla: al menos 3 entradas con nota ≥ 7 y géneros.
+pub(crate) fn has_enough_data(library: &[LibraryEntry]) -> bool {
+    library.iter().filter_map(liked).count() >= MIN_LIKED
+}
+
 pub(crate) fn recommend(
     library: &[LibraryEntry],
     popular: &[AnimeItem],
@@ -61,11 +76,7 @@ pub(crate) fn recommend(
 ) -> Recommendations {
     let liked: Vec<Liked> = library.iter().filter_map(liked).collect();
     if liked.len() < MIN_LIKED {
-        return Recommendations {
-            status: "not_enough_data",
-            favorite_genres: Vec::new(),
-            items: Vec::new(),
-        };
+        return Recommendations::not_enough_data();
     }
     let favorites = favorite_genres(&liked);
     let owned = OwnedAnime::new(library);
