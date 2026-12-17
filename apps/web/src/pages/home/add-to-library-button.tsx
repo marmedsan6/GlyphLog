@@ -1,0 +1,85 @@
+import { Button } from '@/components/ui/button'
+import { useAuth } from '@/hooks/useAuth'
+import { useCreateEntry } from '@/hooks/useCreateEntry'
+import { cn } from '@/lib/utils'
+import type { EntryCreate } from '@/types'
+import { getApiErrorMessage, isConflictError } from '@/utils/api-errors'
+import { useHomeActions } from './home-actions-context'
+
+interface AddToLibraryButtonProps {
+  entry: EntryCreate
+  label: string
+  // «button» para la destacada; «text» para las tarjetas, como en el diseño.
+  appearance?: 'button' | 'text'
+}
+
+const ADDED_LABEL = 'Añadido a tu lista'
+
+function addedKey(entry: EntryCreate): string {
+  return `${entry.external_source}:${entry.type}:${entry.external_id}`
+}
+
+const textClass =
+  'rounded-[2px] text-[12.5px] font-semibold text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:no-underline'
+const addedTextClass = 'text-[oklch(var(--chart-5))] disabled:opacity-100'
+
+export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToLibraryButtonProps) {
+  const { isAuthenticated } = useAuth()
+  const { showNotice, isAdded, markAdded } = useHomeActions()
+  const key = addedKey(entry)
+  const createEntry = useCreateEntry({
+    onSuccess: () => markAdded(key),
+    onError: (error) => {
+      // Si ya la tenía, para el usuario el resultado es el mismo que añadirla.
+      if (isConflictError(error)) {
+        markAdded(key)
+        showNotice({ message: 'Ya estaba en tu biblioteca' })
+        return
+      }
+      showNotice({ message: getApiErrorMessage(error) })
+    },
+  })
+
+  const added = isAdded(key)
+
+  function handleClick(): void {
+    if (!isAuthenticated) {
+      showNotice({
+        message: 'Para guardarlo necesitas una cuenta.',
+        link: { to: '/register', label: 'Crear cuenta' },
+      })
+      return
+    }
+    createEntry.mutate(entry)
+  }
+
+  const text = added ? ADDED_LABEL : label
+  const disabled = added || createEntry.isPending
+
+  if (appearance === 'button') {
+    return (
+      <Button
+        type="button"
+        variant={added ? 'outline' : 'default'}
+        onClick={handleClick}
+        disabled={disabled}
+        aria-busy={createEntry.isPending}
+        className={cn(added && addedTextClass)}
+      >
+        {text}
+      </Button>
+    )
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      disabled={disabled}
+      aria-busy={createEntry.isPending}
+      className={cn(textClass, added && addedTextClass)}
+    >
+      {text}
+    </button>
+  )
+}
