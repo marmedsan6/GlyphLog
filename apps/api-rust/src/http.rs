@@ -36,6 +36,8 @@ use crate::{
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
     collection_service, conversation_service, cover,
     device_service::{self, ActivationResponse, DeviceList, PairingResponse},
+    discover_clients::MangaList,
+    discover_service::{DiscoverService, SeasonPeriod},
     entry_form::{EntryForm, MAX_BODY_SIZE},
     entry_repository::{Entry, EntryType},
     entry_service,
@@ -50,6 +52,7 @@ use crate::{
     progress_history::{self, HistoryPage, ResetRequest},
     proxy_headers::{ClientHost, ForwardedScheme},
     rate_limit, recommendation_service,
+    season::GameWindow,
     stats_service::{self, Overview},
     youtube_client::YoutubeClient,
     youtube_service,
@@ -63,6 +66,7 @@ struct AppState {
     llm: Arc<OnceCell<Result<JsonLlm, LlmError>>>,
     chat_llm: Arc<OnceCell<Result<ChatBedrock, LlmError>>>,
     catalog: Arc<ExternalSearchService>,
+    discover: Arc<DiscoverService>,
 }
 
 pub(crate) fn router(
@@ -70,6 +74,17 @@ pub(crate) fn router(
     jwt: JwtVerifier,
     allowed_origins: Vec<HeaderValue>,
     account: AccountService,
+) -> Router {
+    let discover = Arc::new(DiscoverService::from_env());
+    router_with_discover(pool, jwt, allowed_origins, account, discover)
+}
+
+fn router_with_discover(
+    pool: PgPool,
+    jwt: JwtVerifier,
+    allowed_origins: Vec<HeaderValue>,
+    account: AccountService,
+    discover: Arc<DiscoverService>,
 ) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(AllowOrigin::list(allowed_origins))
@@ -152,6 +167,9 @@ pub(crate) fn router(
             post(generate_recommendations),
         )
         .route("/api/v1/discover/youtube/analyze", post(analyze_youtube))
+        .route("/api/v1/discover/anime-season", get(discover_anime_season))
+        .route("/api/v1/discover/manga", get(discover_manga))
+        .route("/api/v1/discover/games", get(discover_games))
         .route(
             "/api/v1/ai/chat",
             post(glyphai_chat).layer(DefaultBodyLimit::disable()),
@@ -186,6 +204,7 @@ pub(crate) fn router(
             llm: Arc::default(),
             chat_llm: Arc::default(),
             catalog: Arc::new(ExternalSearchService::from_env()),
+            discover,
         })
 }
 
@@ -687,6 +706,39 @@ async fn analyze_youtube(
         .map(Json)
 }
 
+// Rutas públicas de descubrimiento: no leen `Authorization` ni usan la base de datos, así
+// que la respuesta es la misma para todos y puede guardarse en cachés compartidas.
+async fn discover_anime_season(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let params = query_params(uri.query())?;
+    let period = SeasonPeriod::parse(params.get("period").map(String::as_str))?;
+    Ok(public_json(state.discover.anime_season(period).await?))
+}
+
+async fn discover_manga(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let params = query_params(uri.query())?;
+    let list = MangaList::parse(params.get("list").map(String::as_str))?;
+    Ok(public_json(state.discover.manga(list).await?))
+}
+
+async fn discover_games(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let params = query_params(uri.query())?;
+    let window = GameWindow::parse(params.get("window").map(String::as_str))?;
+    Ok(public_json(state.discover.games(window).await?))
+}
+
+fn public_json<T: Serialize>(body: T) -> Response {
+    ([(header::CACHE_CONTROL, "public, max-age=300")], Json(body)).into_response()
+}
+
 async fn glyphai_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiError> {
     let token = bearer_token(headers)?;
     authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await
@@ -925,3 +977,7 @@ fn with_entry_id<T>(id: &str, content: Result<T, ApiError>) -> Result<(Uuid, T),
         (_, Err(error)) => Err(error),
     }
 }
+
+#[cfg(test)]
+#[path = "discover_http_tests.rs"]
+mod discover_tests;
