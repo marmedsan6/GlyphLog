@@ -184,9 +184,9 @@ fn empty_object() -> &'static serde_json::Map<String, Value> {
 }
 
 pub(crate) struct IgdbClient {
-    games_url: String,
+    pub(crate) games_url: String,
     token_url: String,
-    client_id: String,
+    pub(crate) client_id: String,
     client_secret: String,
     token: Mutex<Option<(String, Instant, Duration)>>,
 }
@@ -207,7 +207,11 @@ impl IgdbClient {
         }
     }
 
-    async fn get_token(&self, http: &Client) -> Option<String> {
+    pub(crate) fn has_credentials(&self) -> bool {
+        !self.client_id.is_empty() && !self.client_secret.is_empty()
+    }
+
+    pub(crate) async fn get_token(&self, http: &Client) -> Option<String> {
         let now = Instant::now();
         let mut token = self.token.lock().await;
         if let Some((token, fetched_at, ttl)) = token.as_ref()
