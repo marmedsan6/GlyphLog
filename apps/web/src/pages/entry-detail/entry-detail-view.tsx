@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
 import { formatProgress } from '@/utils/progress-labels'
+import { getSeasonLabel } from '@/utils/season-labels'
 import { ProgressTimeline } from '@/components/shared/progress-timeline'
 import { StatusStamp } from '@/components/shared/status-stamp'
 import type { EntryResponse } from '@/types'
@@ -69,6 +70,16 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
                     {entry.year != null ? entry.year : '—'}
                   </p>
                 </div>
+                {entry.type === 'anime' && (
+                  <div className="rounded-[3px] border border-border bg-card/60 p-3">
+                    <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                      Temporada
+                    </p>
+                    <p className="mt-1 font-serif text-lg font-semibold">
+                      {entry.season ? getSeasonLabel(entry.season, entry.year) : '—'}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center justify-between gap-4 rounded-[3px] border border-border bg-card/60 p-3">

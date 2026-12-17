@@ -33,6 +33,9 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     notes: 'Notas de prueba',
     cover_image: null,
     genres: null,
+    season: null,
+    external_source: null,
+    external_id: null,
     progress_unit: null,
     progress_total: null,
     current_progress: null,
@@ -218,6 +221,79 @@ describe('EntryDetailPage', () => {
     await waitFor(() => {
       expect(screen.getByTestId('collection-page')).toBeInTheDocument()
     })
+  })
+
+  it('shows the season of an anime with its year', async () => {
+    renderPage('/entries/entry-1', { season: 'fall', year: 2026 })
+
+    const label = await screen.findByText('Temporada')
+    expect(label.parentElement).toHaveTextContent('Otoño 2026')
+  })
+
+  it('shows a dash when an anime has no season', async () => {
+    renderPage('/entries/entry-1', { season: null })
+
+    const label = await screen.findByText('Temporada')
+    expect(label.parentElement).toHaveTextContent('—')
+  })
+
+  it('does not show the season block for a manga', async () => {
+    renderPage('/entries/entry-1', { type: 'manga', title: 'Berserk' })
+
+    await screen.findByText('Berserk')
+    expect(screen.queryByText('Temporada')).not.toBeInTheDocument()
+  })
+
+  async function openEditForm(overrides: Partial<EntryResponse>) {
+    mockUpdateEntry.mockResolvedValue(makeEntry(overrides))
+    renderPage('/entries/entry-1', overrides)
+    await screen.findByText(overrides.title ?? 'One Piece')
+    act(() => {
+      screen.getByTestId('edit-button').click()
+    })
+    await screen.findByText('Editar entrada')
+  }
+
+  function submitEditForm() {
+    fireEvent.submit(screen.getByRole('button', { name: 'Guardar cambios' }).closest('form')!)
+  }
+
+  it('edits the season of an anime and sends it', async () => {
+    await openEditForm({ season: 'fall', year: 2026 })
+
+    const season = screen.getByLabelText('Temporada')
+    expect(season).toHaveValue('fall')
+    expect(screen.getByRole('option', { name: 'Sin temporada' })).toBeInTheDocument()
+
+    fireEvent.change(season, { target: { value: 'spring' } })
+    submitEditForm()
+
+    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
+    expect(mockUpdateEntry.mock.calls[0][1]).toMatchObject({ season: 'spring' })
+  })
+
+  it('sends season null when «Sin temporada» is chosen', async () => {
+    await openEditForm({ season: 'fall' })
+
+    fireEvent.change(screen.getByLabelText('Temporada'), { target: { value: '' } })
+    submitEditForm()
+
+    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
+    expect(mockUpdateEntry.mock.calls[0][1]).toHaveProperty('season', null)
+  })
+
+  it('hides the season selector and sends null after changing the type to manga', async () => {
+    await openEditForm({ season: 'fall' })
+
+    // El select de tipo usa su propio id y su etiqueta no queda asociada.
+    fireEvent.change(document.getElementById('type')!, { target: { value: 'manga' } })
+
+    expect(screen.queryByLabelText('Temporada')).not.toBeInTheDocument()
+
+    submitEditForm()
+
+    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
+    expect(mockUpdateEntry.mock.calls[0][1]).toMatchObject({ type: 'manga', season: null })
   })
 
   it('renders error state when entry fails to load', async () => {

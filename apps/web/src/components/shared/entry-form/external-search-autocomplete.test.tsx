@@ -11,7 +11,13 @@ import type { ExternalSearchResult } from '@/types'
 function WatchProgressTotal() {
   const { control } = useFormContext<EntryFormValues>()
   const value = useWatch({ control, name: 'progress_total' })
-  return <span data-testid="progress-total-value">{value ?? '(empty)'}</span>
+  const season = useWatch({ control, name: 'season' })
+  return (
+    <>
+      <span data-testid="progress-total-value">{value ?? '(empty)'}</span>
+      <span data-testid="season-value">{season || '(empty)'}</span>
+    </>
+  )
 }
 
 vi.mock('@/hooks/useExternalSearch')
@@ -61,6 +67,8 @@ function makeSearchResult(overrides: Partial<ExternalSearchResult> = {}): Extern
     progress_total: null,
     slug: null,
     genres: [],
+    season: null,
+    external_id: null,
     ...overrides,
   }
 }
@@ -237,10 +245,109 @@ describe('ExternalSearchAutocomplete', () => {
     expect(handleSourceChange).toHaveBeenCalledWith('HLTB')
   })
 
+  it('fills the season and reports the AniList id when selecting an anime', async () => {
+    const user = userEvent.setup()
+    const handleExternalRef = vi.fn()
+    mockUseExternalSearch.mockReturnValue({
+      results: [makeSearchResult({ title: 'Frieren', season: 'fall', external_id: '154587' })],
+      isLoading: false,
+      isError: false,
+      error: null,
+    })
+
+    renderWithForm(
+      <ExternalSearchAutocomplete
+        onSelectCover={vi.fn()}
+        onClearCover={vi.fn()}
+        isAutocompleted={false}
+        setIsAutocompleted={vi.fn()}
+        onSelectExternalRef={handleExternalRef}
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText(/Buscar título/), 'frieren')
+    await user.click(await screen.findByText('Frieren'))
+
+    expect(screen.getByTestId('season-value')).toHaveTextContent('fall')
+    expect(handleExternalRef).toHaveBeenLastCalledWith({
+      source: 'anilist',
+      id: '154587',
+      title: 'Frieren',
+      type: 'anime',
+    })
+  })
+
+  it('leaves the season empty for a game and reports the IGDB id', async () => {
+    const user = userEvent.setup()
+    const handleExternalRef = vi.fn()
+    mockUseExternalSearch.mockReturnValue({
+      results: [
+        makeSearchResult({
+          type: 'game',
+          title: 'Hades',
+          source: 'IGDB',
+          external_id: '113112',
+        }),
+      ],
+      isLoading: false,
+      isError: false,
+      error: null,
+    })
+
+    renderWithForm(
+      <ExternalSearchAutocomplete
+        onSelectCover={vi.fn()}
+        onClearCover={vi.fn()}
+        isAutocompleted={false}
+        setIsAutocompleted={vi.fn()}
+        onSelectExternalRef={handleExternalRef}
+      />,
+      { season: 'spring' }
+    )
+
+    await user.type(screen.getByPlaceholderText(/Buscar título/), 'hades')
+    await user.click(await screen.findByText('Hades'))
+
+    expect(screen.getByTestId('season-value')).toHaveTextContent('(empty)')
+    expect(handleExternalRef).toHaveBeenLastCalledWith({
+      source: 'igdb',
+      id: '113112',
+      title: 'Hades',
+      type: 'game',
+    })
+  })
+
+  it('reports no external id when the result has none', async () => {
+    const user = userEvent.setup()
+    const handleExternalRef = vi.fn()
+    mockUseExternalSearch.mockReturnValue({
+      results: [makeSearchResult({ title: 'Sin id', external_id: null })],
+      isLoading: false,
+      isError: false,
+      error: null,
+    })
+
+    renderWithForm(
+      <ExternalSearchAutocomplete
+        onSelectCover={vi.fn()}
+        onClearCover={vi.fn()}
+        isAutocompleted={false}
+        setIsAutocompleted={vi.fn()}
+        onSelectExternalRef={handleExternalRef}
+      />
+    )
+
+    await user.type(screen.getByPlaceholderText(/Buscar título/), 'sin id')
+    await user.click(await screen.findByText('Sin id'))
+
+    expect(handleExternalRef).toHaveBeenLastCalledWith(null)
+  })
+
   it('clears fields when clicking clear', async () => {
     const user = userEvent.setup()
     const setIsAutocompleted = vi.fn()
     const handleClearCover = vi.fn()
+    const handleExternalRef = vi.fn()
 
     renderWithForm(
       <ExternalSearchAutocomplete
@@ -248,8 +355,9 @@ describe('ExternalSearchAutocomplete', () => {
         onClearCover={handleClearCover}
         isAutocompleted={true}
         setIsAutocompleted={setIsAutocompleted}
+        onSelectExternalRef={handleExternalRef}
       />,
-      { title: 'Naruto', type: 'anime', progress_total: '220' }
+      { title: 'Naruto', type: 'anime', progress_total: '220', season: 'fall' }
     )
 
     const clearButton = screen.getByRole('button', { name: /Limpiar/i })
@@ -257,5 +365,7 @@ describe('ExternalSearchAutocomplete', () => {
 
     expect(setIsAutocompleted).toHaveBeenCalledWith(false)
     expect(handleClearCover).toHaveBeenCalled()
+    expect(handleExternalRef).toHaveBeenCalledWith(null)
+    expect(screen.getByTestId('season-value')).toHaveTextContent('(empty)')
   })
 })
