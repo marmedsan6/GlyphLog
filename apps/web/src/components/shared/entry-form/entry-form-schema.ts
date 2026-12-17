@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import type { ExternalSource } from '@/types'
 
 export const ENTRY_TITLE_MAX_LENGTH = 500
 export const ENTRY_NOTES_MAX_LENGTH = 5000
@@ -75,6 +76,8 @@ export const entryFormSchema = z.object({
       { message: `El total debe estar entre ${MIN_PROGRESS_TOTAL} y ${MAX_PROGRESS_TOTAL}` }
     )
     .optional(),
+  // '' representa «Sin temporada». Solo se usa en anime.
+  season: z.enum(['', 'winter', 'spring', 'summer', 'fall']).optional(),
 })
 
 export type EntryFormValues = z.infer<typeof entryFormSchema>
@@ -82,3 +85,12 @@ export type EntryFormValues = z.infer<typeof entryFormSchema>
 // Origen del valor de `progress_total` cuando se autocompleta desde un catálogo externo.
 // 'manual' indica que el usuario lo introdujo con el botón "＋ Total" o editó el input.
 export type ProgressTotalSource = 'AniList' | 'HLTB' | 'manual'
+
+// Id del catálogo del resultado elegido en el autocompletado, con el título y el tipo
+// que tenía al elegirlo: si el usuario los cambia después, el id deja de enviarse.
+export interface SelectedExternalRef {
+  source: ExternalSource
+  id: string
+  title: string
+  type: EntryType
+}

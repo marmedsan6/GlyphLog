@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::{
     entry_repository,
     error::ApiError,
-    external_search::ExternalSearchService,
+    external_search::{ExternalSearchService, StoredCatalogFields},
     import_db_error,
     import_input::{ParseRequest, ParsedEntry, Source, python_trim},
     llm::JsonLlm,
@@ -164,7 +164,10 @@ async fn import_entry(
             }
             reason
         })?;
-    if let Some(update) = catalog.enrichment(&data.title, data.entry_type, true).await
+    let stored = StoredCatalogFields::default();
+    if let Some(update) = catalog
+        .enrichment(&data.title, data.entry_type, true, stored)
+        .await
         && entry_repository::enrich_owned(db, user_id, entry_id, update)
             .await
             .is_err()
