@@ -48,7 +48,7 @@ test.describe('Register Page', () => {
     await expect(registerPage.errorMessage).toContainText(/no coinciden/i);
   });
 
-  test('should register successfully with valid data and redirect to /collection', async ({ page }) => {
+  test('should register successfully with valid data and land on the homepage', async ({ page }) => {
     // ARRANGE
     const email = testEmail();
     const password = 'TestPass123!';
@@ -57,7 +57,7 @@ test.describe('Register Page', () => {
     await registerPage.register(email, password);
 
     // ASSERT
-    await expect(page).toHaveURL('/collection');
+    await expect(page).toHaveURL('/');
   });
 
   test('should navigate to login when clicking login link', async ({ page }) => {
