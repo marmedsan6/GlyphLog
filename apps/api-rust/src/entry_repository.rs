@@ -58,6 +58,75 @@ impl EntryType {
     }
 }
 
+/// Temporada de emisión de AniList. La columna es VARCHAR con CHECK, no un ENUM de PostgreSQL.
+#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Season {
+    Winter,
+    Spring,
+    Summer,
+    Fall,
+}
+
+impl Season {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        match text {
+            "winter" => Some(Self::Winter),
+            "spring" => Some(Self::Spring),
+            "summer" => Some(Self::Summer),
+            "fall" => Some(Self::Fall),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Winter => "winter",
+            Self::Spring => "spring",
+            Self::Summer => "summer",
+            Self::Fall => "fall",
+        }
+    }
+}
+
+/// Catálogo del que procede el id externo de una entrada.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExternalSource {
+    AniList,
+    Igdb,
+}
+
+impl ExternalSource {
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        match text {
+            "anilist" => Some(Self::AniList),
+            "igdb" => Some(Self::Igdb),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::AniList => "anilist",
+            Self::Igdb => "igdb",
+        }
+    }
+
+    /// AniList cataloga anime y manga; IGDB, juegos.
+    pub(crate) fn for_type(kind: EntryType) -> Self {
+        match kind {
+            EntryType::Anime | EntryType::Manga => Self::AniList,
+            EntryType::Game => Self::Igdb,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ExternalRef {
+    pub(crate) source: ExternalSource,
+    pub(crate) id: String,
+}
+
 impl EntryStatus {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
@@ -94,6 +163,9 @@ pub(crate) struct Entry {
     notes: Option<String>,
     cover_image: Option<String>,
     pub(crate) genres: Option<Json<Vec<String>>>,
+    pub(crate) season: Option<String>,
+    pub(crate) external_source: Option<String>,
+    pub(crate) external_id: Option<String>,
     // Option distingue una entrada sin seguimiento de una entrada con progreso igual a cero.
     // Lección de Aprende Rust en https://aprenderust.dev/option
     pub(crate) progress_unit: Option<ProgressUnit>,
@@ -112,9 +184,15 @@ pub(crate) async fn enrich_owned(
     db: &mut PgConnection,
     user_id: Uuid,
     entry_id: Uuid,
-    update: EntryUpdate,
+    mut update: EntryUpdate,
 ) -> Result<(), sqlx::Error> {
     if let Some(entry) = find_owned(db, entry_id, user_id).await? {
+        // El catálogo se consultó sin bloqueo: la entrada pudo cambiar mientras tanto.
+        update.keep_unknown_catalog_fields(
+            entry.r#type,
+            entry.season.is_some(),
+            entry.external_id.is_some(),
+        );
         modify_entry(db, &entry, update).await?;
     }
     Ok(())
@@ -275,8 +353,10 @@ pub(crate) async fn insert_entry_with_id(
     sqlx::query(
         "INSERT INTO entries
             (id, user_id, title, type, status, rating, year, notes, cover_image,
-                progress_unit, progress_total, current_progress)
-         VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11::text::numeric, 0)",
+                progress_unit, progress_total, current_progress, season, external_source,
+                external_id)
+         VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11::text::numeric, 0,
+            $12, $13, $14)",
     )
     .bind(id)
     .bind(user_id)
@@ -289,6 +369,17 @@ pub(crate) async fn insert_entry_with_id(
     .bind(data.cover_image.as_deref())
     .bind(data.progress_unit)
     .bind(data.progress_total.map(float_to_numeric))
+    .bind(data.season.map(Season::as_str))
+    .bind(
+        data.external_ref
+            .as_ref()
+            .map(|external| external.source.as_str()),
+    )
+    .bind(
+        data.external_ref
+            .as_ref()
+            .map(|external| external.id.as_str()),
+    )
     .execute(db)
     .await?;
     Ok(())
@@ -375,6 +466,36 @@ pub(crate) async fn modify_entry(
         "genres",
         "",
         changed(update.genres, entry.genres.as_deref()).map(Json),
+    );
+    push_change(
+        &mut query,
+        "season",
+        "",
+        changed(
+            update
+                .season
+                .map(|season| season.map(|season| season.as_str().to_owned())),
+            entry.season.as_ref(),
+        ),
+    );
+    let external = update.external_ref.map(|external| match external {
+        Some(external) => (Some(external.source.as_str().to_owned()), Some(external.id)),
+        None => (None, None),
+    });
+    push_change(
+        &mut query,
+        "external_source",
+        "",
+        changed(
+            external.as_ref().map(|(source, _)| source.clone()),
+            entry.external_source.as_ref(),
+        ),
+    );
+    push_change(
+        &mut query,
+        "external_id",
+        "",
+        changed(external.map(|(_, id)| id), entry.external_id.as_ref()),
     );
     push_change(
         &mut query,
@@ -482,7 +603,7 @@ pub(crate) async fn delete_owned(
 const OWNED_ENTRY: &str = "
     SELECT e.id, e.user_id, e.title, e.type, e.status, e.rating, e.year, e.notes,
         e.cover_image, NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres,
-        e.progress_unit, e.progress_total, e.current_progress,
+        e.season, e.external_source, e.external_id, e.progress_unit, e.progress_total, e.current_progress,
         EXISTS (SELECT 1 FROM progress_events p WHERE p.entry_id = e.id) AS has_history,
         e.created_at, e.updated_at
     FROM entries e WHERE e.id = $1 AND e.user_id = $2";
@@ -576,4 +697,64 @@ pub(crate) fn serialize_timestamp<S: Serializer>(
         SecondsFormat::Micros
     };
     serializer.serialize_str(&value.to_rfc3339_opts(precision, true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(season: Option<&str>, external: Option<(&str, &str)>) -> Entry {
+        let now = Utc::now();
+        Entry {
+            id: Uuid::nil(),
+            user_id: Uuid::nil(),
+            title: "Frieren".into(),
+            r#type: EntryType::Anime,
+            status: EntryStatus::Watching,
+            rating: None,
+            year: Some(2026),
+            notes: None,
+            cover_image: None,
+            genres: None,
+            season: season.map(str::to_owned),
+            external_source: external.map(|(source, _)| source.to_owned()),
+            external_id: external.map(|(_, id)| id.to_owned()),
+            progress_unit: None,
+            progress_total: None,
+            current_progress: None,
+            has_history: false,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn serialized_entry_always_has_season_and_external_keys() {
+        let empty = serde_json::to_value(entry(None, None)).unwrap();
+        for key in ["season", "external_source", "external_id"] {
+            assert!(
+                empty.get(key).is_some_and(serde_json::Value::is_null),
+                "{key}"
+            );
+        }
+        let full = serde_json::to_value(entry(Some("fall"), Some(("anilist", "154587")))).unwrap();
+        assert_eq!(full["season"], "fall");
+        assert_eq!(full["external_source"], "anilist");
+        assert_eq!(full["external_id"], "154587");
+    }
+
+    #[test]
+    fn season_parses_only_anilist_values() {
+        for (text, season) in [
+            ("winter", Season::Winter),
+            ("spring", Season::Spring),
+            ("summer", Season::Summer),
+            ("fall", Season::Fall),
+        ] {
+            assert_eq!(Season::parse(text), Some(season));
+            assert_eq!(season.as_str(), text);
+        }
+        assert_eq!(Season::parse("FALL"), None);
+        assert_eq!(Season::parse("autumn"), None);
+    }
 }

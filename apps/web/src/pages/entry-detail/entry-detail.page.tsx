@@ -72,6 +72,8 @@ export function EntryDetailPage() {
       notes: values.notes || null,
       progress_total: values.progress_total || null,
       cover_image: coverImage ?? (keepCoverImage ? undefined : null),
+      // La API rechaza una temporada en manga o juegos y la borra al cambiar de tipo.
+      season: values.type === 'anime' ? values.season || null : null,
     })
   }
 

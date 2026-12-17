@@ -8,19 +8,19 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use crate::entry_repository::EntryType;
+use crate::entry_repository::{EntryType, ExternalRef, ExternalSource, Season};
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(5);
 const ANILIST_COMBINED: &str = r#"
 query ($search: String) {
     anime: Page(perPage: 5) {
         media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
-            title { english romaji } seasonYear episodes genres coverImage { large }
+            id title { english romaji } season seasonYear episodes genres coverImage { large }
         }
     }
     manga: Page(perPage: 5) {
         media(search: $search, type: MANGA, sort: SEARCH_MATCH) {
-            title { english romaji } startDate { year } chapters genres coverImage { large }
+            id title { english romaji } startDate { year } chapters genres coverImage { large }
         }
     }
 }"#;
@@ -28,7 +28,7 @@ const ANILIST_TYPED: &str = r#"
 query ($search: String, $type: MediaType) {
     Page(perPage: 5) {
         media(search: $search, type: $type, sort: SEARCH_MATCH) {
-            title { english romaji } seasonYear episodes chapters startDate { year }
+            id title { english romaji } season seasonYear episodes chapters startDate { year }
             genres coverImage { large }
         }
     }
@@ -45,6 +45,24 @@ pub(crate) struct SearchResult {
     progress_total: Option<String>,
     pub(crate) slug: Option<String>,
     pub(crate) genres: Vec<String>,
+    // Solo anime de AniList; manga y juegos siempre null.
+    pub(crate) season: Option<Season>,
+    // Id de AniList o IGDB como texto.
+    pub(crate) external_id: Option<String>,
+}
+
+impl SearchResult {
+    pub(crate) fn external_ref(&self) -> Option<ExternalRef> {
+        let source = match self.source {
+            "AniList" => ExternalSource::AniList,
+            "IGDB" => ExternalSource::Igdb,
+            _ => return None,
+        };
+        Some(ExternalRef {
+            source,
+            id: self.external_id.clone()?,
+        })
+    }
 }
 
 pub(crate) struct AniListClient {
@@ -159,6 +177,13 @@ fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec<SearchResu
                 .get("english")
                 .filter(|value| truthy(value))
                 .or_else(|| title.get("romaji").filter(|value| truthy(value)));
+            let season = if entry_type == EntryType::Anime {
+                item.get("season")
+                    .and_then(Value::as_str)
+                    .and_then(|season| Season::parse(&season.to_ascii_lowercase()))
+            } else {
+                None
+            };
             results.push(SearchResult {
                 title: optional_string(title)?.unwrap_or_else(|| "Sin título".into()),
                 year: optional_integer(year)?,
@@ -171,6 +196,8 @@ fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec<SearchResu
                     .and_then(decimal_string),
                 slug: None,
                 genres,
+                season,
+                external_id: external_id(item.get("id")),
             });
         }
     }
@@ -318,7 +345,14 @@ fn parse_igdb(item: &Value) -> Option<SearchResult> {
         progress_total: None,
         slug: optional_string(item.get("slug"))?,
         genres,
+        season: None,
+        external_id: external_id(item.get("id")),
     })
+}
+
+fn external_id(value: Option<&Value>) -> Option<String> {
+    // Un id ausente o con otro formato no invalida el resultado: solo se queda sin id.
+    value.and_then(Value::as_u64).map(|id| id.to_string())
 }
 
 fn optional_string(value: Option<&Value>) -> Option<Option<String>> {
@@ -367,5 +401,167 @@ fn truthy(value: &Value) -> bool {
         Value::String(value) => !value.is_empty(),
         Value::Array(value) => !value.is_empty(),
         Value::Object(value) => !value.is_empty(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex as StdMutex};
+
+    use axum::{Json, Router, routing::post};
+    use regex::Regex;
+
+    use super::*;
+    use crate::entry_repository::Season;
+
+    type Requests = Arc<StdMutex<Vec<Value>>>;
+
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        url
+    }
+
+    async fn anilist(body: Value) -> (AniListClient, Requests) {
+        let requests = Requests::default();
+        let app = Router::new().route(
+            "/",
+            post({
+                let requests = requests.clone();
+                move |Json(request): Json<Value>| async move {
+                    requests.lock().unwrap().push(request);
+                    Json(body)
+                }
+            }),
+        );
+        (
+            AniListClient {
+                url: serve(app).await,
+            },
+            requests,
+        )
+    }
+
+    fn asks_for(document: &str, field: &str) -> bool {
+        Regex::new(&format!(r"\b{field}\b"))
+            .unwrap()
+            .is_match(document)
+    }
+
+    #[tokio::test]
+    async fn anilist_anime_results_carry_lowercase_season_and_text_id() {
+        let (client, requests) = anilist(json!({"data": {"Page": {"media": [
+            {"id": 154587, "title": {"english": "Frieren", "romaji": "Sousou no Frieren"},
+             "season": "FALL", "seasonYear": 2023, "episodes": 28, "genres": ["Adventure"],
+             "coverImage": {"large": "https://example.com/frieren.jpg"}},
+            {"id": 21, "title": {"english": null, "romaji": "One Piece"},
+             "seasonYear": 1999, "episodes": null, "genres": []}
+        ]}}}))
+        .await;
+
+        let results = client
+            .search(&Client::new(), "frieren", Some(EntryType::Anime))
+            .await
+            .unwrap();
+
+        assert_eq!(results[0].season, Some(Season::Fall));
+        assert_eq!(results[0].external_id.as_deref(), Some("154587"));
+        assert_eq!(results[1].season, None);
+        assert_eq!(results[1].external_id.as_deref(), Some("21"));
+        let serialized = serde_json::to_value(&results).unwrap();
+        assert_eq!(serialized[0]["season"], "fall");
+        assert_eq!(serialized[0]["external_id"], "154587");
+        assert_eq!(serialized[0]["source"], "AniList");
+        assert!(serialized[1]["season"].is_null());
+
+        let document = requests.lock().unwrap()[0]["query"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(asks_for(&document, "season"), "{document}");
+        assert!(asks_for(&document, "id"), "{document}");
+    }
+
+    #[tokio::test]
+    async fn anilist_combined_search_only_gives_season_to_anime() {
+        let (client, requests) = anilist(json!({"data": {
+            "anime": {"media": [{"id": 1, "title": {"romaji": "Monster"}, "season": "SPRING",
+                                 "seasonYear": 2004, "genres": []}]},
+            "manga": {"media": [{"id": 30001, "title": {"romaji": "Monster"}, "season": "FALL",
+                                 "startDate": {"year": 1994}, "genres": []}]}
+        }}))
+        .await;
+
+        let results = client
+            .search(&Client::new(), "monster", None)
+            .await
+            .unwrap();
+
+        assert_eq!(results[0].entry_type, EntryType::Anime);
+        assert_eq!(results[0].season, Some(Season::Spring));
+        assert_eq!(results[1].entry_type, EntryType::Manga);
+        assert_eq!(results[1].season, None);
+        assert_eq!(results[1].external_id.as_deref(), Some("30001"));
+        let document = requests.lock().unwrap()[0]["query"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(asks_for(&document, "season"), "{document}");
+        assert!(asks_for(&document, "id"), "{document}");
+    }
+
+    #[tokio::test]
+    async fn anilist_unknown_or_missing_season_is_null() {
+        let (client, _) = anilist(json!({"data": {"Page": {"media": [
+            {"id": 2, "title": {"romaji": "A"}, "season": "MONSOON", "genres": []},
+            {"title": {"romaji": "B"}, "season": null, "genres": []}
+        ]}}}))
+        .await;
+
+        let results = client
+            .search(&Client::new(), "a", Some(EntryType::Anime))
+            .await
+            .unwrap();
+
+        assert_eq!(results[0].season, None);
+        assert_eq!(results[1].season, None);
+        assert_eq!(results[1].external_id, None);
+    }
+
+    #[tokio::test]
+    async fn igdb_results_carry_text_id_and_no_season() {
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post(|| async {
+                    Json(json!([
+                        {"id": 1942, "name": "The Witcher 3", "slug": "the-witcher-3",
+                         "genres": [{"name": "Role-playing (RPG)"}]},
+                        {"name": "Sin id"}
+                    ]))
+                }),
+            );
+        let base = serve(app).await;
+        let client = IgdbClient::new(
+            &base,
+            format!("{base}/token"),
+            "client".into(),
+            "secret".into(),
+        );
+
+        let results = client.search(&Client::new(), "witcher").await.unwrap();
+
+        assert_eq!(results[0].external_id.as_deref(), Some("1942"));
+        assert_eq!(results[0].season, None);
+        assert_eq!(results[1].external_id, None);
+        let serialized = serde_json::to_value(&results).unwrap();
+        assert_eq!(serialized[0]["external_id"], "1942");
+        assert!(serialized[0]["season"].is_null());
+        assert_eq!(serialized[0]["source"], "IGDB");
     }
 }
