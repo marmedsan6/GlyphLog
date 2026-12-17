@@ -10,9 +10,9 @@ use crate::{
     auth::{self, JwtVerifier},
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, PROGRESS_LIMIT, unit_label},
     cover::PendingCover,
-    entry_repository::{self, Entry},
+    entry_repository::{self, Entry, EntryType, ExternalSource},
     error::ApiError,
-    external_search::ExternalSearchService,
+    external_search::{ExternalSearchService, StoredCatalogFields},
 };
 
 const TYPE_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar el tipo, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
@@ -70,13 +70,18 @@ pub(crate) async fn create_entry(
     if let Some(cover) = cover {
         cover.keep();
     }
-    if entry.genres.as_deref().is_none_or(Vec::is_empty) {
+    let stored = StoredCatalogFields {
+        season: entry.season.is_some(),
+        external_ref: entry.external_id.is_some(),
+    };
+    let missing_season = entry.r#type == EntryType::Anime && !stored.season;
+    if entry.genres.as_deref().is_none_or(Vec::is_empty) || missing_season || !stored.external_ref {
         let pool = pool.clone();
         let title = entry.title.clone();
         let (id, kind, user_id) = (entry.id, entry.r#type, user.id);
         // El alta ya está confirmada. La búsqueda no retiene una conexión del pool.
         tokio::spawn(async move {
-            if let Some(update) = catalog.enrichment(&title, kind, false).await {
+            if let Some(update) = catalog.enrichment(&title, kind, false, stored).await {
                 let result = async {
                     let mut db = pool.acquire().await?;
                     entry_repository::enrich_owned(&mut db, user_id, id, update).await
@@ -132,6 +137,11 @@ pub(crate) async fn update_owned(
     let entry = entry_repository::find_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let stored_source = entry
+        .external_source
+        .as_deref()
+        .and_then(ExternalSource::parse);
+    data.apply_type_rules(entry.r#type, stored_source)?;
     let kind = data.entry_type.unwrap_or(entry.r#type);
     let fixed_unit = kind.fixed_unit();
     let unit = data.progress_unit.flatten();

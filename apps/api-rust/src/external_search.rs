@@ -42,19 +42,46 @@ pub(crate) struct GamePlaytime {
     playtime_hours: Option<String>,
 }
 
+/// Lo que la entrada ya tiene guardado y el enriquecimiento no debe sobrescribir.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct StoredCatalogFields {
+    pub(crate) season: bool,
+    pub(crate) external_ref: bool,
+}
+
+pub(crate) struct CatalogSettings {
+    pub(crate) anilist_url: String,
+    pub(crate) igdb_base_url: String,
+    pub(crate) twitch_token_url: String,
+    pub(crate) igdb_client_id: String,
+    pub(crate) igdb_client_secret: String,
+    pub(crate) hltb_base_url: String,
+}
+
 impl ExternalSearchService {
     pub(crate) fn from_env() -> Self {
+        Self::new(CatalogSettings {
+            anilist_url: setting("ANILIST_BASE_URL", "https://graphql.anilist.co"),
+            igdb_base_url: setting("IGDB_BASE_URL", "https://api.igdb.com/v4"),
+            twitch_token_url: setting("TWITCH_TOKEN_URL", "https://id.twitch.tv/oauth2/token"),
+            igdb_client_id: setting("IGDB_CLIENT_ID", ""),
+            igdb_client_secret: setting("IGDB_CLIENT_SECRET", ""),
+            hltb_base_url: setting("HLTB_BASE_URL", "https://howlongtobeat.com/"),
+        })
+    }
+
+    pub(crate) fn new(settings: CatalogSettings) -> Self {
         Self {
             anilist: AniListClient {
-                url: setting("ANILIST_BASE_URL", "https://graphql.anilist.co"),
+                url: settings.anilist_url,
             },
             igdb: IgdbClient::new(
-                &setting("IGDB_BASE_URL", "https://api.igdb.com/v4"),
-                setting("TWITCH_TOKEN_URL", "https://id.twitch.tv/oauth2/token"),
-                setting("IGDB_CLIENT_ID", ""),
-                setting("IGDB_CLIENT_SECRET", ""),
+                &settings.igdb_base_url,
+                settings.twitch_token_url,
+                settings.igdb_client_id,
+                settings.igdb_client_secret,
             ),
-            hltb: HltbClient::new(setting("HLTB_BASE_URL", "https://howlongtobeat.com/")),
+            hltb: HltbClient::new(settings.hltb_base_url),
             search_cache: TtlCache::new(1000, HOUR),
             failures: TtlCache::new(1000, MINUTE),
             playtime_cache: TtlCache::new(500, HOUR),
@@ -131,8 +158,10 @@ impl ExternalSearchService {
         title: &str,
         kind: EntryType,
         include_cover: bool,
+        stored: StoredCatalogFields,
     ) -> Option<EntryUpdate> {
         let result = self.exact_match(title, kind).await?;
+        let external_ref = result.external_ref();
         let mut fields = Map::new();
         if !result.genres.is_empty() {
             fields.insert("genres".into(), Value::from(result.genres));
@@ -140,10 +169,17 @@ impl ExternalSearchService {
         if include_cover && let Some(cover) = result.cover_image.filter(|url| !url.is_empty()) {
             fields.insert("cover_image".into(), Value::from(cover));
         }
-        if fields.is_empty() {
-            return None;
+        if let Some(season) = result.season {
+            fields.insert("season".into(), Value::from(season.as_str()));
         }
-        EntryUpdate::parse(Value::Object(fields)).ok()
+        let mut update = EntryUpdate::parse(Value::Object(fields)).ok()?;
+        update.external_ref = external_ref.map(Some);
+        update.keep_unknown_catalog_fields(kind, stored.season, stored.external_ref);
+        let changes_something = update.genres.is_some()
+            || update.cover_image.is_some()
+            || update.season.is_some()
+            || update.external_ref.is_some();
+        changes_something.then_some(update)
     }
 
     pub(crate) async fn exact_match(&self, title: &str, kind: EntryType) -> Option<SearchResult> {
@@ -234,5 +270,155 @@ impl<T: Clone> TtlCache<T> {
                 last_access,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{Json, Router, routing::post};
+    use serde_json::json;
+
+    use super::*;
+    use crate::entry_repository::{ExternalRef, ExternalSource, Season};
+
+    async fn serve(app: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        url
+    }
+
+    async fn service() -> ExternalSearchService {
+        let anilist = serve(Router::new().route(
+            "/",
+            post(|| async {
+                Json(json!({"data": {"Page": {"media": [
+                    {"id": 154587, "title": {"english": "Frieren", "romaji": "Sousou no Frieren"},
+                     "season": "FALL", "seasonYear": 2023, "genres": ["Adventure", "Drama"]}
+                ]}}}))
+            }),
+        ))
+        .await;
+        let igdb = serve(
+            Router::new()
+                .route(
+                    "/token",
+                    post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+                )
+                .route(
+                    "/games",
+                    post(|| async {
+                        Json(json!([{"id": 1942, "name": "The Witcher 3",
+                                     "genres": [{"name": "Role-playing (RPG)"}]}]))
+                    }),
+                ),
+        )
+        .await;
+        ExternalSearchService::new(CatalogSettings {
+            anilist_url: anilist,
+            igdb_base_url: igdb.clone(),
+            twitch_token_url: format!("{igdb}/token"),
+            igdb_client_id: "client".into(),
+            igdb_client_secret: "secret".into(),
+            hltb_base_url: "http://127.0.0.1:9/".into(),
+        })
+    }
+
+    fn anilist_ref(id: &str) -> Option<Option<ExternalRef>> {
+        Some(Some(ExternalRef {
+            source: ExternalSource::AniList,
+            id: id.into(),
+        }))
+    }
+
+    #[tokio::test]
+    async fn anime_enrichment_adds_season_and_external_ref_when_missing() {
+        let service = service().await;
+
+        let update = service
+            .enrichment(
+                "Frieren",
+                EntryType::Anime,
+                false,
+                StoredCatalogFields::default(),
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(update.season, Some(Some(Season::Fall)));
+        assert_eq!(update.external_ref, anilist_ref("154587"));
+        assert_eq!(
+            update.genres,
+            Some(Some(vec!["Adventure".to_owned(), "Drama".to_owned()]))
+        );
+    }
+
+    #[tokio::test]
+    async fn enrichment_never_overwrites_stored_season_or_external_ref() {
+        let service = service().await;
+        let stored = StoredCatalogFields {
+            season: true,
+            external_ref: true,
+        };
+
+        let update = service
+            .enrichment("Frieren", EntryType::Anime, false, stored)
+            .await
+            .unwrap();
+
+        assert_eq!(update.season, None);
+        assert_eq!(update.external_ref, None);
+        assert!(update.genres.is_some());
+    }
+
+    #[tokio::test]
+    async fn manga_and_game_enrichment_add_external_ref_without_season() {
+        let service = service().await;
+
+        let manga = service
+            .enrichment(
+                "Frieren",
+                EntryType::Manga,
+                false,
+                StoredCatalogFields::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(manga.season, None);
+        assert_eq!(manga.external_ref, anilist_ref("154587"));
+
+        let game = service
+            .enrichment(
+                "The Witcher 3",
+                EntryType::Game,
+                false,
+                StoredCatalogFields::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(game.season, None);
+        assert_eq!(
+            game.external_ref,
+            Some(Some(ExternalRef {
+                source: ExternalSource::Igdb,
+                id: "1942".into(),
+            }))
+        );
+    }
+
+    #[tokio::test]
+    async fn enrichment_without_exact_match_changes_nothing() {
+        let service = service().await;
+
+        let update = service
+            .enrichment(
+                "Frieren 2",
+                EntryType::Anime,
+                false,
+                StoredCatalogFields::default(),
+            )
+            .await;
+
+        assert!(update.is_none());
     }
 }

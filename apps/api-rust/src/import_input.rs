@@ -244,6 +244,8 @@ impl ParsedEntry {
             cover_image: None,
             progress_unit,
             progress_total,
+            season: None,
+            external_ref: None,
         })
     }
 }
