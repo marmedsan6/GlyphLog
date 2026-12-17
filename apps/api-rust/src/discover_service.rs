@@ -218,7 +218,6 @@ impl DiscoverService {
 
     /// Listas de la temporada actual que ya estén en caché (frescas o `stale`, hasta 24 h).
     /// Nunca llama a AniList ni espera a una recarga en curso.
-    #[allow(dead_code, reason = "lo usa la capa personal de la portada (/home/*)")]
     pub(crate) fn peek_current_season(&self) -> Option<Cached<SeasonLists>> {
         let current = AnimeSeason::current((self.clock)());
         self.seasons
@@ -226,7 +225,6 @@ impl DiscoverService {
     }
 
     /// Listas de la temporada actual, recargándolas como el endpoint público si hace falta.
-    #[allow(dead_code, reason = "lo usa la capa personal de la portada (/home/*)")]
     pub(crate) async fn current_season(&self) -> Result<Cached<SeasonLists>, Unavailable> {
         let current = AnimeSeason::current((self.clock)());
         self.load_season(current, SeasonPeriod::Current).await
