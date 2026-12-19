@@ -42,7 +42,7 @@ export function RegisterPage() {
     try {
       const response = await registerUser({ email, password })
       login(response.access_token)
-      navigate('/collection')
+      navigate('/')
     } catch (err) {
       if (isAxiosError(err) && err.response?.data?.detail) {
         setError(err.response.data.detail)
