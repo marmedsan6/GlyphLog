@@ -43,7 +43,7 @@ use crate::{
     entry_service,
     error::ApiError,
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
-    glyphai_input, glyphai_service,
+    glyphai_input, glyphai_service, home_service,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
     llm::{JsonLlm, LlmError},
@@ -170,6 +170,8 @@ fn router_with_discover(
         .route("/api/v1/discover/anime-season", get(discover_anime_season))
         .route("/api/v1/discover/manga", get(discover_manga))
         .route("/api/v1/discover/games", get(discover_games))
+        .route("/api/v1/home/me", get(home_me))
+        .route("/api/v1/home/for-you", get(home_for_you))
         .route(
             "/api/v1/ai/chat",
             post(glyphai_chat).layer(DefaultBodyLimit::disable()),
@@ -739,6 +741,26 @@ fn public_json<T: Serialize>(body: T) -> Response {
     ([(header::CACHE_CONTROL, "public, max-age=300")], Json(body)).into_response()
 }
 
+// Capa personal de la portada: con sesión, como `/stats/overview`, y nunca guardada en cachés.
+async fn home_me(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let token = bearer_token(&headers)?;
+    let body = home_service::me(&state.pool, &state.jwt, token, &state.discover).await?;
+    Ok(private_json(body))
+}
+
+async fn home_for_you(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let token = bearer_token(&headers)?;
+    let body = home_service::for_you(&state.pool, &state.jwt, token, &state.discover).await?;
+    Ok(private_json(body))
+}
+
+fn private_json<T: Serialize>(body: T) -> Response {
+    ([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response()
+}
+
 async fn glyphai_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiError> {
     let token = bearer_token(headers)?;
     authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await
@@ -981,3 +1003,7 @@ fn with_entry_id<T>(id: &str, content: Result<T, ApiError>) -> Result<(Uuid, T),
 #[cfg(test)]
 #[path = "discover_http_tests.rs"]
 mod discover_tests;
+
+#[cfg(test)]
+#[path = "home_http_tests.rs"]
+mod home_tests;
