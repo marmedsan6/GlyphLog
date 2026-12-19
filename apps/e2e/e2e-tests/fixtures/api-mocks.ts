@@ -402,3 +402,45 @@ export async function mockDiscover(page: Page, options: DiscoverMockOptions = {}
     });
   });
 }
+
+/**
+ * Mockea GET /api/v1/home/for-you con tres recomendaciones fijas («Para ti»). El resto
+ * de /home/* (p. ej. /home/me) pasa al servidor real.
+ */
+export async function mockForYou(page: Page): Promise<void> {
+  const items = discoverAnime('Para ti', 'fall', 2026)
+    .slice(0, 3)
+    .map((anime, index) => ({ ...anime, id: 7000 + index }));
+
+  await page.route('**/api/v1/home/for-you', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok',
+        favorite_genres: ['Mystery', 'Romance', 'Drama'],
+        items: [
+          {
+            anime: items[0],
+            reason: {
+              kind: 'rated_entry',
+              entry_title: 'Monster',
+              entry_rating: 9,
+              genres: ['Mystery'],
+            },
+          },
+          {
+            anime: items[1],
+            reason: { kind: 'favorite_genres', genres: ['Romance', 'Drama'], score: 8.5 },
+          },
+          {
+            anime: items[2],
+            reason: { kind: 'favorite_genres', genres: ['Action'], score: 8.2 },
+          },
+        ],
+        fetched_at: '2026-12-17T10:00:00Z',
+        stale: false,
+      }),
+    });
+  });
+}
