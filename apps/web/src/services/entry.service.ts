@@ -1,5 +1,6 @@
 import { apiClient } from '@/lib/api-client'
 import type {
+  AnimeSeason,
   EntryCreate,
   EntryResponse,
   EntryUpdateFormData,
@@ -45,7 +46,8 @@ export async function updateEntry(id: string, data: EntryUpdateFormData): Promis
     coverImagePath = data.cover_image
   }
 
-  const body: components['schemas']['EntryUpdate'] = {
+  // `season` solo existe en la API Rust; el esquema generado desde FastAPI no lo trae.
+  const body: components['schemas']['EntryUpdate'] & { season?: AnimeSeason | null } = {
     title: data.title.trim(),
     type: data.type,
     status: data.status,
@@ -57,6 +59,9 @@ export async function updateEntry(id: string, data: EntryUpdateFormData): Promis
 
   if (coverImagePath !== undefined) {
     body.cover_image = coverImagePath
+  }
+  if (data.season !== undefined) {
+    body.season = data.season
   }
 
   const response = await apiClient.put<EntryResponse>(`/entries/${id}`, body)
@@ -155,6 +160,14 @@ export async function createEntry(data: EntryCreate): Promise<EntryResponse> {
   }
   if (data.progress_total != null) {
     formData.append('progress_total', String(data.progress_total))
+  }
+  if (data.season != null) {
+    formData.append('season', data.season)
+  }
+  // La API exige el origen y el id juntos.
+  if (data.external_source != null && data.external_id != null) {
+    formData.append('external_source', data.external_source)
+    formData.append('external_id', data.external_id)
   }
 
   if (data.cover_image != null) {

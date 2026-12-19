@@ -8,6 +8,7 @@ import { env } from '@/lib/env'
 import { queryClient } from '@/lib/query-client'
 import { ProtectedRoute } from '@/components/shared/protected-route'
 import { AppLayout } from '@/components/shared/app-layout'
+import { HomeFrame } from '@/pages/home/home-frame'
 
 const HomePage = lazy(async () => ({ default: (await import('@/pages/home/home.page')).HomePage }))
 const LoginPage = lazy(async () => ({
@@ -70,7 +71,9 @@ function withGlyphAI(page: ReactElement): ReactElement {
 
 const router = createBrowserRouter([
   // ── Rutas públicas ─────────────────────────────────────────────────────────
-  { path: '/', element: <HomePage /> },
+  // La portada es pública. HomeFrame la enmarca con AppLayout si hay sesión y con
+  // una cabecera propia si no; nunca redirige.
+  { element: <HomeFrame />, children: [{ path: '/', element: <HomePage /> }] },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/privacy', element: <PrivacyPage /> },

@@ -16,6 +16,7 @@ import {
   ExternalSearchAutocomplete,
   type EntryFormValues,
   type ProgressTotalSource,
+  type SelectedExternalRef,
 } from '@/components/shared/entry-form'
 
 export function CreateEntryPage() {
@@ -25,6 +26,7 @@ export function CreateEntryPage() {
   const [remoteCoverUrl, setRemoteCoverUrl] = useState<string | null>(null)
   const [isAutocompleted, setIsAutocompleted] = useState(false)
   const [progressTotalSource, setProgressTotalSource] = useState<ProgressTotalSource | null>(null)
+  const [externalRef, setExternalRef] = useState<SelectedExternalRef | null>(null)
   const [imageError, setImageError] = useState<string | null>(null)
   const [apiError, setApiError] = useState<string | null>(null)
 
@@ -38,6 +40,7 @@ export function CreateEntryPage() {
       year: '',
       notes: '',
       progress_total: '',
+      season: '',
     },
   })
 
@@ -59,9 +62,17 @@ export function CreateEntryPage() {
       return
     }
 
+    const title = values.title.trim()
+    // El id del catálogo solo vale para lo que se eligió: si el usuario cambió
+    // después el título o el tipo, ya no describe la misma obra.
+    const catalogRef =
+      externalRef && externalRef.title.trim() === title && externalRef.type === values.type
+        ? externalRef
+        : null
+
     try {
       await createEntryAsync({
-        title: values.title.trim(),
+        title,
         type: values.type,
         status: values.status,
         rating: values.rating ? parseFloat(values.rating) : null,
@@ -70,6 +81,9 @@ export function CreateEntryPage() {
         progress_unit: FIXED_PROGRESS_UNIT[values.type],
         progress_total: values.progress_total ? parseFloat(values.progress_total) : null,
         cover_image: coverImage || remoteCoverUrl,
+        season: values.type === 'anime' && values.season ? values.season : null,
+        external_source: catalogRef?.source ?? null,
+        external_id: catalogRef?.id ?? null,
       })
       navigate('/collection')
     } catch (err) {
@@ -107,6 +121,7 @@ export function CreateEntryPage() {
                 isAutocompleted={isAutocompleted}
                 setIsAutocompleted={setIsAutocompleted}
                 onProgressTotalSource={setProgressTotalSource}
+                onSelectExternalRef={setExternalRef}
               />
 
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-[220px_1fr]">

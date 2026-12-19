@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { uploadCoverImage, updateEntry, updateProgress } from './entry.service'
+import { createEntry, uploadCoverImage, updateEntry, updateProgress } from './entry.service'
 import { apiClient } from '@/lib/api-client'
 import type { EntryResponse, EntryUpdateFormData } from '@/types'
 
@@ -20,6 +20,9 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     notes: 'Notas',
     cover_image: null,
     genres: null,
+    season: null,
+    external_source: null,
+    external_id: null,
     progress_unit: null,
     progress_total: null,
     current_progress: null,
@@ -122,6 +125,88 @@ describe('updateEntry', () => {
   })
 })
 
+describe('updateEntry season', () => {
+  beforeEach(() => {
+    mockPost.mockReset()
+    mockPut.mockReset()
+    mockPut.mockResolvedValue({ data: makeEntry() })
+  })
+
+  it('sends the chosen season', async () => {
+    await updateEntry('entry-1', makeFormData({ season: 'fall' }))
+
+    expect(mockPut).toHaveBeenCalledWith(
+      '/entries/entry-1',
+      expect.objectContaining({ season: 'fall' })
+    )
+  })
+
+  it('sends season null to clear it', async () => {
+    await updateEntry('entry-1', makeFormData({ season: null }))
+
+    const [, body] = mockPut.mock.calls[0]
+    expect(body).toHaveProperty('season', null)
+  })
+
+  it('omits season when the form does not set it', async () => {
+    await updateEntry('entry-1', makeFormData())
+
+    const [, body] = mockPut.mock.calls[0]
+    expect(body).not.toHaveProperty('season')
+  })
+})
+
+describe('createEntry', () => {
+  beforeEach(() => {
+    mockPost.mockReset()
+    mockPost.mockResolvedValue({ data: makeEntry() })
+  })
+
+  function sentForm(): FormData {
+    const [, form] = mockPost.mock.calls[0]
+    return form as FormData
+  }
+
+  it('sends season and the external id in the multipart', async () => {
+    await createEntry({
+      title: 'Frieren',
+      type: 'anime',
+      status: 'plan_to_watch',
+      season: 'fall',
+      external_source: 'anilist',
+      external_id: '154587',
+    })
+
+    const form = sentForm()
+    expect(form.get('season')).toBe('fall')
+    expect(form.get('external_source')).toBe('anilist')
+    expect(form.get('external_id')).toBe('154587')
+  })
+
+  it('omits season and the external id when they are not set', async () => {
+    await createEntry({ title: 'Berserk', type: 'manga', status: 'watching', season: null })
+
+    const form = sentForm()
+    expect(form.has('season')).toBe(false)
+    expect(form.has('external_source')).toBe(false)
+    expect(form.has('external_id')).toBe(false)
+  })
+
+  it('never sends half of the external id', async () => {
+    await createEntry({
+      title: 'Berserk',
+      type: 'manga',
+      status: 'watching',
+      external_source: 'anilist',
+      external_id: null,
+    })
+
+    const form = sentForm()
+    expect(form.has('external_source')).toBe(false)
+    expect(form.has('external_id')).toBe(false)
+  })
+})
+
 describe('updateProgress', () => {
   beforeEach(() => {
     mockPost.mockReset()
@@ -145,4 +230,3 @@ describe('updateProgress', () => {
     expect(result).toEqual(response)
   })
 })
-

@@ -8,8 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { bgOpacity, hoverBgOpacity } from '@/lib/tailwind-opacity'
-import type { EntryFormValues, ProgressTotalSource } from './entry-form-schema'
-import type { EntryType, ExternalSearchResult } from '@/types'
+import type { EntryFormValues, ProgressTotalSource, SelectedExternalRef } from './entry-form-schema'
+import type { EntryType, ExternalSearchResult, ExternalSource } from '@/types'
 
 interface ExternalSearchAutocompleteProps {
   onSelectCover: (url: string | null) => void
@@ -17,6 +17,18 @@ interface ExternalSearchAutocompleteProps {
   isAutocompleted: boolean
   setIsAutocompleted: (val: boolean) => void
   onProgressTotalSource?: (source: ProgressTotalSource | null) => void
+  onSelectExternalRef?: (ref: SelectedExternalRef | null) => void
+}
+
+const EXTERNAL_SOURCES: Record<string, ExternalSource> = {
+  AniList: 'anilist',
+  IGDB: 'igdb',
+}
+
+function toExternalRef(item: ExternalSearchResult): SelectedExternalRef | null {
+  const source = EXTERNAL_SOURCES[item.source]
+  if (!source || !item.external_id) return null
+  return { source, id: item.external_id, title: item.title, type: item.type }
 }
 
 export function ExternalSearchAutocomplete({
@@ -25,6 +37,7 @@ export function ExternalSearchAutocomplete({
   isAutocompleted,
   setIsAutocompleted,
   onProgressTotalSource,
+  onSelectExternalRef,
 }: ExternalSearchAutocompleteProps) {
   const { setValue } = useFormContext<EntryFormValues>()
   const [searchQuery, setSearchQuery] = useState('')
@@ -73,6 +86,10 @@ export function ExternalSearchAutocomplete({
     setValue('title', item.title, { shouldValidate: true })
     setValue('type', item.type, { shouldValidate: true })
     setValue('year', item.year ? String(item.year) : '', { shouldValidate: true })
+    setValue('season', item.type === 'anime' ? (item.season ?? '') : '', {
+      shouldValidate: true,
+    })
+    onSelectExternalRef?.(toExternalRef(item))
 
     // Auto-rellenar portada remota
     onSelectCover(item.cover_image || null)
@@ -121,6 +138,8 @@ export function ExternalSearchAutocomplete({
     setValue('title', '')
     setValue('year', '')
     setValue('progress_total', '')
+    setValue('season', '')
+    onSelectExternalRef?.(null)
     onClearCover()
     onProgressTotalSource?.(null)
   }

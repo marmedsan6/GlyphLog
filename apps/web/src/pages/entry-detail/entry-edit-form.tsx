@@ -42,6 +42,7 @@ export function EntryEditForm({ entry, onSubmit, onCancel, isSubmitting }: Entry
       year: entry.year?.toString() ?? '',
       notes: entry.notes ?? '',
       progress_total: entry.progress_total?.toString() ?? '',
+      season: entry.season ?? '',
     },
   })
 
@@ -55,6 +56,7 @@ export function EntryEditForm({ entry, onSubmit, onCancel, isSubmitting }: Entry
       year: entry.year?.toString() ?? '',
       notes: entry.notes ?? '',
       progress_total: entry.progress_total?.toString() ?? '',
+      season: entry.season ?? '',
     })
     setKeepCoverImage(true)
     setSelectedImage(null)

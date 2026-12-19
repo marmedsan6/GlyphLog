@@ -264,3 +264,183 @@ export async function mockAvatarDelete(page: Page): Promise<void> {
     });
   });
 }
+
+/** Estado HTTP que devuelve cada endpoint de descubrimiento en `mockDiscover`. */
+export interface DiscoverMockOptions {
+  seasonStatus?: number;
+  mangaStatus?: number;
+  gamesStatus?: number;
+}
+
+function discoverAnime(prefix: string, season: string, year: number) {
+  return Array.from({ length: 9 }, (_, index) => ({
+    id: (season === 'fall' ? 1000 : 5000) + index,
+    title: `${prefix} serie ${index + 1}`,
+    title_english: `${prefix} serie ${index + 1}`,
+    title_romaji: null,
+    cover_url: null,
+    cover_color: '#7a3b2a',
+    score: 8.2,
+    popularity: 90000 - index * 1000,
+    episodes: 12,
+    studio: 'Studio Kiln',
+    genres: ['Action', 'Sci-Fi'],
+    season,
+    season_year: year,
+    status: 'RELEASING',
+    next_episode: null,
+  }));
+}
+
+/**
+ * Mockea GET /api/v1/discover/{anime-season,manga,games} con datos fijos: temporada
+ * actual «Otoño 2026» y siguiente «Invierno 2027», dos listas de manga y dos periodos
+ * de juegos. Con `*Status` distinto de 200, ese endpoint responde con ese error.
+ */
+export async function mockDiscover(page: Page, options: DiscoverMockOptions = {}): Promise<void> {
+  const meta = { fetched_at: '2026-12-17T10:00:00Z', stale: false };
+  const current = discoverAnime('Otoño', 'fall', 2026);
+
+  await page.route('**/api/v1/discover/**', async (route) => {
+    const url = new URL(route.request().url());
+    const endpoint = url.pathname.split('/').pop();
+    const param = [...url.searchParams.values()][0];
+    const status =
+      endpoint === 'anime-season'
+        ? options.seasonStatus
+        : endpoint === 'manga'
+          ? options.mangaStatus
+          : endpoint === 'games'
+            ? options.gamesStatus
+            : undefined;
+
+    if (status && status !== 200) {
+      await route.fulfill({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify({ detail: 'No disponible' }),
+      });
+      return;
+    }
+
+    let body: unknown;
+    if (endpoint === 'anime-season') {
+      body =
+        param === 'next'
+          ? {
+              period: 'next',
+              season: 'winter',
+              year: 2027,
+              total: 9,
+              items: discoverAnime('Invierno', 'winter', 2027),
+              stats: null,
+              ...meta,
+            }
+          : {
+              period: 'current',
+              season: 'fall',
+              year: 2026,
+              total: 50,
+              items: current,
+              stats: {
+                sample_size: 50,
+                genres: [
+                  { name: 'Action', count: 26 },
+                  { name: 'Sci-Fi', count: 8 },
+                ],
+                top_rated: current.slice(0, 3),
+              },
+              ...meta,
+            };
+    } else if (endpoint === 'manga') {
+      body = {
+        list: param ?? 'trending',
+        items: [
+          {
+            id: 2001,
+            title: param === 'new' ? 'Fresh Start' : 'Paper Crane',
+            title_english: null,
+            title_romaji: null,
+            cover_url: null,
+            cover_color: '#35506a',
+            score: 8.4,
+            genres: ['Drama'],
+            chapters: 120,
+            year: 2024,
+          },
+        ],
+        ...meta,
+      };
+    } else if (endpoint === 'games') {
+      body = {
+        window: param ?? 'month',
+        from: '2026-12-01',
+        to: '2027-01-01',
+        items: [
+          {
+            id: 3001,
+            title: 'Ember & Iron',
+            slug: null,
+            cover_url: null,
+            release_date: '2026-12-04',
+            year: 2026,
+            platforms: ['PS5', 'PC'],
+            hypes: 18400,
+            genres: [],
+          },
+        ],
+        ...meta,
+      };
+    } else {
+      await route.fallback();
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(body),
+    });
+  });
+}
+
+/**
+ * Mockea GET /api/v1/home/for-you con tres recomendaciones fijas («Para ti»). El resto
+ * de /home/* (p. ej. /home/me) pasa al servidor real.
+ */
+export async function mockForYou(page: Page): Promise<void> {
+  const items = discoverAnime('Para ti', 'fall', 2026)
+    .slice(0, 3)
+    .map((anime, index) => ({ ...anime, id: 7000 + index }));
+
+  await page.route('**/api/v1/home/for-you', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        status: 'ok',
+        favorite_genres: ['Mystery', 'Romance', 'Drama'],
+        items: [
+          {
+            anime: items[0],
+            reason: {
+              kind: 'rated_entry',
+              entry_title: 'Monster',
+              entry_rating: 9,
+              genres: ['Mystery'],
+            },
+          },
+          {
+            anime: items[1],
+            reason: { kind: 'favorite_genres', genres: ['Romance', 'Drama'], score: 8.5 },
+          },
+          {
+            anime: items[2],
+            reason: { kind: 'favorite_genres', genres: ['Action'], score: 8.2 },
+          },
+        ],
+        fetched_at: '2026-12-17T10:00:00Z',
+        stale: false,
+      }),
+    });
+  });
+}

@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Bot, ChevronDown, Compass, Library, LogOut, Menu, Plus, User } from 'lucide-react'
+import { Bot, ChevronDown, Compass, House, Library, LogOut, Menu, Plus, User } from 'lucide-react'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { PageSkeleton } from '@/components/shared/page-skeleton'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
@@ -24,6 +24,7 @@ import { cn } from '@/lib/utils'
 // Sidebar fija en escritorio (look estantería) + topbar slim con búsqueda global.
 // En móvil, la navegación vive en un cajón lateral (Dialog).
 const NAV_ITEMS = [
+  { to: '/', label: 'Inicio', icon: House },
   { to: '/collection', label: 'Colección', icon: Library },
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
@@ -82,7 +83,7 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
             <NavLink
               key={item.to}
               to={item.to}
-              end={item.to === '/collection'}
+              end={item.to === '/' || item.to === '/collection'}
               onClick={onNavigate}
               className={navLinkClass}
             >
