@@ -23,7 +23,12 @@ export function MangaSection() {
   return (
     <section aria-labelledby="home-manga-heading" className="mt-16">
       <SectionHeader id="home-manga-heading" title="Lo que más se lee">
-        <SectionSwitch label="Lista de manga" options={LIST_OPTIONS} value={list} onChange={setList} />
+        <SectionSwitch
+          label="Lista de manga"
+          options={LIST_OPTIONS}
+          value={list}
+          onChange={setList}
+        />
         <span className="ml-auto">
           <ExternalLink href="https://anilist.co/search/manga/trending">Ver más manga</ExternalLink>
         </span>
