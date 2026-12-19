@@ -7,7 +7,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
-    entry_repository::{EntryType, serialize_timestamp},
+    entry_repository::{EntryType, ExternalSource, serialize_timestamp},
     progress::ProgressUnit,
 };
 
@@ -79,9 +79,15 @@ pub(crate) async fn reset_entry(
     unit: ProgressUnit,
     total: Option<Decimal>,
 ) -> Result<(), sqlx::Error> {
+    // Al cambiar de tipo, la temporada solo se conserva en anime y el id externo
+    // solo si su origen sigue correspondiendo (anime y manga en AniList, juegos en IGDB).
     sqlx::query(
         "UPDATE entries SET current_progress = 0, type = $3, progress_unit = $4,
-            progress_total = $5, updated_at = now()
+            progress_total = $5,
+            season = CASE WHEN $3 = 'anime'::entry_type THEN season END,
+            external_source = CASE WHEN external_source = $6 THEN external_source END,
+            external_id = CASE WHEN external_source = $6 THEN external_id END,
+            updated_at = now()
          WHERE id = $1 AND user_id = $2",
     )
     .bind(entry_id)
@@ -89,6 +95,7 @@ pub(crate) async fn reset_entry(
     .bind(entry_type)
     .bind(unit)
     .bind(total)
+    .bind(ExternalSource::for_type(entry_type).as_str())
     .execute(db)
     .await?;
     Ok(())
