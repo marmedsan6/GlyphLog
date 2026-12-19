@@ -36,15 +36,18 @@ interface HomeNoticeProps {
 }
 
 // La región `status` existe siempre para que el lector de pantalla anuncie el aviso
-// al rellenarla. Se cierra sola, salvo mientras el puntero o el foco están dentro.
+// al rellenarla. Un aviso sin enlace se cierra solo (salvo con el puntero o el foco
+// dentro); uno con enlace se queda hasta que se cierra con la X, para dar tiempo a
+// llegar a él con el teclado.
 function HomeNotice({ notice, onClose }: HomeNoticeProps) {
   const timer = useRef<number>()
 
   const stopTimer = useCallback(() => window.clearTimeout(timer.current), [])
+  const closesByItself = notice != null && notice.link == null
   const startTimer = useCallback(() => {
     window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(onClose, NOTICE_DURATION_MS)
-  }, [onClose])
+    if (closesByItself) timer.current = window.setTimeout(onClose, NOTICE_DURATION_MS)
+  }, [onClose, closesByItself])
 
   useEffect(() => {
     if (notice) startTimer()

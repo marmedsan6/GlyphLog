@@ -9,7 +9,10 @@ interface SectionErrorProps {
 
 export function SectionError({ what, onRetry }: SectionErrorProps) {
   return (
-    <div className="flex flex-wrap items-center gap-4 rounded-[4px] border border-border bg-card px-4 py-3 text-sm">
+    <div
+      role="alert"
+      className="flex flex-wrap items-center gap-4 rounded-[4px] border border-border bg-card px-4 py-3 text-sm"
+    >
       <p>No hemos podido cargar {what}.</p>
       <Button type="button" variant="outline" size="sm" onClick={onRetry}>
         Reintentar
@@ -19,12 +22,14 @@ export function SectionError({ what, onRetry }: SectionErrorProps) {
 }
 
 export function SkeletonBlock({ className }: { className?: string }) {
-  return <div aria-hidden="true" className={cn('animate-pulse rounded-[3px] bg-muted', className)} />
+  return (
+    <div aria-hidden="true" className={cn('animate-pulse rounded-[3px] bg-muted', className)} />
+  )
 }
 
 export function SectionLoading({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div aria-busy="true" aria-label={label}>
+    <div role="status" aria-busy="true" aria-label={label}>
       {children}
     </div>
   )

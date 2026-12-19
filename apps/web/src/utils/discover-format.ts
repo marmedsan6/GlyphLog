@@ -4,7 +4,6 @@ const scoreFormat = new Intl.NumberFormat('es-ES', {
   minimumFractionDigits: 1,
   maximumFractionDigits: 1,
 })
-const countFormat = new Intl.NumberFormat('es-ES')
 
 const MONTHS = [
   'enero',
@@ -33,9 +32,13 @@ export function formatScore(score: number): string {
   return scoreFormat.format(score)
 }
 
-// Separador de miles de es-ES: 18400 → «18.400».
+// Recuentos enteros con punto de miles: 18400 → «18.400». Se agrupa a mano porque
+// Intl con es-ES deja sin agrupar las cuatro cifras («9800») y `useGrouping: 'always'`
+// no está en los tipos ES2020 del proyecto; así «9.800» y «18.400» se leen igual.
 export function formatCount(value: number): string {
-  return countFormat.format(value)
+  return Math.round(value)
+    .toString()
+    .replace(/\B(?=(\d{3})+(?!\d))/g, '.')
 }
 
 // «PS5 y PC», «PC, PS5 y Xbox». Se une a mano para que siempre sea «y».

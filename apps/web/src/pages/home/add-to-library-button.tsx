@@ -21,7 +21,10 @@ function addedKey(entry: EntryCreate): string {
 
 const textClass =
   'rounded-[2px] text-[12.5px] font-semibold text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:no-underline'
-const addedTextClass = 'text-[oklch(var(--chart-5))] disabled:opacity-100'
+// Verde de «Añadido» con 4,5:1 o más sobre fondo y tarjeta en los dos temas
+// (claro unos 5,6:1, oscuro unos 7,3:1). --chart-5 no sirve: en oscuro es morado.
+const addedTextClass =
+  'text-[oklch(0.48_0.12_145)] dark:text-[oklch(0.72_0.13_145)] disabled:opacity-100'
 
 export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToLibraryButtonProps) {
   const { isAuthenticated } = useAuth()
@@ -54,6 +57,9 @@ export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToL
   }
 
   const text = added ? ADDED_LABEL : label
+  // El texto visible («Añadir») es igual en toda la cuadrícula; el nombre accesible
+  // dice además qué obra se añade.
+  const accessibleName = `${text}: ${entry.title}`
   const disabled = added || createEntry.isPending
 
   if (appearance === 'button') {
@@ -64,6 +70,7 @@ export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToL
         onClick={handleClick}
         disabled={disabled}
         aria-busy={createEntry.isPending}
+        aria-label={accessibleName}
         className={cn(added && addedTextClass)}
       >
         {text}
@@ -77,6 +84,7 @@ export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToL
       onClick={handleClick}
       disabled={disabled}
       aria-busy={createEntry.isPending}
+      aria-label={accessibleName}
       className={cn(textClass, added && addedTextClass)}
     >
       {text}

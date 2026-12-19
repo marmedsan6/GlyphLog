@@ -53,7 +53,8 @@ export class HomePage extends BasePage {
   }
 
   get firstGridAddButton() {
-    return this.seasonSection.getByRole('button', { name: 'Añadir', exact: true }).first();
+    // El nombre accesible es «Añadir: <obra>»; el texto visible, solo «Añadir».
+    return this.seasonSection.getByRole('button', { name: /^Añadir: / }).first();
   }
 
   get mangaSection() {
