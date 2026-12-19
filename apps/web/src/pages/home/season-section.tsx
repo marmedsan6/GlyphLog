@@ -12,6 +12,7 @@ import {
 } from '@/utils/discover-format'
 import { getGenreLabel } from '@/utils/genre-labels'
 import { getSeasonLabel, SEASON_LABELS } from '@/utils/season-labels'
+import { animeLibraryRef } from '@/utils/title-match'
 import { DiscoverItem } from './discover-item'
 import { SeasonFeature } from './season-feature'
 import { ExternalLink, SectionError, SectionLoading, SkeletonBlock } from './section-states'
@@ -119,6 +120,7 @@ function SeasonContent({ data }: { data: AnimeSeasonResponse }) {
                   score={item.score}
                   detail={gridDetail(item)}
                   entry={animeToEntry(item)}
+                  libraryRef={animeLibraryRef(item)}
                   addLabel={isCurrent ? 'Añadir' : 'Añadir a pendientes'}
                 />
               </li>

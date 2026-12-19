@@ -73,6 +73,38 @@ export class HomePage extends BasePage {
     return this.page.getByRole('region', { name: 'Para ti' });
   }
 
+  /** Elemento de la cuadrícula de temporada por su título visible. */
+  seasonGridItem(title: string) {
+    return this.seasonGridItems.filter({ has: this.page.getByText(title, { exact: true }) });
+  }
+
+  get continuingSection() {
+    return this.page.getByRole('region', { name: 'Sigues viendo' });
+  }
+
+  get continuingCards() {
+    return this.continuingSection
+      .getByRole('list', { name: 'Series en curso' })
+      .getByRole('listitem');
+  }
+
+  /** Barras de «Tu ritmo»: una por semana, con su etiqueta accesible. */
+  get paceBars() {
+    return this.statsSection
+      .getByRole('list', { name: 'Episodios por semana' })
+      .getByRole('img');
+  }
+
+  get forYouCards() {
+    return this.forYouSection
+      .getByRole('list', { name: 'Recomendaciones' })
+      .getByRole('listitem');
+  }
+
+  get askGlyphAILink() {
+    return this.forYouSection.getByRole('link', { name: 'Pedir más a GlyphAI' });
+  }
+
   get accountNotice() {
     return this.page
       .getByRole('status')
