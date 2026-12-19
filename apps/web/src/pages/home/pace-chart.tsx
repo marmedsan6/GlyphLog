@@ -58,7 +58,7 @@ function PaceBars({ weeks }: { weeks: WeekPace[] }) {
                 aria-label={label}
                 title={label}
                 className="w-full rounded-t-[4px] bg-primary hover:opacity-75"
-                style={{ height: max > 0 ? `${(week.episodes / max) * 100}%` : '0%' }}
+                style={{ height: barHeight(week, max) }}
               />
             </li>
           )
@@ -84,4 +84,11 @@ function PaceBars({ weeks }: { weeks: WeekPace[] }) {
       </div>
     </>
   )
+}
+
+// La altura sigue los episodios (D-15). Una semana con capítulos u horas pero sin episodios
+// lleva una barra mínima para que no parezca vacía.
+function barHeight(week: WeekPace, max: number): string {
+  if (max > 0 && week.episodes > 0) return `${(week.episodes / max) * 100}%`
+  return week.chapters > 0 || week.hours > 0 ? '3px' : '0%'
 }

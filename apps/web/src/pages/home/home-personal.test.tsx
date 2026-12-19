@@ -316,6 +316,20 @@ describe('«Tu ritmo»', () => {
     expect(stats.queryByRole('link', { name: 'Crear cuenta' })).not.toBeInTheDocument()
   })
 
+  it('a week with chapters or hours but no episodes still gets a visible bar', async () => {
+    routes['home/me'] = () =>
+      makeHomeMe({
+        pace: { weeks: makeWeeks([{ episodes: 4 }, { chapters: 12 }, {}, {}, {}, {}, {}, {}]) },
+      })
+    renderHome({ authenticated: true })
+    const stats = region('La temporada en cifras')
+
+    const bars = await stats.findAllByRole('img', { name: /^Semana del / })
+    expect(bars[0]).toHaveStyle({ height: '100%' })
+    expect(bars[1]).toHaveStyle({ height: '3px' })
+    expect(bars[2]).toHaveStyle({ height: '0%' })
+  })
+
   it('CA-46: with every week at zero shows the empty message', async () => {
     renderHome({ authenticated: true })
     const stats = region('La temporada en cifras')
