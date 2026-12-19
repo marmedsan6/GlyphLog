@@ -1,6 +1,7 @@
-import { useFormContext } from 'react-hook-form'
+import { useFormContext, useWatch } from 'react-hook-form'
 import { Input } from '@/components/ui/input'
 import { bgOpacity } from '@/lib/tailwind-opacity'
+import { SEASON_OPTIONS } from '@/utils/season-labels'
 import { FormControl, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import {
   ENTRY_NOTES_MAX_LENGTH,
@@ -17,6 +18,8 @@ interface OptionalFieldsProps {
 
 export function OptionalFields({ disabledYear = false }: OptionalFieldsProps) {
   const { control } = useFormContext<EntryFormValues>()
+  // La temporada solo existe en anime: el selector desaparece con los demás tipos.
+  const type = useWatch({ control, name: 'type' })
 
   return (
     <div className="mt-2 border-t border-border pt-4">
@@ -71,6 +74,33 @@ export function OptionalFields({ disabledYear = false }: OptionalFieldsProps) {
               </FormItem>
             )}
           />
+
+          {type === 'anime' && (
+            <FormField
+              control={control}
+              name="season"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Temporada</FormLabel>
+                  <FormControl>
+                    <select
+                      className="w-full rounded-md border border-input bg-background px-3 py-2"
+                      {...field}
+                      value={field.value ?? ''}
+                    >
+                      <option value="">Sin temporada</option>
+                      {SEASON_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
         </div>
 
         <FormField

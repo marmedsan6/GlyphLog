@@ -1,5 +1,5 @@
 export { entryFormSchema, FIXED_PROGRESS_UNIT } from './entry-form-schema'
-export type { EntryFormValues, ProgressTotalSource } from './entry-form-schema'
+export type { EntryFormValues, ProgressTotalSource, SelectedExternalRef } from './entry-form-schema'
 export { EntryFormFields } from './entry-form-fields'
 export { EntryTypeSelect } from './entry-type-select'
 export { EntryStatusSelect } from './entry-status-select'

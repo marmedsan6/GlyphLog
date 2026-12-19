@@ -20,13 +20,25 @@ export type EntryType = components['schemas']['EntryType']
 export type EntryStatus = components['schemas']['EntryStatus']
 export type ProgressUnit = components['schemas']['ProgressUnit']
 
-export type EntryResponse = components['schemas']['EntryResponse']
+// Temporada de emisión de AniList y origen del id externo. Solo existen en la API
+// Rust, así que se añaden a mano sobre los tipos generados desde FastAPI.
+export type AnimeSeason = 'winter' | 'spring' | 'summer' | 'fall'
+export type ExternalSource = 'anilist' | 'igdb'
+
+export type EntryResponse = components['schemas']['EntryResponse'] & {
+  season: AnimeSeason | null
+  external_source: ExternalSource | null
+  external_id: string | null
+}
 export type EntryListItem = components['schemas']['EntryListItem']
 export type PaginatedEntryResponse = components['schemas']['PaginatedEntryResponse']
 export type SortField = components['schemas']['SortField']
 export type SortOrder = components['schemas']['SortOrder']
-export type ExternalSearchResult = components['schemas']['ExternalSearchResult']
-export type ExternalSearchResponse = components['schemas']['ExternalSearchResponse']
+export type ExternalSearchResult = components['schemas']['ExternalSearchResult'] & {
+  season: AnimeSeason | null
+  external_id: string | null
+}
+export type ExternalSearchResponse = { results: ExternalSearchResult[] }
 export type GamePlaytimeResponse = components['schemas']['GamePlaytimeResponse']
 
 export type User = components['schemas']['UserResponse']
@@ -57,6 +69,9 @@ export interface EntryCreate {
   progress_unit?: ProgressUnit | null
   progress_total?: number | null
   cover_image?: File | string | null
+  season?: AnimeSeason | null
+  external_source?: ExternalSource | null
+  external_id?: string | null
 }
 
 // Entry es un alias de la respuesta de la API para uso interno del frontend.
@@ -78,4 +93,6 @@ export interface EntryUpdateFormData {
   notes: string | null
   progress_total: string | null
   cover_image?: File | null
+  // undefined: no se envía; null: borra la temporada.
+  season?: AnimeSeason | null
 }
