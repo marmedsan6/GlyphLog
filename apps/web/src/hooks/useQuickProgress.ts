@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { updateProgress } from '@/services/entry.service'
 import type { EntryResponse, PaginatedEntryResponse } from '@/types'
 import { ENTRIES_QUERY_KEY } from './useEntries'
+import { HOME_ME_QUERY_KEY } from './useHome'
 
 interface QuickProgressVariables {
   entryId: string
@@ -78,6 +79,7 @@ export function useQuickProgress() {
       // Invalidar para sincronizar
       void queryClient.invalidateQueries({ queryKey: ['entry', variables.entryId] })
       void queryClient.invalidateQueries({ queryKey: [ENTRIES_QUERY_KEY] })
+      void queryClient.invalidateQueries({ queryKey: HOME_ME_QUERY_KEY })
     },
   })
 }

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { resetProgress } from '@/services/entry.service'
 import type { EntryResponse, EntryType } from '@/types'
 import { ENTRIES_QUERY_KEY } from './useEntries'
+import { HOME_ME_QUERY_KEY } from './useHome'
 import { PROGRESS_HISTORY_QUERY_KEY } from './useProgressHistory'
 
 export interface ResetProgressVariables {
@@ -18,6 +19,7 @@ export function useResetProgress(entryId: string) {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['entry', entryId] })
       await queryClient.invalidateQueries({ queryKey: [ENTRIES_QUERY_KEY] })
+      await queryClient.invalidateQueries({ queryKey: HOME_ME_QUERY_KEY })
       await queryClient.invalidateQueries({ queryKey: [PROGRESS_HISTORY_QUERY_KEY, entryId] })
     },
   })

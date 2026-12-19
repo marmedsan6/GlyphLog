@@ -1,4 +1,4 @@
-import type { EntryType, ExternalSource } from '@/types'
+import type { EntryType } from '@/types'
 import type { DiscoverAnimeItem, DiscoverGameItem, DiscoverMangaItem } from '@/types/discover'
 import type { HomeMeResponse } from '@/types/home'
 
@@ -18,7 +18,6 @@ export function normalizeTitle(title: string): string {
 
 // Lo necesario de un elemento del catálogo para saber si ya está en la biblioteca.
 export interface LibraryRef {
-  source: ExternalSource
   type: EntryType
   id: number
   titles: (string | null)[]
@@ -65,7 +64,6 @@ export function isInLibrary(index: LibraryIndex, ref: LibraryRef): boolean {
 
 export function animeLibraryRef(item: DiscoverAnimeItem): LibraryRef {
   return {
-    source: 'anilist',
     type: 'anime',
     id: item.id,
     titles: [item.title_english, item.title_romaji],
@@ -74,7 +72,6 @@ export function animeLibraryRef(item: DiscoverAnimeItem): LibraryRef {
 
 export function mangaLibraryRef(item: DiscoverMangaItem): LibraryRef {
   return {
-    source: 'anilist',
     type: 'manga',
     id: item.id,
     titles: [item.title_english, item.title_romaji],
@@ -82,5 +79,5 @@ export function mangaLibraryRef(item: DiscoverMangaItem): LibraryRef {
 }
 
 export function gameLibraryRef(item: DiscoverGameItem): LibraryRef {
-  return { source: 'igdb', type: 'game', id: item.id, titles: [item.title] }
+  return { type: 'game', id: item.id, titles: [item.title] }
 }
