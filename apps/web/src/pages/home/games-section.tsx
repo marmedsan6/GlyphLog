@@ -3,8 +3,10 @@ import { useDiscoverGames } from '@/hooks/useDiscover'
 import type { DiscoverGameItem, GameWindow } from '@/types/discover'
 import { gameToEntry } from '@/utils/discover-entry'
 import { formatCount, formatList, formatReleaseDate } from '@/utils/discover-format'
+import { gameLibraryRef } from '@/utils/title-match'
 import { AddToLibraryButton } from './add-to-library-button'
 import { DiscoverCover } from './discover-cover'
+import { useIsInLibrary } from './home-library-context'
 import { SectionHeader } from './section-header'
 import { SectionError, SectionLoading, SkeletonBlock } from './section-states'
 import { SectionSwitch, type SwitchOption } from './section-switch'
@@ -55,32 +57,46 @@ export function GamesSection() {
       {query.data && query.data.items.length > 0 && (
         <ol aria-label="Juegos más esperados" className={LIST_CLASS}>
           {query.data.items.map((game, index) => (
-            <li
-              key={game.id}
-              className="grid grid-cols-[26px_64px_1fr_auto] items-center gap-3.5 border-t border-border py-3"
-            >
-              <span
-                aria-hidden="true"
-                className="text-right font-serif text-xl font-semibold text-muted-foreground"
-              >
-                {index + 1}
-              </span>
-              <DiscoverCover title={game.title} url={game.cover_url} className="w-16" />
-              <div className="min-w-0">
-                <p className="text-[15px] font-semibold">{game.title}</p>
-                <p className="text-[13px] text-muted-foreground">{releaseLine(game)}</p>
-              </div>
-              <div className="text-right text-[13px]">
-                <b className="block text-[15px] font-semibold">{formatCount(game.hypes)}</b>
-                <span className="text-muted-foreground">lo esperan</span>
-                <div className="mt-[3px]">
-                  <AddToLibraryButton entry={gameToEntry(game)} label="Lo quiero jugar" />
-                </div>
-              </div>
-            </li>
+            <GameRow key={game.id} game={game} position={index + 1} />
           ))}
         </ol>
       )}
     </section>
+  )
+}
+
+function GameRow({ game, position }: { game: DiscoverGameItem; position: number }) {
+  const inLibrary = useIsInLibrary(gameLibraryRef(game))
+
+  return (
+    <li className="grid grid-cols-[26px_64px_1fr_auto] items-center gap-3.5 border-t border-border py-3">
+      <span
+        aria-hidden="true"
+        className="text-right font-serif text-xl font-semibold text-muted-foreground"
+      >
+        {position}
+      </span>
+      <DiscoverCover
+        title={game.title}
+        url={game.cover_url}
+        className="w-16"
+        ribbon={inLibrary ? 'compact' : undefined}
+      />
+      <div className="min-w-0">
+        <p className="text-[15px] font-semibold">{game.title}</p>
+        <p className="text-[13px] text-muted-foreground">{releaseLine(game)}</p>
+      </div>
+      <div className="text-right text-[13px]">
+        <b className="block text-[15px] font-semibold">{formatCount(game.hypes)}</b>
+        <span className="text-muted-foreground">lo esperan</span>
+        <div className="mt-[3px]">
+          <AddToLibraryButton
+            entry={gameToEntry(game)}
+            label="Lo quiero jugar"
+            inLibrary={inLibrary}
+          />
+        </div>
+      </div>
+    </li>
   )
 }

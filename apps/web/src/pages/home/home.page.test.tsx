@@ -1,25 +1,28 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { QueryClientProvider } from '@tanstack/react-query'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { AxiosError, type AxiosResponse } from 'axios'
-import { HomeFrame } from './home-frame'
-import { HomePage } from './home.page'
-import { apiClient } from '@/lib/api-client'
-import * as entryService from '@/services/entry.service'
 import { useAuthStore } from '@/stores/auth.store'
-import { createTestQueryClient } from '@/test/create-test-query-client'
 import {
   makeAnime,
   makeCurrentSeason,
   makeGame,
   makeGamesResponse,
-  makeManga,
   makeMangaResponse,
   makeNextSeason,
 } from '@/test/fixtures/discover'
-import type { EntryResponse } from '@/types'
+import {
+  callsTo,
+  fact,
+  failWith,
+  httpError,
+  mockCreateEntry,
+  mockGet,
+  region,
+  renderHome,
+  routes,
+  seasonLoaded,
+  setupHomeApi,
+} from '@/test/home-page-harness'
 
 vi.mock('@/lib/api-client')
 vi.mock('@/services/entry.service')
@@ -28,86 +31,10 @@ vi.mock('@/lib/env', () => ({
   env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: '', glyphaiEnabled: false },
 }))
 
-const mockGet = vi.mocked(apiClient.get)
-const mockCreateEntry = vi.mocked(entryService.createEntry)
-
-type Responder = () => unknown
-
-// Respuestas de /discover/* por clave «ruta?parámetro»; una función que lanza simula un error.
-let routes: Record<string, Responder>
-
-function defaultRoutes(): Record<string, Responder> {
-  return {
-    'anime-season?current': () => makeCurrentSeason(),
-    'anime-season?next': () => makeNextSeason(),
-    'manga?trending': () =>
-      makeMangaResponse('trending', [makeManga(), makeManga({ id: 2002, title: 'Ink River' })]),
-    'manga?new': () => makeMangaResponse('new', [makeManga({ id: 2100, title: 'Fresh Start' })]),
-    'games?month': () => makeGamesResponse('month'),
-    'games?quarter': () =>
-      makeGamesResponse('quarter', [makeGame({ id: 3100, title: 'Velvet Requiem', hypes: 41200 })]),
-  }
-}
-
-function httpError(status: number, detail: string): AxiosError {
-  return new AxiosError(detail, String(status), undefined, undefined, {
-    status,
-    data: { detail },
-  } as AxiosResponse)
-}
-
-function failWith(status: number, detail = 'Fallo'): Responder {
-  return () => {
-    throw httpError(status, detail)
-  }
-}
-
-function discoverCalls(path: string): unknown[] {
-  return mockGet.mock.calls.filter(([url]) => url === path).map(([, config]) => config?.params)
-}
-
-function renderHome({ authenticated = false } = {}) {
-  useAuthStore.setState({ isAuthenticated: authenticated })
-  return render(
-    <QueryClientProvider client={createTestQueryClient()}>
-      <MemoryRouter initialEntries={['/']}>
-        <Routes>
-          <Route element={<HomeFrame />}>
-            <Route path="/" element={<HomePage />} />
-          </Route>
-          <Route path="/register" element={<p>Página de registro</p>} />
-          <Route path="/login" element={<p>Página de entrada</p>} />
-          <Route path="/collection" element={<p>Página de colección</p>} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
-  )
-}
-
-function region(name: string) {
-  return within(screen.getByRole('region', { name }))
-}
-
-// Valor de un dato de la destacada (<dt>/<dd>).
-function fact(term: string) {
-  return screen.getByText(term, { selector: 'dt' }).nextElementSibling as HTMLElement
-}
-
-async function seasonLoaded() {
-  return within(await screen.findByRole('region', { name: 'Temporada de anime' }))
-}
+const discoverCalls = callsTo
 
 beforeEach(() => {
-  routes = defaultRoutes()
-  mockGet.mockReset()
-  mockGet.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
-    const param = Object.values(config?.params ?? {})[0]
-    const respond = routes[`${url.replace('/discover/', '')}?${param}`]
-    if (!respond) throw httpError(404, `Sin respuesta simulada para ${url}`)
-    return { data: respond() }
-  })
-  mockCreateEntry.mockReset()
-  mockCreateEntry.mockResolvedValue({ id: 'nueva' } as EntryResponse)
+  setupHomeApi()
 })
 
 afterEach(() => {

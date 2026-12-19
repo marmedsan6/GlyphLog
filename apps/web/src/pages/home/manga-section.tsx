@@ -3,6 +3,7 @@ import { useDiscoverManga } from '@/hooks/useDiscover'
 import type { MangaList } from '@/types/discover'
 import { mangaToEntry } from '@/utils/discover-entry'
 import { getGenreLabel } from '@/utils/genre-labels'
+import { mangaLibraryRef } from '@/utils/title-match'
 import { DiscoverItem } from './discover-item'
 import { SectionHeader } from './section-header'
 import { ExternalLink, SectionError, SectionLoading, SkeletonBlock } from './section-states'
@@ -58,6 +59,7 @@ export function MangaSection() {
                 score={item.score}
                 detail={item.genres.slice(0, 2).map(getGenreLabel).join(', ')}
                 entry={mangaToEntry(item)}
+                libraryRef={mangaLibraryRef(item)}
                 addLabel="Quiero leerlo"
               />
             </li>
