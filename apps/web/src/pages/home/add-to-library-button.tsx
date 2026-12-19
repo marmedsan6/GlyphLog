@@ -11,6 +11,9 @@ interface AddToLibraryButtonProps {
   label: string
   // «button» para la destacada; «text» para las tarjetas, como en el diseño.
   appearance?: 'button' | 'text'
+  // Ya está en la biblioteca: sin botón, salvo si se acaba de añadir en esta visita,
+  // que conserva su «Añadido a tu lista» para no quitar de golpe lo que se pulsó.
+  inLibrary?: boolean
 }
 
 const ADDED_LABEL = 'Añadido a tu lista'
@@ -26,7 +29,12 @@ const textClass =
 const addedTextClass =
   'text-[oklch(0.48_0.12_145)] dark:text-[oklch(0.72_0.13_145)] disabled:opacity-100'
 
-export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToLibraryButtonProps) {
+export function AddToLibraryButton({
+  entry,
+  label,
+  appearance = 'text',
+  inLibrary = false,
+}: AddToLibraryButtonProps) {
   const { isAuthenticated } = useAuth()
   const { showNotice, isAdded, markAdded } = useHomeActions()
   const key = addedKey(entry)
@@ -44,6 +52,7 @@ export function AddToLibraryButton({ entry, label, appearance = 'text' }: AddToL
   })
 
   const added = isAdded(key)
+  if (inLibrary && !added) return null
 
   function handleClick(): void {
     if (!isAuthenticated) {

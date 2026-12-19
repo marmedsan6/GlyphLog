@@ -5,6 +5,7 @@ import type { AnimeSeasonResponse } from '@/types/discover'
 import { formatScore } from '@/utils/discover-format'
 import { getGenreLabel } from '@/utils/genre-labels'
 import { SEASON_LABELS } from '@/utils/season-labels'
+import { PaceChart } from './pace-chart'
 import { SectionHeader } from './section-header'
 import { SectionError, SectionLoading, SkeletonBlock } from './section-states'
 
@@ -15,7 +16,7 @@ interface SeasonStatsSectionProps {
 const CHART_CLASS = 'border-t-2 border-foreground pt-3'
 
 // «Géneros» y «Mejor valoradas» salen de la temporada actual; «Tu ritmo» es de
-// cada usuario y, sin sesión, invita a crear cuenta.
+// cada usuario (/home/me) y, sin sesión, invita a crear cuenta.
 export function SeasonStatsSection({ isAuthenticated }: SeasonStatsSectionProps) {
   const query = useAnimeSeason('current')
 
@@ -34,7 +35,7 @@ export function SeasonStatsSection({ isAuthenticated }: SeasonStatsSectionProps)
           </div>
         )}
         {query.data && <SeasonCharts data={query.data} />}
-        {!isAuthenticated && <PaceInvite />}
+        {isAuthenticated ? <PaceChart className={CHART_CLASS} /> : <PaceInvite />}
       </div>
     </section>
   )

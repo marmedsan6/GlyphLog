@@ -1,27 +1,34 @@
 import { Link } from 'react-router-dom'
 import { useAuth } from '@/hooks/useAuth'
+import { ContinuingSection } from './continuing-section'
 import { ForYouInvite } from './for-you-invite'
+import { ForYouSection } from './for-you-section'
 import { GamesSection } from './games-section'
 import { HomeActionsProvider } from './home-actions'
+import { HomeLibraryProvider } from './home-library'
 import { MangaSection } from './manga-section'
 import { SeasonSection } from './season-section'
 import { SeasonStatsSection } from './season-stats-section'
 
 // Portada de descubrimiento. Es pública: sin sesión la enmarca PublicHomeLayout y con
 // sesión AppLayout (ver HomeFrame). Cada sección carga y falla por su cuenta.
-// La capa personal («Sigues viendo», «Tu ritmo» y «Para ti» con datos) llegará como
-// secciones propias; de momento, con sesión esas dos últimas no se pintan.
+// Con sesión se añade la capa personal: «Sigues viendo» y «Tu ritmo» (de /home/me),
+// «Para ti» (de /home/for-you) y la franja «En tu lista». Sin sesión no se pide nada
+// de /home/*.
 export function HomePage() {
   const { isAuthenticated } = useAuth()
 
   return (
     <HomeActionsProvider>
-      <SeasonSection />
-      <MangaSection />
-      <GamesSection />
-      <SeasonStatsSection isAuthenticated={isAuthenticated} />
-      {!isAuthenticated && <ForYouInvite />}
-      <HomeAttribution />
+      <HomeLibraryProvider isAuthenticated={isAuthenticated}>
+        {isAuthenticated && <ContinuingSection />}
+        <SeasonSection />
+        <MangaSection />
+        <GamesSection />
+        <SeasonStatsSection isAuthenticated={isAuthenticated} />
+        {isAuthenticated ? <ForYouSection /> : <ForYouInvite />}
+        <HomeAttribution />
+      </HomeLibraryProvider>
     </HomeActionsProvider>
   )
 }
