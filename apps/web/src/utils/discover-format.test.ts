@@ -20,6 +20,9 @@ describe('discover-format', () => {
   it('formats large numbers with the es-ES thousands separator', () => {
     expect(formatCount(18400)).toBe('18.400')
     expect(formatCount(1250000)).toBe('1.250.000')
+    // También con cuatro cifras, para que la lista de juegos sea homogénea.
+    expect(formatCount(9800)).toBe('9.800')
+    expect(formatCount(980)).toBe('980')
   })
 
   it('joins lists with «y»', () => {

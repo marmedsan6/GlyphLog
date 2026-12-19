@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
@@ -150,10 +150,14 @@ describe('HomePage sin sesión', () => {
     expect(sample).toHaveAttribute('aria-hidden', 'true')
     expect(sample.querySelectorAll('a, button, [tabindex]')).toHaveLength(0)
 
-    expect(screen.getByText('Datos de anime y manga de AniList. Datos de juegos de IGDB.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Datos de anime y manga de AniList. Datos de juegos de IGDB.')
+    ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacy')
     expect(mockGet.mock.calls.some(([url]) => url.startsWith('/home'))).toBe(false)
-    expect(screen.queryByRole('navigation', { name: 'Navegación principal' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('navigation', { name: 'Navegación principal' })
+    ).not.toBeInTheDocument()
   })
 
   it('CA-24: switches to the next season with its own feature, grid and subtitle', async () => {
@@ -177,7 +181,11 @@ describe('HomePage sin sesión', () => {
     expect(
       season.getByText('Empieza en enero. Estas son las series que más gente está esperando.')
     ).toBeInTheDocument()
-    expect(within(season.getByRole('list', { name: 'Más series de la temporada' })).getAllByRole('listitem')).toHaveLength(8)
+    expect(
+      within(season.getByRole('list', { name: 'Más series de la temporada' })).getAllByRole(
+        'listitem'
+      )
+    ).toHaveLength(8)
     const addButtons = season.getAllByRole('button', { name: /añadir/i })
     expect(addButtons).toHaveLength(9)
     addButtons.forEach((button) => expect(button).toHaveTextContent('Añadir a pendientes'))
@@ -191,13 +199,16 @@ describe('HomePage sin sesión', () => {
     expect(fact('Nota')).toHaveTextContent('8,2 de 10')
     expect(fact('Estudio')).toHaveTextContent('Studio Kiln')
     expect(fact('Episodios')).toHaveTextContent('12')
-    expect(fact('Géneros')).toHaveTextContent(
-      'Acción, Ciencia ficción'
-    )
-    expect(season.getByRole('button', { name: 'Añadir a pendientes' })).toBeInTheDocument()
+    expect(fact('Géneros')).toHaveTextContent('Acción, Ciencia ficción')
+    expect(
+      season.getByRole('button', { name: 'Añadir a pendientes: Otoño serie 1' })
+    ).toBeInTheDocument()
     const grid = within(season.getByRole('list', { name: 'Más series de la temporada' }))
     expect(grid.getAllByRole('listitem')).toHaveLength(8)
-    expect(grid.getAllByRole('button', { name: 'Añadir' })).toHaveLength(8)
+    expect(grid.getAllByRole('button', { name: /^Añadir: / })).toHaveLength(8)
+    expect(grid.getByRole('button', { name: 'Añadir: Otoño serie 2' })).toHaveTextContent(
+      /^Añadir$/
+    )
     const seeAll = season.getByRole('link', { name: 'Ver las 50 series de otoño' })
     expect(seeAll).toHaveAttribute('href', 'https://anilist.co/search/anime?season=FALL&year=2026')
     expect(seeAll).toHaveAttribute('target', '_blank')
@@ -214,7 +225,10 @@ describe('HomePage sin sesión', () => {
     const newManga = manga.getByRole('button', { name: 'Recién empezados' })
     await user.click(newManga)
     expect(newManga).toHaveAttribute('aria-pressed', 'true')
-    expect(manga.getByRole('button', { name: 'En tendencia' })).toHaveAttribute('aria-pressed', 'false')
+    expect(manga.getByRole('button', { name: 'En tendencia' })).toHaveAttribute(
+      'aria-pressed',
+      'false'
+    )
     expect(discoverCalls('/discover/manga')).toContainEqual({ list: 'new' })
     expect(await manga.findByText('Fresh Start', { selector: 'p' })).toBeInTheDocument()
     expect(manga.getByRole('link', { name: 'Ver más manga' })).toHaveAttribute('target', '_blank')
@@ -241,16 +255,15 @@ describe('HomePage sin sesión', () => {
     const manga = region('Lo que más se lee')
     const games = region('Los juegos más esperados')
 
-    await user.click((await season.findAllByRole('button', { name: 'Añadir' }))[0])
+    await user.click((await season.findAllByRole('button', { name: /^Añadir: / }))[0])
     const notice = await screen.findByText('Para guardarlo necesitas una cuenta.')
-    expect(within(notice.parentElement!).getByRole('link', { name: 'Crear cuenta' })).toHaveAttribute(
-      'href',
-      '/register'
-    )
+    expect(
+      within(notice.parentElement!).getByRole('link', { name: 'Crear cuenta' })
+    ).toHaveAttribute('href', '/register')
 
-    await user.click(season.getByRole('button', { name: 'Añadir a pendientes' }))
-    await user.click((await manga.findAllByRole('button', { name: 'Quiero leerlo' }))[0])
-    await user.click((await games.findAllByRole('button', { name: 'Lo quiero jugar' }))[0])
+    await user.click(season.getByRole('button', { name: /^Añadir a pendientes: / }))
+    await user.click((await manga.findAllByRole('button', { name: /^Quiero leerlo: / }))[0])
+    await user.click((await games.findAllByRole('button', { name: /^Lo quiero jugar: / }))[0])
 
     expect(screen.getByText('Para guardarlo necesitas una cuenta.')).toBeInTheDocument()
     expect(mockCreateEntry).not.toHaveBeenCalled()
@@ -279,6 +292,49 @@ describe('HomePage sin sesión', () => {
     expect(discoverCalls('/discover/games').length).toBe(before + 1)
   })
 
+  it('CA-29: the section error is announced as an alert and loading as a status', async () => {
+    routes['games?month'] = failWith(503)
+    let releaseManga: () => void = () => {}
+    routes['manga?trending'] = () =>
+      new Promise((resolve) => {
+        releaseManga = () => resolve(makeMangaResponse())
+      })
+    renderHome()
+
+    const alert = await region('Los juegos más esperados').findByRole('alert')
+    expect(alert).toHaveTextContent('No hemos podido cargar los juegos.')
+    expect(
+      region('Lo que más se lee').getByRole('status', { name: 'Cargando el manga' })
+    ).toBeInTheDocument()
+    releaseManga()
+    expect(await screen.findByText('Paper Crane', { selector: 'p' })).toBeInTheDocument()
+  })
+
+  it('a cover that failed to load does not hide the other season feature cover', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    const season = await seasonLoaded()
+    await season.findByRole('heading', { name: 'Otoño serie 1' })
+
+    await user.click(season.getByRole('button', { name: 'Invierno 2027' }))
+    await season.findByRole('heading', { name: 'Invierno serie 1' })
+    const nextFeatureCover = season
+      .getByRole('heading', { level: 3 })
+      .parentElement!.querySelector('img')!
+    fireEvent.error(nextFeatureCover)
+    await waitFor(() =>
+      expect(
+        season.getByRole('heading', { level: 3 }).parentElement!.querySelector('img')
+      ).toBeNull()
+    )
+
+    await user.click(season.getByRole('button', { name: 'Otoño 2026' }))
+    await season.findByRole('heading', { name: 'Otoño serie 1' })
+    expect(
+      season.getByRole('heading', { level: 3 }).parentElement!.querySelector('img')
+    ).not.toBeNull()
+  })
+
   it('CA-29: a failing season breaks the season block, genres and top rated only', async () => {
     routes['anime-season?current'] = failWith(503)
     renderHome()
@@ -292,21 +348,32 @@ describe('HomePage sin sesión', () => {
     expect(await screen.findByText('Ink River', { selector: 'p' })).toBeInTheDocument()
     expect(await screen.findByText('Ember & Iron', { selector: 'p' })).toBeInTheDocument()
     // El selector sigue rotulado aunque falle la temporada.
-    expect(season.getByRole('button', { name: /^(Invierno|Primavera|Verano|Otoño) \d{4}$/, pressed: true })).toBeInTheDocument()
+    expect(
+      season.getByRole('button', {
+        name: /^(Invierno|Primavera|Verano|Otoño) \d{4}$/,
+        pressed: true,
+      })
+    ).toBeInTheDocument()
   })
 
   it('CA-29: a failing manga service only breaks the manga section', async () => {
     routes['manga?trending'] = failWith(503)
     renderHome()
 
-    expect(await region('Lo que más se lee').findByText('No hemos podido cargar el manga.')).toBeInTheDocument()
+    expect(
+      await region('Lo que más se lee').findByText('No hemos podido cargar el manga.')
+    ).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Otoño serie 1' })).toBeInTheDocument()
     expect(await screen.findByText('Ember & Iron', { selector: 'p' })).toBeInTheDocument()
   })
 
   it('CA-30: empty lists show their messages', async () => {
     routes['anime-season?current'] = () =>
-      makeCurrentSeason({ items: [], total: 0, stats: { sample_size: 0, genres: [], top_rated: [] } })
+      makeCurrentSeason({
+        items: [],
+        total: 0,
+        stats: { sample_size: 0, genres: [], top_rated: [] },
+      })
     routes['anime-season?next'] = () => makeNextSeason({ items: [], total: 0 })
     routes['games?month'] = () => makeGamesResponse('month', [])
     const user = userEvent.setup()
@@ -316,7 +383,9 @@ describe('HomePage sin sesión', () => {
     expect(await season.findByText('Todavía no hay series para otoño 2026.')).toBeInTheDocument()
     expect(season.queryByRole('heading', { level: 3 })).not.toBeInTheDocument()
     expect(
-      await region('Los juegos más esperados').findByText('No hay lanzamientos destacados en este periodo.')
+      await region('Los juegos más esperados').findByText(
+        'No hay lanzamientos destacados en este periodo.'
+      )
     ).toBeInTheDocument()
 
     await user.click(season.getByRole('button', { name: 'Invierno 2027' }))
@@ -402,7 +471,7 @@ describe('HomePage con sesión', () => {
     renderHome({ authenticated: true })
     const season = await seasonLoaded()
 
-    const button = (await season.findAllByRole('button', { name: 'Añadir' }))[0]
+    const button = (await season.findAllByRole('button', { name: /^Añadir: / }))[0]
     await user.click(button)
 
     await waitFor(() => expect(mockCreateEntry).toHaveBeenCalledTimes(1))
@@ -417,7 +486,7 @@ describe('HomePage con sesión', () => {
       external_source: 'anilist',
       external_id: '1001',
     })
-    const done = await season.findByRole('button', { name: 'Añadido a tu lista' })
+    const done = await season.findByRole('button', { name: 'Añadido a tu lista: Otoño serie 2' })
     expect(done).toBeDisabled()
   })
 
@@ -426,7 +495,7 @@ describe('HomePage con sesión', () => {
     renderHome({ authenticated: true })
     const games = region('Los juegos más esperados')
 
-    await user.click((await games.findAllByRole('button', { name: 'Lo quiero jugar' }))[0])
+    await user.click((await games.findAllByRole('button', { name: /^Lo quiero jugar: / }))[0])
 
     await waitFor(() => expect(mockCreateEntry).toHaveBeenCalledTimes(1))
     const sent = mockCreateEntry.mock.calls[0][0]
@@ -440,7 +509,7 @@ describe('HomePage con sesión', () => {
     })
     expect(sent).not.toHaveProperty('season')
     expect(sent).not.toHaveProperty('progress_total')
-    expect(await games.findByRole('button', { name: 'Añadido a tu lista' })).toBeDisabled()
+    expect(await games.findByRole('button', { name: /^Añadido a tu lista: / })).toBeDisabled()
   })
 
   it('CA-28: a 409 counts as added and says it was already there', async () => {
@@ -449,10 +518,10 @@ describe('HomePage con sesión', () => {
     renderHome({ authenticated: true })
     const manga = region('Lo que más se lee')
 
-    await user.click((await manga.findAllByRole('button', { name: 'Quiero leerlo' }))[0])
+    await user.click((await manga.findAllByRole('button', { name: /^Quiero leerlo: / }))[0])
 
     expect(await screen.findByText('Ya estaba en tu biblioteca')).toBeInTheDocument()
-    expect(await manga.findByRole('button', { name: 'Añadido a tu lista' })).toBeDisabled()
+    expect(await manga.findByRole('button', { name: /^Añadido a tu lista: / })).toBeDisabled()
   })
 
   it('CA-28: another error shows its detail and lets the user try again', async () => {
@@ -461,11 +530,11 @@ describe('HomePage con sesión', () => {
     renderHome({ authenticated: true })
     const season = await seasonLoaded()
 
-    await user.click(await season.findByRole('button', { name: 'Añadir a pendientes' }))
+    await user.click(await season.findByRole('button', { name: /^Añadir a pendientes: / }))
 
     expect(await screen.findByText('Internal server error')).toBeInTheDocument()
     await waitFor(() =>
-      expect(season.getByRole('button', { name: 'Añadir a pendientes' })).toBeEnabled()
+      expect(season.getByRole('button', { name: /^Añadir a pendientes: / })).toBeEnabled()
     )
     expect(season.queryByText('Añadido a tu lista')).not.toBeInTheDocument()
   })
@@ -484,7 +553,7 @@ describe('HomePage con sesión', () => {
     renderHome({ authenticated: true })
     const season = await seasonLoaded()
 
-    await user.click(await season.findByRole('button', { name: 'Añadir a pendientes' }))
+    await user.click(await season.findByRole('button', { name: /^Añadir a pendientes: / }))
 
     await waitFor(() => expect(mockCreateEntry).toHaveBeenCalledTimes(1))
     const sent = mockCreateEntry.mock.calls[0][0]
@@ -498,15 +567,18 @@ describe('HomePage estilo (RF-14)', () => {
   it.each([
     ['sin sesión', false],
     ['con sesión', true],
-  ])('CA-31: %s, the main area has no forced uppercase, monospace, middle dots or arrows', async (_label, authenticated) => {
-    renderHome({ authenticated })
-    await screen.findByRole('heading', { name: 'Otoño serie 1' })
-    await screen.findByText('Ink River', { selector: 'p' })
-    await screen.findByText('Ember & Iron', { selector: 'p' })
-    await screen.findByText('Mejor valorada uno')
+  ])(
+    'CA-31: %s, the main area has no forced uppercase, monospace, middle dots or arrows',
+    async (_label, authenticated) => {
+      renderHome({ authenticated })
+      await screen.findByRole('heading', { name: 'Otoño serie 1' })
+      await screen.findByText('Ink River', { selector: 'p' })
+      await screen.findByText('Ember & Iron', { selector: 'p' })
+      await screen.findByText('Mejor valorada uno')
 
-    const main = screen.getByRole('main')
-    expect(main.querySelectorAll('.uppercase, .font-mono')).toHaveLength(0)
-    expect(main.textContent).not.toMatch(/[·→]/)
-  })
+      const main = screen.getByRole('main')
+      expect(main.querySelectorAll('.uppercase, .font-mono')).toHaveLength(0)
+      expect(main.textContent).not.toMatch(/[·→]/)
+    }
+  )
 })

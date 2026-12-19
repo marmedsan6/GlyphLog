@@ -61,7 +61,7 @@ export function SeasonSection() {
               'rounded-[3px] font-serif text-[38px] font-semibold leading-none tracking-[-0.02em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[54px]',
               period === option
                 ? 'text-foreground'
-                : 'text-muted-foreground/55 hover:text-muted-foreground'
+                : 'text-muted-foreground/80 hover:text-muted-foreground'
             )}
           >
             {getSeasonLabel(labels[option].season, labels[option].year)}
@@ -104,11 +104,11 @@ function SeasonContent({ data }: { data: AnimeSeasonResponse }) {
           : `Empieza en ${getSeasonStartMonth(data.season)}. Estas son las series que más gente está esperando.`}
       </p>
       <div className="mt-[26px] grid gap-[34px] md:grid-cols-[300px_1fr]">
-        <SeasonFeature item={feature} />
+        <SeasonFeature key={feature.id} item={feature} />
         <div>
           <ul
             aria-label="Más series de la temporada"
-            className="grid grid-cols-2 content-start gap-x-[18px] gap-y-[22px] sm:grid-cols-3 lg:grid-cols-4"
+            className="grid grid-cols-2 content-start gap-x-[18px] gap-y-[22px] sm:grid-cols-3 xl:grid-cols-4"
           >
             {rest.slice(0, 8).map((item) => (
               <li key={item.id}>
@@ -143,7 +143,7 @@ function SeasonSkeleton() {
       <SkeletonBlock className="mt-3 h-5 w-64" />
       <div className="mt-[26px] grid gap-[34px] md:grid-cols-[300px_1fr]">
         <SkeletonBlock className="aspect-[2/3] max-w-[220px] md:max-w-none" />
-        <div className="grid grid-cols-2 content-start gap-x-[18px] gap-y-[22px] sm:grid-cols-3 lg:grid-cols-4">
+        <div className="grid grid-cols-2 content-start gap-x-[18px] gap-y-[22px] sm:grid-cols-3 xl:grid-cols-4">
           {Array.from({ length: 8 }, (_, index) => (
             <SkeletonBlock key={index} className="aspect-[2/3]" />
           ))}
