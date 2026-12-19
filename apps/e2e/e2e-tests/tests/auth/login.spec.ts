@@ -37,7 +37,7 @@ test.describe('Login Page', () => {
     await expect(page).toHaveURL('/register');
   });
 
-  test('should login successfully with registered credentials and redirect to /collection', async ({ page }) => {
+  test('should login successfully with registered credentials and land on the homepage', async ({ page }) => {
     // ARRANGE — registrar usuario vía API para tener credenciales válidas
     const { email, password } = await registerTestUser(page);
     await loginPage.navigate();
@@ -46,7 +46,7 @@ test.describe('Login Page', () => {
     await loginPage.login(email, password);
 
     // ASSERT
-    await expect(page).toHaveURL('/collection');
+    await expect(page).toHaveURL('/');
   });
 
   test('should show error with incorrect password', async ({ page }) => {

@@ -9,7 +9,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
-    entry_repository::{EntryListItem, EntryStatus, EntryType},
+    entry_repository::{
+        EntryListItem, EntryStatus, EntryType, ExternalRef, ExternalSource, Season,
+    },
     error::ApiError,
     progress::ProgressUnit,
 };
@@ -19,6 +21,10 @@ const ENTRY_STATUSES: &str =
     "Input should be 'watching', 'completed', 'on_hold', 'dropped' or 'plan_to_watch'";
 const PROGRESS_UNITS: &str =
     "Input should be 'episodes', 'chapters', 'volumes', 'minutes', 'percentage' or 'hours'";
+const SEASONS: &str = "Input should be 'winter', 'spring', 'summer' or 'fall'";
+const SEASON_ONLY_ANIME: &str = "La temporada solo se puede indicar en anime";
+const EXTERNAL_SOURCES: &str = "Input should be 'anilist' or 'igdb'";
+const EXTERNAL_ID_MAX_LENGTH: usize = 32;
 pub(crate) const PROGRESS_LIMIT: &str =
     "El progreso actual no puede ser mayor que el total de progreso";
 
@@ -103,6 +109,8 @@ pub(crate) struct EntryCreate {
     pub(crate) cover_image: Option<String>,
     pub(crate) progress_unit: ProgressUnit,
     pub(crate) progress_total: Option<f64>,
+    pub(crate) season: Option<Season>,
+    pub(crate) external_ref: Option<ExternalRef>,
 }
 
 impl EntryCreate {
@@ -128,6 +136,9 @@ impl EntryCreate {
         let explicit_unit = take_form(&mut fields, "progress_unit")
             .map(|value| enum_form("ProgressUnit", &value, parse_unit))
             .transpose()?;
+        let season = take_form(&mut fields, "season");
+        let external_source = take_form(&mut fields, "external_source");
+        let external_id = take_form(&mut fields, "external_id");
         let entry_type = enum_form(
             "EntryType",
             &fields.remove("type").unwrap_or_default(),
@@ -150,11 +161,41 @@ impl EntryCreate {
         let progress_total = errors
             .field(progress_total.map(nonnegative).transpose())
             .flatten();
+        let season = errors
+            .field(season.map(|value| parse_season(&value)).transpose())
+            .flatten();
+        let external_source = errors
+            .field(
+                external_source
+                    .map(|value| parse_external_source(&value))
+                    .transpose(),
+            )
+            .flatten();
+        let external_id = errors
+            .field(external_id.map(parse_external_id).transpose())
+            .flatten();
         errors.finish()?;
         if let Some(unit) = explicit_unit {
             validate_unit(entry_type, unit).map_err(model_error)?;
             validate_integer_total(progress_total, unit).map_err(model_error)?;
         }
+        if season.is_some() && entry_type != EntryType::Anime {
+            return Err(model_error(SEASON_ONLY_ANIME.into()));
+        }
+        let external_ref = match (external_source, external_id) {
+            (None, None) => None,
+            (Some(source), Some(id)) if source == ExternalSource::for_type(entry_type) => {
+                Some(ExternalRef { source, id })
+            }
+            (Some(_), Some(_)) => {
+                return Err(model_error("El origen no corresponde al tipo".into()));
+            }
+            _ => {
+                return Err(model_error(
+                    "external_source y external_id van juntos".into(),
+                ));
+            }
+        };
 
         Ok(Self {
             title: title.ok_or(ApiError::Internal)?,
@@ -166,6 +207,8 @@ impl EntryCreate {
             cover_image,
             progress_unit: entry_type.fixed_unit(),
             progress_total,
+            season,
+            external_ref,
         })
     }
 }
@@ -183,6 +226,9 @@ pub(crate) struct EntryUpdate {
     pub(crate) progress_unit: Option<Option<ProgressUnit>>,
     pub(crate) progress_total: Option<Option<f64>>,
     pub(crate) current_progress: Option<Option<f64>>,
+    pub(crate) season: Option<Option<Season>>,
+    // El PUT no acepta el id externo: solo lo fijan el enriquecimiento y las reglas de tipo.
+    pub(crate) external_ref: Option<Option<ExternalRef>>,
 }
 
 impl EntryUpdate {
@@ -237,6 +283,10 @@ impl EntryUpdate {
             current_progress: errors.optional(fields.remove("current_progress"), |value| {
                 nonnegative(number(value)?)
             }),
+            season: errors.optional(fields.remove("season"), |value| {
+                enum_value(value, Season::parse, SEASONS)
+            }),
+            external_ref: None,
         };
         errors.finish()?;
 
@@ -253,6 +303,64 @@ impl EntryUpdate {
             validate_integer_total(total, unit).map_err(model_error)?;
         }
         Ok(result)
+    }
+}
+
+impl EntryUpdate {
+    /// Ajusta la temporada y el id externo al tipo final de la entrada: el del cuerpo
+    /// si viene, si no el guardado.
+    pub(crate) fn apply_type_rules(
+        &mut self,
+        stored_type: EntryType,
+        stored_source: Option<ExternalSource>,
+    ) -> Result<(), ApiError> {
+        let kind = self.entry_type.unwrap_or(stored_type);
+        if kind != EntryType::Anime {
+            if matches!(self.season, Some(Some(_))) {
+                return Err(model_error(SEASON_ONLY_ANIME.into()));
+            }
+            self.season = Some(None);
+        }
+        if stored_source.is_some_and(|source| source != ExternalSource::for_type(kind)) {
+            self.external_ref = Some(None);
+        }
+        Ok(())
+    }
+
+    /// Descarta lo que el catálogo no debe tocar: nunca sobrescribe una temporada o un
+    /// id externo ya guardados, ni pone temporada o un origen que no corresponden al tipo.
+    pub(crate) fn keep_unknown_catalog_fields(
+        &mut self,
+        kind: EntryType,
+        has_season: bool,
+        has_external_ref: bool,
+    ) {
+        if has_season || kind != EntryType::Anime {
+            self.season = None;
+        }
+        let mismatched = matches!(
+            &self.external_ref,
+            Some(Some(external)) if external.source != ExternalSource::for_type(kind)
+        );
+        if has_external_ref || mismatched {
+            self.external_ref = None;
+        }
+    }
+}
+
+fn parse_season(value: &str) -> Result<Season, String> {
+    Season::parse(value).ok_or_else(|| SEASONS.to_owned())
+}
+
+fn parse_external_source(value: &str) -> Result<ExternalSource, String> {
+    ExternalSource::parse(value).ok_or_else(|| EXTERNAL_SOURCES.to_owned())
+}
+
+fn parse_external_id(value: String) -> Result<String, String> {
+    if value.len() <= EXTERNAL_ID_MAX_LENGTH && value.bytes().all(|byte| byte.is_ascii_digit()) {
+        Ok(value)
+    } else {
+        Err("Value error, external_id no es válido".into())
     }
 }
 
@@ -582,5 +690,305 @@ pub(crate) fn unit_label(unit: ProgressUnit) -> &'static str {
         ProgressUnit::Minutes => "minutes",
         ProgressUnit::Percentage => "percentage",
         ProgressUnit::Hours => "hours",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::entry_repository::{ExternalRef, ExternalSource, Season};
+
+    const SEASON_ENUM: &str = "Input should be 'winter', 'spring', 'summer' or 'fall'";
+    const SEASON_ONLY_ANIME: &str = "Value error, La temporada solo se puede indicar en anime";
+
+    fn form(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        let mut fields: HashMap<String, String> = [("title", "Frieren"), ("status", "watching")]
+            .into_iter()
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .collect();
+        for (key, value) in pairs {
+            fields.insert((*key).to_owned(), (*value).to_owned());
+        }
+        fields
+    }
+
+    fn create(pairs: &[(&str, &str)]) -> Result<EntryCreate, String> {
+        EntryCreate::parse(form(pairs)).map_err(|error| match error {
+            ApiError::Invalid(detail) => detail,
+            other => panic!("error inesperado: {other:?}"),
+        })
+    }
+
+    fn detail<T>(result: Result<T, ApiError>) -> String {
+        match result {
+            Err(ApiError::Invalid(detail)) => detail,
+            Err(other) => panic!("error inesperado: {other:?}"),
+            Ok(_) => panic!("se esperaba un 422"),
+        }
+    }
+
+    #[test]
+    fn create_season_accepts_anime_and_treats_empty_as_absent() {
+        let entry = create(&[("type", "anime"), ("season", "fall")]).unwrap();
+        assert_eq!(entry.season, Some(Season::Fall));
+        let entry = create(&[("type", "anime"), ("season", "")]).unwrap();
+        assert_eq!(entry.season, None);
+        let entry = create(&[("type", "manga"), ("season", "")]).unwrap();
+        assert_eq!(entry.season, None);
+    }
+
+    #[test]
+    fn create_season_rejects_unknown_value_and_non_anime() {
+        assert_eq!(
+            create(&[("type", "anime"), ("season", "autumn")])
+                .err()
+                .unwrap(),
+            SEASON_ENUM
+        );
+        assert_eq!(
+            create(&[("type", "manga"), ("season", "fall")])
+                .err()
+                .unwrap(),
+            SEASON_ONLY_ANIME
+        );
+        assert_eq!(
+            create(&[("type", "game"), ("season", "winter")])
+                .err()
+                .unwrap(),
+            SEASON_ONLY_ANIME
+        );
+    }
+
+    #[test]
+    fn create_external_ref_accepts_pair_and_treats_empty_as_absent() {
+        let entry = create(&[
+            ("type", "anime"),
+            ("external_source", "anilist"),
+            ("external_id", "154587"),
+        ])
+        .unwrap();
+        assert_eq!(
+            entry.external_ref,
+            Some(ExternalRef {
+                source: ExternalSource::AniList,
+                id: "154587".into(),
+            })
+        );
+        let entry = create(&[
+            ("type", "game"),
+            ("external_source", "igdb"),
+            ("external_id", "1942"),
+        ])
+        .unwrap();
+        assert_eq!(entry.external_ref.unwrap().source, ExternalSource::Igdb);
+        let entry = create(&[
+            ("type", "manga"),
+            ("external_source", ""),
+            ("external_id", ""),
+        ])
+        .unwrap();
+        assert_eq!(entry.external_ref, None);
+    }
+
+    #[test]
+    fn create_external_ref_rejects_invalid_combinations() {
+        let pair = "Value error, external_source y external_id van juntos";
+        let invalid_id = "Value error, external_id no es válido";
+        let mismatch = "Value error, El origen no corresponde al tipo";
+        for (pairs, expected) in [
+            (
+                vec![("type", "anime"), ("external_source", "anilist")],
+                pair,
+            ),
+            (vec![("type", "anime"), ("external_id", "154587")], pair),
+            (
+                vec![
+                    ("type", "anime"),
+                    ("external_source", "anilist"),
+                    ("external_id", ""),
+                ],
+                pair,
+            ),
+            (
+                vec![
+                    ("type", "anime"),
+                    ("external_source", "mal"),
+                    ("external_id", "1"),
+                ],
+                "Input should be 'anilist' or 'igdb'",
+            ),
+            (
+                vec![
+                    ("type", "anime"),
+                    ("external_source", "anilist"),
+                    ("external_id", "15a"),
+                ],
+                invalid_id,
+            ),
+            (
+                vec![
+                    ("type", "anime"),
+                    ("external_source", "anilist"),
+                    ("external_id", "-1"),
+                ],
+                invalid_id,
+            ),
+            (
+                vec![
+                    ("type", "anime"),
+                    ("external_source", "anilist"),
+                    ("external_id", "123456789012345678901234567890123"),
+                ],
+                invalid_id,
+            ),
+            (
+                vec![
+                    ("type", "game"),
+                    ("external_source", "anilist"),
+                    ("external_id", "1"),
+                ],
+                mismatch,
+            ),
+            (
+                vec![
+                    ("type", "anime"),
+                    ("external_source", "igdb"),
+                    ("external_id", "1"),
+                ],
+                mismatch,
+            ),
+            (
+                vec![
+                    ("type", "manga"),
+                    ("external_source", "igdb"),
+                    ("external_id", "1"),
+                ],
+                mismatch,
+            ),
+        ] {
+            assert_eq!(create(&pairs).err().unwrap(), expected, "{pairs:?}");
+        }
+        let longest = "1".repeat(32);
+        let entry = create(&[
+            ("type", "anime"),
+            ("external_source", "anilist"),
+            ("external_id", &longest),
+        ])
+        .unwrap();
+        assert_eq!(entry.external_ref.unwrap().id, longest);
+    }
+
+    fn update(body: Value) -> EntryUpdate {
+        match EntryUpdate::parse(body) {
+            Ok(update) => update,
+            Err(error) => panic!("PUT inválido: {error:?}"),
+        }
+    }
+
+    #[test]
+    fn update_season_absent_null_and_value() {
+        let mut absent = update(json!({"title": "Frieren"}));
+        absent.apply_type_rules(EntryType::Anime, None).unwrap();
+        assert_eq!(absent.season, None);
+
+        let mut cleared = update(json!({"season": null}));
+        cleared.apply_type_rules(EntryType::Anime, None).unwrap();
+        assert_eq!(cleared.season, Some(None));
+
+        let mut set = update(json!({"season": "spring"}));
+        set.apply_type_rules(EntryType::Anime, None).unwrap();
+        assert_eq!(set.season, Some(Some(Season::Spring)));
+
+        let mut to_anime = update(json!({"type": "anime", "season": "summer"}));
+        to_anime.apply_type_rules(EntryType::Manga, None).unwrap();
+        assert_eq!(to_anime.season, Some(Some(Season::Summer)));
+    }
+
+    #[test]
+    fn update_season_rejects_unknown_value() {
+        assert_eq!(
+            detail(EntryUpdate::parse(json!({"season": "autumn"}))),
+            SEASON_ENUM
+        );
+        assert_eq!(
+            detail(EntryUpdate::parse(json!({"season": 3}))),
+            SEASON_ENUM
+        );
+    }
+
+    #[test]
+    fn update_season_with_non_anime_final_type() {
+        let mut to_manga = update(json!({"type": "manga", "season": "fall"}));
+        assert_eq!(
+            detail(to_manga.apply_type_rules(EntryType::Anime, None)),
+            SEASON_ONLY_ANIME
+        );
+        let mut stored_manga = update(json!({"season": "fall"}));
+        assert_eq!(
+            detail(stored_manga.apply_type_rules(EntryType::Manga, None)),
+            SEASON_ONLY_ANIME
+        );
+
+        // EC-20: pasar a manga sin season borra la temporada guardada.
+        let mut implicit = update(json!({"type": "manga"}));
+        implicit.apply_type_rules(EntryType::Anime, None).unwrap();
+        assert_eq!(implicit.season, Some(None));
+        let mut explicit_null = update(json!({"type": "game", "season": null}));
+        explicit_null
+            .apply_type_rules(EntryType::Anime, None)
+            .unwrap();
+        assert_eq!(explicit_null.season, Some(None));
+    }
+
+    #[test]
+    fn update_ignores_external_fields_and_clears_them_only_across_sources() {
+        let mut body = update(json!({"external_source": "igdb", "external_id": "9"}));
+        body.apply_type_rules(EntryType::Anime, Some(ExternalSource::AniList))
+            .unwrap();
+        assert_eq!(body.external_ref, None);
+
+        let mut to_game = update(json!({"type": "game"}));
+        to_game
+            .apply_type_rules(EntryType::Anime, Some(ExternalSource::AniList))
+            .unwrap();
+        assert_eq!(to_game.external_ref, Some(None));
+
+        let mut to_manga = update(json!({"type": "manga"}));
+        to_manga
+            .apply_type_rules(EntryType::Anime, Some(ExternalSource::AniList))
+            .unwrap();
+        assert_eq!(to_manga.external_ref, None);
+
+        let mut game_to_anime = update(json!({"type": "anime"}));
+        game_to_anime
+            .apply_type_rules(EntryType::Game, Some(ExternalSource::Igdb))
+            .unwrap();
+        assert_eq!(game_to_anime.external_ref, Some(None));
+
+        let mut without_ref = update(json!({"type": "game"}));
+        without_ref
+            .apply_type_rules(EntryType::Anime, None)
+            .unwrap();
+        assert_eq!(without_ref.external_ref, None);
+    }
+
+    #[test]
+    fn external_source_follows_entry_type() {
+        assert_eq!(
+            ExternalSource::for_type(EntryType::Anime),
+            ExternalSource::AniList
+        );
+        assert_eq!(
+            ExternalSource::for_type(EntryType::Manga),
+            ExternalSource::AniList
+        );
+        assert_eq!(
+            ExternalSource::for_type(EntryType::Game),
+            ExternalSource::Igdb
+        );
+        assert_eq!(ExternalSource::AniList.as_str(), "anilist");
+        assert_eq!(ExternalSource::Igdb.as_str(), "igdb");
     }
 }

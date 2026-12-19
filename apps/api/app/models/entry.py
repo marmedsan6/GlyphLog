@@ -77,6 +77,12 @@ class Entry(Base, TimestampMixin):
     # Géneros de la obra (ej. ["Action", "Drama"]). Primer campo JSON del
     # proyecto: se auto-popula desde el catálogo (AniList/IGDB) al crear/importar.
     genres: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    # Temporada de emisión de AniList (winter/spring/summer/fall), solo en anime.
+    # La escribe la API Rust; FastAPI no la expone (D-16).
+    season: Mapped[str | None] = mapped_column(String(6), nullable=True)
+    # Id de la obra en el catálogo de origen (anilist para anime/manga, igdb para juegos).
+    external_source: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    external_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     # Configuración de seguimiento de progreso (ADR-008)
     progress_unit: Mapped[ProgressUnit | None] = mapped_column(
@@ -117,5 +123,21 @@ class Entry(Base, TimestampMixin):
                 "OR current_progress <= progress_total"
             ),
             name="ck_entries_progress_lte_total",
+        ),
+        CheckConstraint(
+            "season IS NULL OR season IN ('winter', 'spring', 'summer', 'fall')",
+            name="ck_entries_season_valid",
+        ),
+        CheckConstraint(
+            "season IS NULL OR type = 'anime'",
+            name="ck_entries_season_only_anime",
+        ),
+        CheckConstraint(
+            "external_source IS NULL OR external_source IN ('anilist', 'igdb')",
+            name="ck_entries_external_source_valid",
+        ),
+        CheckConstraint(
+            "(external_source IS NULL) = (external_id IS NULL)",
+            name="ck_entries_external_ref_pair",
         ),
     )

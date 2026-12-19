@@ -28,6 +28,7 @@
 | [ADR-016](#adr-016) | Render seguro de Markdown en respuestas de GlyphAI                      | Aceptada                | agosto 2026 |
 | [ADR-017](#adr-017) | SDD opcional con test design previo y TDD                               | Aceptada                | agosto 2026 |
 | [ADR-020](#adr-020) | Acceso de IA a la API vía MCP + CLI con skills, sin modelo propio       | Aceptada                | agosto 2026 |
+| [ADR-021](#adr-021) | Descubrimiento público con caché en memoria y fronteras en Madrid       | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -1108,3 +1109,70 @@ contraste del tema claro existente); cambiar a otra librería de componentes
 cambios (se mantuvieron los locators). Fallos preexistentes no tocados: tests
 de youtube (localStorage en entorno) y `tsc -b` del build (zod v4 vs
 @hookform/resolvers) ya fallaban en main.
+
+---
+
+## ADR-021
+
+### Descubrimiento público con caché en memoria y fronteras en Madrid
+
+**Fecha:** 2026-12-17
+**Estado:** Aceptada
+
+#### Contexto
+
+La portada pública (`/`) muestra la temporada de anime, el manga en tendencia y los juegos
+más esperados. Los datos salen de AniList e IGDB, que limitan las peticiones, y la página la
+ve cualquiera sin sesión. La spec de la portada (`D-3`, `D-7`, `RNF-1` a `RNF-4`) pide que
+una caída de un origen solo afecte a su sección, que ninguna petición espere más de 8 s y
+que todo se pueda probar sin red ni base de datos. No hay Redis ni otra caché compartida.
+
+#### Decisión
+
+- **Tres endpoints públicos en Rust** (`GET /api/v1/discover/anime-season|manga|games`). No
+  leen `Authorization` ni tocan PostgreSQL, así que la respuesta es igual para todos y lleva
+  `Cache-Control: public, max-age=300`. Los errores (422, 503) no llevan esa cabecera, para
+  que un 503 no quede guardado cinco minutos en el navegador.
+- **Caché en memoria del proceso** (`discover_cache.rs`), con una clave por endpoint,
+  parámetro y temporada o periodo calculados. Al cambiar de temporada o de mes cambia la
+  clave y no hay que invalidar nada a mano. Los datos son frescos durante 3 h. Si la recarga
+  falla se sirven los anteriores con `stale: true` durante 24 h como máximo. Tras un fallo
+  no se vuelve a llamar al origen en 60 s; tras un 429, el tiempo de `Retry-After`, entre
+  60 s y 600 s.
+- **Una sola recarga por clave.** Cada clave tiene un `tokio::sync::Mutex`: la primera
+  petición recarga y las simultáneas esperan su resultado. Los datos están en un `Mutex` de
+  `std` aparte, así que leerlos sin red (`peek`) nunca espera a una recarga en curso.
+- **Presupuesto de 8 s por petición**, que incluye la espera a otra recarga, el token de
+  Twitch y la consulta. Pasado ese tiempo se sirve lo que haya en caché o un 503. El
+  descubrimiento no reintenta dentro de la petición: un fallo se cubre con los datos
+  anteriores y con la espera de 60 s, para no repetir llamadas a un origen que va mal.
+- **Una sola consulta GraphQL** trae las 50 populares y las 10 mejor valoradas de la
+  temporada actual. La caché guarda las listas completas (`SeasonLists`), no la respuesta
+  recortada, porque la capa personal las necesita enteras. Se comparte por `AppState`:
+  `DiscoverService::peek_current_season` nunca llama a AniList (`/home/me`) y
+  `current_season` recarga como el endpoint público (`/home/for-you`).
+- **Fronteras en `Europe/Madrid` con `chrono-tz`** (`season.rs`): temporada actual y
+  siguiente, mes y tres meses de juegos (timestamps de las 00:00 de Madrid para IGDB) y
+  fecha de salida de cada juego. El servidor corre en UTC.
+- **Se reutilizan los orígenes y el token del catálogo.** El descubrimiento usa las mismas
+  variables (`ANILIST_BASE_URL`, `IGDB_*`, `TWITCH_TOKEN_URL`) y el `IgdbClient` de
+  `catalog_clients.rs` para el token de Twitch. Sin credenciales de IGDB, juegos responde
+  503 sin llamar a la red. Las URL, los tiempos y el reloj se inyectan con
+  `DiscoverConfig` y `Clock`, y los tests usan servidores HTTP locales.
+
+#### Consecuencias
+
+- Un reinicio vacía la caché: la primera petición de cada clave llama al origen. Con 3 h de
+  frescura son unas pocas llamadas por clave y día.
+- Varias réplicas de la API tendrían cachés separadas. Hoy solo hay una.
+- Mientras se recarga una clave caducada, sus peticiones esperan hasta 8 s en lugar de
+  recibir al momento los datos anteriores.
+
+#### Alternativas consideradas
+
+- **Caché en PostgreSQL o Redis:** sobrevive a reinicios, pero añade infraestructura o
+  consultas a la base de datos en rutas públicas, y la spec pide que no las toquen.
+- **Servir los datos anteriores al momento y recargar en segundo plano:** respondería
+  siempre rápido, pero necesita tareas en segundo plano y la spec pide esperar a la recarga.
+- **Reintentos dentro de la petición, como la búsqueda de catálogo:** se gastaría el
+  presupuesto de 8 s contra un origen que ya ha fallado.

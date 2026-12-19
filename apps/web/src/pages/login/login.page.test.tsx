@@ -1,0 +1,59 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { LoginPage } from './login.page'
+import * as authService from '@/services/auth.service'
+
+vi.mock('@/services/auth.service')
+vi.mock('@/hooks/useAuth', () => ({
+  useAuth: () => ({ isAuthenticated: false, login: vi.fn(), logout: vi.fn() }),
+}))
+vi.mock('@/lib/env', () => ({
+  env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: '', googleClientId: '' },
+}))
+
+const session = { access_token: 'token', token_type: 'bearer' }
+
+function renderLogin() {
+  return render(
+    <MemoryRouter initialEntries={['/login']}>
+      <Routes>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/" element={<p>Portada</p>} />
+        <Route path="/collection" element={<p>Colección</p>} />
+      </Routes>
+    </MemoryRouter>
+  )
+}
+
+describe('LoginPage', () => {
+  beforeEach(() => {
+    vi.mocked(authService.loginUser).mockResolvedValue(session as never)
+    vi.mocked(authService.loginWithGoogle).mockResolvedValue(session as never)
+  })
+
+  afterEach(() => {
+    window.history.replaceState(null, '', '/')
+  })
+
+  it('lands on the homepage after signing in with email', async () => {
+    const user = userEvent.setup()
+    renderLogin()
+
+    await user.type(screen.getByLabelText('Email'), 'ana@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'secreto123')
+    await user.click(screen.getByRole('button', { name: 'Iniciar sesión' }))
+
+    expect(await screen.findByText('Portada')).toBeInTheDocument()
+    expect(screen.queryByText('Colección')).not.toBeInTheDocument()
+  })
+
+  it('lands on the homepage after coming back from Google', async () => {
+    window.history.replaceState(null, '', '/login#id_token=google-token')
+    renderLogin()
+
+    expect(await screen.findByText('Portada')).toBeInTheDocument()
+    expect(authService.loginWithGoogle).toHaveBeenCalledWith('google-token')
+  })
+})
