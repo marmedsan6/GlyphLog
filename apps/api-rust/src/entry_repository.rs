@@ -58,36 +58,8 @@ impl EntryType {
     }
 }
 
-/// Temporada de emisión de AniList. La columna es VARCHAR con CHECK, no un ENUM de PostgreSQL.
-#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum Season {
-    Winter,
-    Spring,
-    Summer,
-    Fall,
-}
-
-impl Season {
-    pub(crate) fn parse(text: &str) -> Option<Self> {
-        match text {
-            "winter" => Some(Self::Winter),
-            "spring" => Some(Self::Spring),
-            "summer" => Some(Self::Summer),
-            "fall" => Some(Self::Fall),
-            _ => None,
-        }
-    }
-
-    pub(crate) fn as_str(self) -> &'static str {
-        match self {
-            Self::Winter => "winter",
-            Self::Spring => "spring",
-            Self::Summer => "summer",
-            Self::Fall => "fall",
-        }
-    }
-}
+// La columna es VARCHAR con CHECK, no un ENUM de PostgreSQL; se guarda con `Season::as_str`.
+pub(crate) use crate::season::Season;
 
 /// Catálogo del que procede el id externo de una entrada.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

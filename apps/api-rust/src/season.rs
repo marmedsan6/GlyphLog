@@ -17,6 +17,13 @@ pub(crate) enum Season {
 }
 
 impl Season {
+    /// Valor guardado en `entries.season` y aceptado por la API (`fall`).
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        [Self::Winter, Self::Spring, Self::Summer, Self::Fall]
+            .into_iter()
+            .find(|season| season.as_str() == text)
+    }
+
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Winter => "winter",
