@@ -24,6 +24,8 @@ export interface CreateEntryParams {
   type?: EntryType;
   status?: EntryStatus;
   progressTotal?: number;
+  progressUnit?: 'episodes' | 'chapters' | 'hours';
+  rating?: number;
 }
 
 export interface CreatedEntry {
@@ -54,6 +56,8 @@ export async function createEntryViaApi(
       type,
       status,
       ...(params.progressTotal != null ? { progress_total: String(params.progressTotal) } : {}),
+      ...(params.progressUnit ? { progress_unit: params.progressUnit } : {}),
+      ...(params.rating != null ? { rating: String(params.rating) } : {}),
     },
   });
 
