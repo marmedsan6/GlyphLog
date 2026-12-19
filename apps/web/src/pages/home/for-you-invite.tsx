@@ -38,8 +38,8 @@ export function ForYouInvite() {
         <div className="absolute inset-0 grid place-items-center text-center">
           <div>
             <p className="mx-auto mb-3.5 max-w-[400px] text-[15px]">
-              Cuando tengas unas cuantas series en tu biblioteca, aquí verás qué ver, leer o
-              jugar después y por qué.
+              Cuando tengas unas cuantas series en tu biblioteca, aquí verás qué ver, leer o jugar
+              después y por qué.
             </p>
             <Button asChild>
               <Link to="/register">Crear cuenta gratis</Link>

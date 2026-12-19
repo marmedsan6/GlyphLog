@@ -37,7 +37,10 @@ export function PublicHomeLayout() {
             GlyphLog es tu registro de anime, manga y videojuegos. Crea una cuenta y guarda lo que
             veas aquí en tu biblioteca.
           </p>
-          <Link to="/register" className="font-semibold text-primary underline-offset-4 hover:underline">
+          <Link
+            to="/register"
+            className="font-semibold text-primary underline-offset-4 hover:underline"
+          >
             Crear cuenta gratis
           </Link>
         </div>

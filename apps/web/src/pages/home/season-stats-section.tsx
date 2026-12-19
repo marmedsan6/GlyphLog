@@ -49,7 +49,9 @@ interface BarRow {
 
 function BarList({ rows, max }: { rows: BarRow[]; max: number }) {
   if (rows.length === 0) {
-    return <p className="text-[13px] text-muted-foreground">Todavía no hay datos de esta temporada.</p>
+    return (
+      <p className="text-[13px] text-muted-foreground">Todavía no hay datos de esta temporada.</p>
+    )
   }
   return (
     <ul>
