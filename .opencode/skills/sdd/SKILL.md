@@ -38,7 +38,7 @@ idea
    - motivo y alcance.
 2. Revisar contexto mediante quick-context, Engram y codebase-memory; confirmar las skills disponibles.
 3. Identificar dudas, supuestos y contradicciones materiales. Resolver primero por comprobaciones de solo lectura; preguntar al usuario lo que siga abierto.
-4. Elegir la ruta más pequeña de AGENTS.md §6.6:
+4. Según «SDD: opcional» de `AGENTS.md` y las reglas globales de delegación, elegir la ruta más pequeña que resuelva la tarea.
    - directa inline;
    - directa delegada;
    - SDD opcional.
@@ -51,7 +51,7 @@ Para una feature nueva puede usarse `user-story` como captura INVEST y tracking 
 | Tier | Uso | Artefactos |
 | ---- | --- | ---------- |
 | 1 | Fix trivial, refactor mecánico o ajuste menor | Sin spec ni test design separados |
-| 2 | Feature pequeña y comportamiento acotado | Spec compacta + test design compacto |
+| 2 | Feature pequeña y acotada (un endpoint o un componente) | Spec compacta + test design compacto |
 | 3 | Feature grande, auth, importación, descubrimiento o integración | Spec formal + test design completo |
 
 Si el Tier cambia el overhead o no está claro, preguntar antes de crear archivos.
