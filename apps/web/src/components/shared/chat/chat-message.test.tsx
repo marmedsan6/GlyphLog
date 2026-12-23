@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { ChatMessage } from './chat-message'
 import type { AIChatMessage } from '@/hooks/useAIChat'
@@ -37,7 +37,7 @@ describe('ChatMessage', () => {
       '```',
     ].join('\n')
 
-    const { container } = render(<ChatMessage message={makeMessage(content)} />)
+    const { container } = render(<ChatMessage onDecideProposal={vi.fn()} message={makeMessage(content)} />)
 
     expect(screen.getByRole('heading', { name: 'GlyphAI' })).toBeDefined()
     expect(screen.getByText('Fuerte').tagName).toBe('STRONG')
@@ -54,7 +54,7 @@ describe('ChatMessage', () => {
   })
 
   it('mantiene los mensajes del usuario como texto plano', () => {
-    const { container } = render(<ChatMessage message={makeMessage('**no interpretar**', 'user')} />)
+    const { container } = render(<ChatMessage onDecideProposal={vi.fn()} message={makeMessage('**no interpretar**', 'user')} />)
 
     expect(screen.getByText('**no interpretar**')).toBeDefined()
     expect(container.querySelector('strong')).toBeNull()
@@ -63,7 +63,7 @@ describe('ChatMessage', () => {
   it('protege enlaces externos y conserva los enlaces relativos', () => {
     render(
       <ChatMessage
-        message={makeMessage('[Externo](https://example.com) y [interno](/coleccion)')}
+        onDecideProposal={vi.fn()} message={makeMessage('[Externo](https://example.com) y [interno](/coleccion)')}
       />
     )
 
@@ -81,7 +81,7 @@ describe('ChatMessage', () => {
   it('neutraliza URLs inseguras y omite HTML crudo', () => {
     const { container } = render(
       <ChatMessage
-        message={makeMessage(
+        onDecideProposal={vi.fn()} message={makeMessage(
           '[malicioso](javascript:alert(1)) ![tracking](data:text/html,alert(1)) <script>alert(1)</script>'
         )}
       />
@@ -95,7 +95,7 @@ describe('ChatMessage', () => {
   it('no carga las imágenes que escribe el modelo ni muestra su URL', () => {
     const { container } = render(
       <ChatMessage
-        message={makeMessage(
+        onDecideProposal={vi.fn()} message={makeMessage(
           'Resumen ![portada](https://evil.example/p.png?d=nota+privada) ![](/api/x.png)'
         )}
       />
@@ -109,12 +109,12 @@ describe('ChatMessage', () => {
 
   it('conserva el indicador y actualiza Markdown durante el streaming', () => {
     const { rerender } = render(
-      <ChatMessage message={makeMessage('')} isStreaming />
+      <ChatMessage onDecideProposal={vi.fn()} message={makeMessage('')} isStreaming />
     )
 
     expect(screen.getByLabelText('GlyphAI está escribiendo')).toBeDefined()
 
-    rerender(<ChatMessage message={makeMessage('**Frieren**')} isStreaming />)
+    rerender(<ChatMessage onDecideProposal={vi.fn()} message={makeMessage('**Frieren**')} isStreaming />)
 
     expect(screen.getByText('Frieren').tagName).toBe('STRONG')
     expect(screen.queryByLabelText('GlyphAI está escribiendo')).toBeNull()
@@ -124,7 +124,7 @@ describe('ChatMessage', () => {
     render(
       <TestQueryProvider>
         <ChatMessage
-          message={makeMessage('Respuesta', 'assistant', {
+          onDecideProposal={vi.fn()} message={makeMessage('Respuesta', 'assistant', {
             recommendations: [
               {
                 title: 'Frieren',

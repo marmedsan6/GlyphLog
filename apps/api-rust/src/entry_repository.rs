@@ -131,8 +131,8 @@ pub(crate) struct Entry {
     pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
     pub(crate) rating: Option<Decimal>,
-    year: Option<i32>,
-    notes: Option<String>,
+    pub(crate) year: Option<i32>,
+    pub(crate) notes: Option<String>,
     cover_image: Option<String>,
     pub(crate) genres: Option<Json<Vec<String>>>,
     pub(crate) season: Option<String>,

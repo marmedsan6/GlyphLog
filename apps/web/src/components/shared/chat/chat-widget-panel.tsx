@@ -5,7 +5,8 @@ import { ChatInput } from './chat-input'
 import { ChatMessage } from './chat-message'
 
 export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
-  const { messages, input, setInput, isStreaming, error, sendMessage } = useAIChat()
+  const { messages, input, setInput, isStreaming, error, sendMessage, decideProposal } =
+    useAIChat()
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -34,7 +35,12 @@ export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
           </p>
         )}
         {messages.map((message) => (
-          <ChatMessage key={message.id} message={message} isStreaming={isStreaming} />
+          <ChatMessage
+            key={message.id}
+            message={message}
+            isStreaming={isStreaming}
+            onDecideProposal={decideProposal}
+          />
         ))}
         {error && (
           <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">

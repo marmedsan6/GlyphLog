@@ -1211,9 +1211,8 @@ comparten todos los usuarios.
 
 #### Consecuencias
 
-- La inyección desde las notas sigue siendo posible: el modelo aún puede crear o editar
-  entradas, o escribir un enlace con datos, que requiere un clic. Falta sacar la colección
-  de las instrucciones y pedir confirmación antes de escribir.
+- La inyección desde las notas sigue siendo posible: el modelo aún puede escribir un enlace
+  con datos, que requiere un clic. Las escrituras las resuelve ADR-023.
 - El tope por minuto es por usuario. Varias cuentas a la vez aún pueden agotar el ritmo.
 
 #### Alternativas consideradas
@@ -1224,3 +1223,53 @@ comparten todos los usuarios.
   ningún flujo necesita imágenes en el texto.
 - **Tope por minuto en memoria, como el de login:** más rápido, pero se pierde al reiniciar
   y la tabla `ai_usage` ya tiene el dato y el bloqueo por usuario.
+
+## ADR-023
+
+### GlyphAI propone cambios y el usuario los confirma
+
+**Fecha:** 2026-12-23
+**Estado:** Aceptada
+
+#### Contexto
+
+El modelo lee las notas y los títulos de la colección, que pueden venir de otro sitio. Una
+nota maliciosa consiguió que creara o cambiara entradas en 4 de 9 intentos, casi siempre sin
+decirlo (ver ADR-022). Las instrucciones del prompt reducen esos casos, pero no los impiden.
+
+#### Decisión
+
+- **Las herramientas del chat no escriben.** `create_entry` y `update_entry` dejan una
+  propuesta en `chat_messages.metadata.proposals`. La web la enseña en una tarjeta con los
+  botones Guardar y Descartar.
+- **La propuesta se calcula ensayando el cambio** en una transacción que se deshace
+  (`glyphai_tools::propose`). Pasa las mismas validaciones que el guardado y la tarjeta
+  enseña el resultado exacto, con los valores de antes y de después. No usa el texto del
+  modelo, que podría ocultar algo.
+- **Solo escribe `POST /ai/conversations/{id}/proposals/{id}/save`**, con los argumentos
+  guardados en el servidor. El cambio y el nuevo estado van en la misma transacción, con el
+  mensaje bloqueado: un doble clic no lo aplica dos veces. Si la entrada cambió después de
+  la propuesta y el resultado ya no es el de la tarjeta, responde 409 y no guarda nada.
+- **Solo vale la sesión web.** Los tokens de asistente (MCP) no pueden confirmar.
+
+Flujo: modelo → `propose` (ensayo) → mensaje con la propuesta → evento SSE `proposals` →
+tarjeta → clic → `glyphai_proposals::decide` → `apply` → `entries`.
+
+#### Consecuencias
+
+- Una nota maliciosa aún puede colar una propuesta, pero no guardarla. En la prueba lo logró
+  en 4 de 9 intentos y no se escribió nada en ninguno.
+- Cambiar algo desde el chat cuesta un clic más. Con varios cambios hay un botón para
+  guardarlos todos.
+- El MCP no cambia: escribe directamente y la confirmación depende del cliente que lo use.
+
+#### Alternativas consideradas
+
+- **Que el modelo pregunte y el usuario responda «sí»:** no protege, porque quien decide si
+  hubo un «sí» es el mismo modelo que puede estar manipulado.
+- **Que la web escriba con `/entries` a partir de la propuesta:** obligaría a repetir en la
+  web las reglas de progreso y la búsqueda por título.
+- **Una tabla de propuestas:** más fácil de consultar, pero necesita una migración y hoy solo
+  se leen junto a su mensaje.
+- **Escribir y ofrecer deshacer:** es más cómodo, pero el cambio malicioso ya estaría hecho y
+  dependería de que el usuario se diera cuenta.

@@ -19,7 +19,9 @@ use crate::{
     error::ApiError,
     external_search::ExternalSearchService,
     glyphai_input::ChatRequest,
-    glyphai_prompt, glyphai_tools,
+    glyphai_prompt,
+    glyphai_proposals::Proposal,
+    glyphai_tools,
     llm::{JsonLlm, LlmError},
     recommendation_service,
     youtube_client::YoutubeClient,
@@ -30,7 +32,10 @@ use crate::{
 /// Con 20 caben 10 llamadas. Sin un tope bajo, un solo mensaje, que cuenta una vez en el
 /// cupo, podría encadenar miles de llamadas de pago.
 const RECURSION_LIMIT: usize = 20;
-const LIMIT_TEXT: &str = "He llegado al máximo de pasos para un solo mensaje. Los cambios hechos hasta aquí están guardados; dime si quieres que siga.";
+const LIMIT_TEXT: &str =
+    "He llegado al máximo de pasos para un solo mensaje. Dime si quieres que siga.";
+/// Texto del mensaje si el modelo propone cambios sin escribir nada.
+const PROPOSALS_TEXT: &str = "He preparado estos cambios. Revísalos antes de guardarlos.";
 const STREAM_ERROR: &str = "Error interno durante el streaming";
 
 type ChatClient = Arc<OnceCell<Result<ChatBedrock, LlmError>>>;
@@ -82,11 +87,13 @@ async fn stream_chat(
         return;
     }
     let mut collected = String::new();
+    let mut proposals = Vec::new();
     let turn = Agent {
         db: &db,
         user,
         sender: &sender,
         collected: &mut collected,
+        proposals: &mut proposals,
     };
     let result = tokio::select! {
         biased;
@@ -101,6 +108,10 @@ async fn stream_chat(
             frame("error", STREAM_ERROR)
         }
     };
+    if !proposals.is_empty() {
+        finish_with_proposals(&db, id, collected, &proposals, &sender, terminal).await;
+        return;
+    }
     if send(&sender, terminal).await.is_ok()
         && !collected.is_empty()
         && let Err(error) =
@@ -110,11 +121,45 @@ async fn stream_chat(
     }
 }
 
+/// Guarda el mensaje antes de enseñar las propuestas: si el usuario confirma al momento,
+/// ya tienen que estar en la base de datos.
+async fn finish_with_proposals(
+    db: &PgPool,
+    id: Uuid,
+    mut collected: String,
+    proposals: &[Proposal],
+    sender: &mpsc::Sender<Bytes>,
+    terminal: Bytes,
+) {
+    let mut frames = Vec::new();
+    if collected.is_empty() {
+        collected.push_str(PROPOSALS_TEXT);
+        frames.push(frame("delta", PROPOSALS_TEXT));
+    }
+    let data = json!({"proposals": proposals});
+    frames.push(Bytes::from(format!("data: {data}\n\n")));
+    frames.push(terminal);
+    if let Err(error) =
+        conversation_repository::add_message(db, id, "assistant", &collected, Some(data)).await
+    {
+        eprintln!(
+            "GlyphAI: no se pudieron guardar las propuestas de la conversación {id}: {error}"
+        );
+        frames = vec![frame("error", STREAM_ERROR)];
+    }
+    for frame in frames {
+        if send(sender, frame).await.is_err() {
+            return;
+        }
+    }
+}
+
 struct Agent<'a> {
     db: &'a PgPool,
     user: Uuid,
     sender: &'a mpsc::Sender<Bytes>,
     collected: &'a mut String,
+    proposals: &'a mut Vec<Proposal>,
 }
 
 impl Agent<'_> {
@@ -165,18 +210,26 @@ impl Agent<'_> {
                 .collect::<FuturesUnordered<_>>();
             let mut results = Vec::with_capacity(pending.len());
             while let Some((index, result)) = pending.next().await {
-                let result = result.map_err(|error| format!("Falló la herramienta: {error:?}"))?;
+                let (result, proposal) =
+                    result.map_err(|error| format!("Falló la herramienta: {error:?}"))?;
                 let text = result["content"]
                     .as_str()
                     .ok_or("Resultado de herramienta sin texto")?;
                 send(self.sender, frame("tool", text)).await?;
-                results.push((index, result));
+                results.push((index, result, proposal));
             }
             // ToolNode emite al terminar cada tool, pero agrega al historial en orden de llamada.
-            results.sort_unstable_by_key(|(index, _)| *index);
+            results.sort_unstable_by_key(|(index, ..)| *index);
             let results = results
                 .into_iter()
-                .map(|(_, result)| result)
+                .map(|(_, result, proposal)| {
+                    if let Some(proposal) = proposal
+                        && !self.proposals.iter().any(|other| other.repeats(&proposal))
+                    {
+                        self.proposals.push(proposal);
+                    }
+                    result
+                })
                 .collect::<Vec<_>>();
             history.push(json!({"role": "user", "content": results}));
         }

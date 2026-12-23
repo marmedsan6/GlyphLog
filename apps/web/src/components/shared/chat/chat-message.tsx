@@ -3,12 +3,14 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import type { AIChatMessage } from '@/hooks/useAIChat'
+import { ChatProposalList, type DecideProposal } from '@/components/shared/chat/chat-proposal-list'
 import { ChatRecommendationList } from '@/components/shared/chat/chat-recommendation-list'
 import { ChatYoutubeSuggestionList } from '@/components/shared/chat/chat-youtube-suggestion-list'
 
 interface ChatMessageProps {
   message: AIChatMessage
   isStreaming?: boolean
+  onDecideProposal: DecideProposal
 }
 
 const MARKDOWN_COMPONENTS: Components = {
@@ -90,13 +92,18 @@ const MARKDOWN_COMPONENTS: Components = {
  * Burbuja de un mensaje del chat: usuario a la derecha (acento), GlyphAI a la
  * izquierda (superficie). Muestra un indicador pulsante mientras el asistente
  * genera su respuesta (burbuja vacía + isStreaming). Si el mensaje lleva
- * `metadata.recommendations` o `metadata.suggestions`, renderiza las tarjetas
- * debajo del texto.
+ * `metadata.recommendations`, `metadata.suggestions` o `metadata.proposals`,
+ * renderiza las tarjetas debajo del texto.
  */
-export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) {
+export function ChatMessage({
+  message,
+  isStreaming = false,
+  onDecideProposal,
+}: ChatMessageProps) {
   const isUser = message.role === 'user'
   const hasRecommendations = (message.metadata?.recommendations?.length ?? 0) > 0
   const hasSuggestions = (message.metadata?.suggestions?.length ?? 0) > 0
+  const hasProposals = (message.metadata?.proposals?.length ?? 0) > 0
   const loadingType = message.metadata?.loading
 
   return (
@@ -164,6 +171,12 @@ export function ChatMessage({ message, isStreaming = false }: ChatMessageProps) 
         )}
         {hasSuggestions && (
           <ChatYoutubeSuggestionList suggestions={message.metadata!.suggestions!} />
+        )}
+        {hasProposals && (
+          <ChatProposalList
+            proposals={message.metadata!.proposals!}
+            onDecide={onDecideProposal}
+          />
         )}
       </div>
     </div>
