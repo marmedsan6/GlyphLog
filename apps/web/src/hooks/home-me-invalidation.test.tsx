@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
 import { deleteEntry, resetProgress, updateEntry, updateProgress } from '@/services/entry.service'
@@ -18,7 +18,7 @@ vi.mock('@/services/entry.service')
 const entry = { id: 'entry-1', type: 'anime' } as EntryResponse
 
 describe('cambios en una entrada refrescan /home/me', () => {
-  let invalidate: ReturnType<typeof vi.spyOn>
+  let invalidate: MockInstance<QueryClient['invalidateQueries']>
 
   beforeEach(() => {
     invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
