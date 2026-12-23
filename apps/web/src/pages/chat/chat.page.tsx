@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Bot } from 'lucide-react'
+import { Bot, Menu } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { useAIChat, type AIChatMessage } from '@/hooks/useAIChat'
 import {
   CONVERSATIONS_QUERY_KEY,
@@ -11,7 +13,7 @@ import {
 import { ChatInput } from '@/components/shared/chat/chat-input'
 import { ChatMessage } from '@/components/shared/chat/chat-message'
 import { ChatErrorBoundary } from '@/components/shared/chat-error-boundary'
-import { ConversationSidebar } from '@/pages/chat/conversation-sidebar'
+import { ConversationSidebar, ConversationSidebarContent } from '@/pages/chat/conversation-sidebar'
 import { WelcomeScreen } from '@/pages/chat/welcome-screen'
 
 /**
@@ -24,6 +26,7 @@ import { WelcomeScreen } from '@/pages/chat/welcome-screen'
 export function ChatPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [isNewConversation, setIsNewConversation] = useState(true)
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const queryClient = useQueryClient()
 
   const { data: conversationsData, isLoading: isListLoading } = useConversations()
@@ -76,12 +79,14 @@ export function ChatPage() {
   function handleNew(): void {
     setSelectedId(null)
     setIsNewConversation(true)
+    setIsSidebarOpen(false)
     chat.reset()
   }
 
   function handleSelect(id: string): void {
     setSelectedId(id)
     setIsNewConversation(false)
+    setIsSidebarOpen(false)
   }
 
   function handleDelete(id: string): void {
@@ -99,6 +104,7 @@ export function ChatPage() {
 
   return (
     <div className="flex h-[calc(100vh-8rem)] overflow-hidden rounded-xl border border-border bg-card">
+      {/* Escritorio: columna fija con el historial de conversaciones */}
       <ConversationSidebar
         conversations={conversationsData?.conversations ?? []}
         isLoading={isListLoading}
@@ -108,9 +114,35 @@ export function ChatPage() {
         onDelete={handleDelete}
       />
 
+      {/* Móvil: el historial se abre en un cajón superpuesto */}
+      <Dialog open={isSidebarOpen} onOpenChange={setIsSidebarOpen}>
+        <DialogContent
+          className="inset-y-0 left-0 top-0 flex h-full w-64 max-w-[85vw] translate-x-0 translate-y-0 flex-col rounded-none border-r p-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left [&>button]:hidden"
+          aria-label="Conversaciones"
+        >
+          <ConversationSidebarContent
+            conversations={conversationsData?.conversations ?? []}
+            isLoading={isListLoading}
+            selectedId={isNewConversation ? null : selectedId}
+            onSelect={handleSelect}
+            onNew={handleNew}
+            onDelete={handleDelete}
+          />
+        </DialogContent>
+      </Dialog>
+
       <ChatErrorBoundary>
         <section className="flex min-w-0 flex-1 flex-col">
           <header className="flex items-center gap-2 border-b border-border px-4 py-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 md:hidden"
+              onClick={() => setIsSidebarOpen(true)}
+              aria-label="Abrir conversaciones"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
             <Bot className="h-4 w-4 text-primary" />
             <h1 className="truncate text-sm font-semibold">{activeTitle}</h1>
             <span className="ml-auto text-xs text-muted-foreground">
@@ -154,9 +186,7 @@ export function ChatPage() {
               onGenerateRecommendations={(type) => void chat.generateRecommendations(type)}
               onGenerateYoutube={(urls) => void chat.generateYoutubeDiscovery(urls)}
               disabled={
-                chat.isStreaming ||
-                chat.isGeneratingRecommendations ||
-                chat.isGeneratingYoutube
+                chat.isStreaming || chat.isGeneratingRecommendations || chat.isGeneratingYoutube
               }
               placeholder="Escribe a GlyphAI…"
             />

@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useState } from 'react'
 
-interface ConversationSidebarProps {
+interface ConversationSidebarContentProps {
   conversations: ConversationListItem[]
   isLoading: boolean
   selectedId: string | null
@@ -24,21 +24,23 @@ interface ConversationSidebarProps {
 }
 
 /**
- * Sidebar izquierda de /chat: botón "Nueva conversación" + lista ordenada
- * por updated_at DESC. El borrado pide confirmación (AlertDialog).
+ * Contenido de la lista de conversaciones: botón "Nueva conversación" +
+ * lista ordenada por updated_at DESC. El borrado pide confirmación
+ * (AlertDialog). Se usa tanto en la columna de escritorio como en el cajón
+ * móvil de la página /chat.
  */
-export function ConversationSidebar({
+export function ConversationSidebarContent({
   conversations,
   isLoading,
   selectedId,
   onSelect,
   onNew,
   onDelete,
-}: ConversationSidebarProps) {
+}: ConversationSidebarContentProps) {
   const [pendingDelete, setPendingDelete] = useState<ConversationListItem | null>(null)
 
   return (
-    <aside className="flex w-64 shrink-0 flex-col border-r border-border">
+    <>
       <div className="p-3">
         <Button onClick={onNew} className="w-full" variant="outline">
           <Plus className="mr-2 h-4 w-4" />
@@ -49,9 +51,7 @@ export function ConversationSidebar({
       <nav className="flex-1 space-y-1 overflow-y-auto px-2 pb-3" aria-label="Conversaciones">
         {isLoading && <p className="px-3 py-2 text-xs text-muted-foreground">Cargando…</p>}
         {!isLoading && conversations.length === 0 && (
-          <p className="px-3 py-2 text-xs text-muted-foreground">
-            Aún no tienes conversaciones.
-          </p>
+          <p className="px-3 py-2 text-xs text-muted-foreground">Aún no tienes conversaciones.</p>
         )}
         {conversations.map((conversation) => (
           <ConversationItem
@@ -74,8 +74,8 @@ export function ConversationSidebar({
           <AlertDialogHeader>
             <AlertDialogTitle>¿Eliminar esta conversación?</AlertDialogTitle>
             <AlertDialogDescription>
-              «{pendingDelete?.title}» y todos sus mensajes se borrarán
-              permanentemente. Esta acción no se puede deshacer.
+              «{pendingDelete?.title}» y todos sus mensajes se borrarán permanentemente. Esta acción
+              no se puede deshacer.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -92,6 +92,18 @@ export function ConversationSidebar({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+    </>
+  )
+}
+
+/**
+ * Columna izquierda de /chat en escritorio (md+). En móvil la misma lista se
+ * abre en un cajón superpuesto (Dialog) que monta la página.
+ */
+export function ConversationSidebar(props: ConversationSidebarContentProps) {
+  return (
+    <aside className="hidden w-64 shrink-0 flex-col border-r border-border md:flex">
+      <ConversationSidebarContent {...props} />
     </aside>
   )
 }

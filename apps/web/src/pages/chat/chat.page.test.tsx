@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ChatPage } from './chat.page'
 import {
   deleteConversation,
@@ -88,9 +88,7 @@ describe('ChatPage', () => {
 
     renderPage()
 
-    fireEvent.click(
-      await screen.findByText('¿Qué anime me recomiendas según mi colección?')
-    )
+    fireEvent.click(await screen.findByText('¿Qué anime me recomiendas según mi colección?'))
 
     await waitFor(() => {
       expect(screen.getByText('Te recomiendo Frieren')).toBeDefined()
@@ -112,14 +110,31 @@ describe('ChatPage', () => {
     expect(mockGetConversation).toHaveBeenCalledWith('conv-1')
   })
 
+  it('en móvil la lista se abre con el botón del encabezado y se cierra al elegir una conversación', async () => {
+    mockGetConversation.mockResolvedValue(makeDetail() as never)
+
+    renderPage()
+
+    // Cerrada por defecto: el cajón móvil no está en el DOM.
+    expect(screen.queryByRole('dialog', { name: 'Conversaciones' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir conversaciones' }))
+    const drawer = await screen.findByRole('dialog', { name: 'Conversaciones' })
+
+    // Al elegir una conversación dentro del cajón, este se cierra.
+    fireEvent.click(await within(drawer).findByText('Recomendaciones de anime'))
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Conversaciones' })).toBeNull()
+    })
+    expect(mockGetConversation).toHaveBeenCalledWith('conv-1')
+  })
+
   it('borrar una conversación pide confirmación y la elimina', async () => {
     mockDeleteConversation.mockResolvedValue(undefined)
     renderPage()
 
     fireEvent.click(await screen.findByText('Recomendaciones de anime'))
-    fireEvent.click(
-      await screen.findByLabelText('Eliminar conversación Recomendaciones de anime')
-    )
+    fireEvent.click(await screen.findByLabelText('Eliminar conversación Recomendaciones de anime'))
 
     // Diálogo de confirmación visible.
     expect(screen.getByText('¿Eliminar esta conversación?')).toBeDefined()
@@ -135,9 +150,7 @@ describe('ChatPage', () => {
 
     renderPage()
 
-    fireEvent.click(
-      await screen.findByText('¿Qué anime me recomiendas según mi colección?')
-    )
+    fireEvent.click(await screen.findByText('¿Qué anime me recomiendas según mi colección?'))
 
     await waitFor(() => {
       expect(screen.getByText('AI service not configured')).toBeDefined()
