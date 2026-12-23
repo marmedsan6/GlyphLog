@@ -1,18 +1,20 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useAIChat } from './useAIChat'
-import { streamChat, type AIStreamEvent } from '@/services/ai.service'
+import { decideProposal, streamChat, type AIStreamEvent, type ChatProposal } from '@/services/ai.service'
 import { generateChatYoutubeDiscovery, type GenerateChatYoutubeResponse } from '@/services/youtube-discovery.service'
 import { queryClient } from '@/lib/query-client'
 
 vi.mock('@/services/ai.service', () => ({
   streamChat: vi.fn(),
+  decideProposal: vi.fn(),
 }))
 
 vi.mock('@/services/youtube-discovery.service', () => ({
   generateChatYoutubeDiscovery: vi.fn(),
 }))
 
+const mockDecide = vi.mocked(decideProposal)
 const mockStreamChat = vi.mocked(streamChat)
 const mockGenerateChatYoutube = vi.mocked(generateChatYoutubeDiscovery)
 
@@ -22,11 +24,21 @@ describe('useAIChat', () => {
     mockGenerateChatYoutube.mockReset()
   })
 
-  it('refresca la caché cuando GlyphAI cambia la colección con una herramienta', async () => {
+  it('solo guarda la propuesta cuando el usuario decide, y entonces refresca la caché', async () => {
+    const proposal: ChatProposal = {
+      id: 'p1',
+      action: 'update',
+      status: 'pending',
+      title: 'Frieren',
+      type: 'anime',
+      changes: [{ field: 'current_progress', before: '11', after: '12' }],
+    }
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue()
+    mockDecide.mockResolvedValue({ ...proposal, status: 'saved' })
     mockStreamChat.mockImplementation(async function* () {
-      yield { type: 'tool', result: 'Entrada actualizada: Frieren [anime] — watching' }
-      yield { type: 'delta', delta: 'Hecho.' }
+      yield { type: 'conversation_id', conversationId: 'c1' }
+      yield { type: 'delta', delta: 'Revísalo.' }
+      yield { type: 'proposals', proposals: [proposal] }
       yield { type: 'done' }
     })
     const { result } = renderHook(() => useAIChat())
@@ -34,8 +46,16 @@ describe('useAIChat', () => {
     await act(async () => {
       await result.current.sendMessage('Voy por el episodio 12 de Frieren')
     })
+    expect(result.current.messages[1].metadata?.proposals).toEqual([proposal])
+    expect(mockDecide).not.toHaveBeenCalled()
+    expect(invalidate).toHaveBeenLastCalledWith({ queryKey: ['conversations'] })
 
-    expect(invalidate).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await result.current.decideProposal('p1', 'save')
+    })
+    expect(mockDecide).toHaveBeenCalledWith('c1', 'p1', 'save')
+    expect(result.current.messages[1].metadata?.proposals?.[0].status).toBe('saved')
+    expect(invalidate).toHaveBeenLastCalledWith(undefined)
     invalidate.mockRestore()
   })
 

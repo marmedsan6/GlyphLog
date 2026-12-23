@@ -30,10 +30,23 @@ export type ChatMessageResponse = components['schemas']['ChatMessageResponse']
 export type PaginatedConversationsResponse =
   components['schemas']['PaginatedConversationsResponse']
 
+/** Cambio en la colección que GlyphAI propone y el usuario guarda o descarta. */
+export interface ChatProposal {
+  id: string
+  action: 'create' | 'update'
+  status: 'pending' | 'saved' | 'discarded'
+  title: string
+  type: EntryType
+  changes: { field: string; before: unknown; after: unknown }[]
+}
+
+export type ProposalDecision = 'save' | 'discard'
+
 /** Payload estructurado persistido en un mensaje del asistente. */
 export interface ChatMessageMetadata {
   recommendations?: Recommendation[]
   suggestions?: YoutubeSuggestion[]
+  proposals?: ChatProposal[]
   loading?: 'youtube' | 'recommendations' | boolean
 }
 
@@ -49,6 +62,7 @@ export type AIStreamEvent =
   | { type: 'conversation_id'; conversationId: string }
   | { type: 'delta'; delta: string }
   | { type: 'tool'; result: string }
+  | { type: 'proposals'; proposals: ChatProposal[] }
   | { type: 'done' }
   | { type: 'error'; message: string }
 
@@ -61,7 +75,8 @@ const CHAT_ENDPOINT = `${env.apiUrl}/ai/chat`
  *   1. `data: {"conversation_id": "..."}` — id de la conversación creada/reanudada
  *   2. `data: {"delta": "texto"}` × N, intercalado con `data: {"tool": "resultado"}`
  *      cada vez que GlyphAI usa una herramienta sobre la colección
- *   3. `data: [DONE]` — o `data: {"error": "..."}` si falla a mitad del stream
+ *   3. `data: {"proposals": [...]}` — solo si propone cambios; ya están persistidos
+ *   4. `data: [DONE]` — o `data: {"error": "..."}` si falla a mitad del stream
  *
  * Errores HTTP: 401 → sesión expirada (limpiar y redirigir, como el interceptor
  * de axios); 503 → servicio no configurado; 422/502 → detail del backend.
@@ -126,6 +141,8 @@ export async function* streamChat(
           yield { type: 'delta', delta: data.delta }
         } else if (typeof data.tool === 'string') {
           yield { type: 'tool', result: data.tool }
+        } else if (Array.isArray(data.proposals)) {
+          yield { type: 'proposals', proposals: data.proposals as ChatProposal[] }
         } else if (typeof data.error === 'string') {
           yield { type: 'error', message: data.error }
         }
@@ -189,4 +206,16 @@ export async function getConversation(id: string): Promise<ConversationResponse>
 
 export async function deleteConversation(id: string): Promise<void> {
   await apiClient.delete(`/ai/conversations/${id}`)
+}
+
+/** Guarda o descarta un cambio propuesto por GlyphAI y devuelve su nuevo estado. */
+export async function decideProposal(
+  conversationId: string,
+  proposalId: string,
+  decision: ProposalDecision
+): Promise<ChatProposal> {
+  const response = await apiClient.post<ChatProposal>(
+    `/ai/conversations/${conversationId}/proposals/${proposalId}/${decision}`
+  )
+  return response.data
 }

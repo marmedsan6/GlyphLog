@@ -1,9 +1,12 @@
 //! Herramientas de chat. El propietario se obtiene del JWT, nunca del modelo.
+//!
+//! El modelo solo lee y propone. `apply` es lo único que escribe, y solo la llama
+//! `glyphai_proposals` cuando el usuario confirma.
 
 use std::{collections::HashMap, sync::LazyLock};
 
 use serde_json::{Map, Value, json};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use rust_decimal::Decimal;
@@ -15,6 +18,7 @@ use crate::{
     entry_repository::{self, Entry, EntryStatus, EntryType},
     entry_service,
     error::ApiError,
+    glyphai_proposals::{Action, Proposal},
     progress::ProgressUpdate,
 };
 
@@ -24,7 +28,9 @@ Cada línea trae título, tipo, estado, nota, progreso y `entry_id`. Úsala cuan
 
 Si no hay coincidencias devuelve «El usuario no tiene entradas que coincidan.»"#;
 
-const CREATE: &str = r#"Añade una obra nueva a la colección del usuario. Úsala solo cuando el usuario pida añadir algo que todavía no está en su colección; si ya está, usa `update_entry`.
+const CREATE: &str = r#"Prepara una propuesta para añadir una obra nueva a la colección del usuario. No la guarda: el usuario la ve en una tarjeta y decide si pulsa Guardar. Úsala solo cuando el usuario pida añadir algo que todavía no está en su colección; si ya está, usa `update_entry`.
+
+Incluye en una sola llamada todos los datos que dé el usuario: `update_entry` no puede cambiar una propuesta que aún no se ha guardado.
 
 Obligatorios:
 - title: título de la obra.
@@ -41,9 +47,9 @@ Opcionales. Inclúyelos solo si el usuario los da y no los inventes:
 
 Ejemplo: «añade Frieren, voy por el episodio 5 y le doy un 9» → {"title": "Frieren", "type": "anime", "status": "watching", "rating": 9, "current_progress": 5}
 
-Devuelve la entrada creada con sus datos finales, o «No se pudo crear la entrada: <motivo>»."#;
+Devuelve cómo quedaría la entrada, o «No se pudo preparar la propuesta: <motivo>»."#;
 
-const UPDATE: &str = r#"Cambia campos de una entrada que ya está en la colección del usuario. Solo se modifican los campos que incluyas: los que omitas se quedan como están, así que no repitas los valores actuales ni envíes null.
+const UPDATE: &str = r#"Prepara una propuesta para cambiar campos de una entrada que ya está en la colección del usuario. No la guarda: el usuario la ve en una tarjeta y decide si pulsa Guardar. Solo se modifican los campos que incluyas: los que omitas se quedan como están, así que no repitas los valores actuales ni envíes null.
 
 - entry_id (obligatorio): el `entry_id` de la entrada. Si no lo tienes, pon el título tal como aparece en la colección.
 - status: "watching", "completed", "on_hold", "dropped" o "plan_to_watch".
@@ -55,7 +61,7 @@ const UPDATE: &str = r#"Cambia campos de una entrada que ya está en la colecci�
 
 Ejemplo: «ya voy por el episodio 12 de Frieren» → {"entry_id": "Frieren", "current_progress": 12}
 
-Devuelve la entrada con sus datos finales, o «No se pudo actualizar la entrada: <motivo>»."#;
+Devuelve cómo quedaría la entrada, o «No se pudo preparar la propuesta: <motivo>»."#;
 
 /// Campos de cada herramienta: nombre, tipo JSON y si es opcional. Un campo opcional
 /// puede omitirse; en `update_entry` omitirlo, o enviarlo como null, lo deja sin cambios.
@@ -114,37 +120,105 @@ pub(crate) static DEFINITIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     .collect()
 });
 
-pub(crate) async fn execute(db: &PgPool, user: Uuid, call: ToolCall) -> Result<Value, ApiError> {
+/// Ejecuta una llamada del modelo: devuelve el resultado que leerá y, si pedía un cambio,
+/// la propuesta que tiene que confirmar el usuario.
+pub(crate) async fn execute(
+    db: &PgPool,
+    user: Uuid,
+    call: ToolCall,
+) -> Result<(Value, Option<Proposal>), ApiError> {
     let fields = match call.name.as_str() {
         "search_collection" => SEARCH_FIELDS,
         "create_entry" => CREATE_FIELDS,
         "update_entry" => UPDATE_FIELDS,
         _ => {
-            return Ok(result(
+            let detail = result(
                 &call,
                 format!(
                     "Error: {} is not a valid tool, try one of [search_collection, create_entry, update_entry].",
                     call.name
                 ),
-            ));
+            );
+            return Ok((detail, None));
         }
     };
     let args = match tool_arguments(&call, fields) {
         Ok(args) => args,
-        Err(detail) => return Ok(result(&call, detail)),
+        Err(detail) => return Ok((result(&call, detail), None)),
     };
-    let content = match call.name.as_str() {
-        "search_collection" => search(db, user, args["query"].as_str()).await?,
-        "create_entry" => match create(db, user, &args).await {
-            Ok(entry) => format!("Entrada creada: {}", describe(&entry)),
-            Err(error) => format!("No se pudo crear la entrada: {error}"),
-        },
-        _ => match update(db, user, args).await {
-            Ok(entry) => format!("Entrada actualizada: {}", describe(&entry)),
-            Err(error) => format!("No se pudo actualizar la entrada: {error}"),
-        },
+    let action = match call.name.as_str() {
+        "create_entry" => Action::Create,
+        "update_entry" => Action::Update,
+        _ => {
+            let content = search(db, user, args["query"].as_str()).await?;
+            return Ok((result(&call, content), None));
+        }
     };
-    Ok(result(&call, content))
+    Ok(match propose(db, user, action, args).await {
+        Ok((entry, proposal)) => (
+            result(
+                &call,
+                format!(
+                    "Propuesta preparada, sin guardar: {}. El usuario decide en la tarjeta.",
+                    describe(&entry)
+                ),
+            ),
+            Some(proposal),
+        ),
+        Err(error) => (
+            result(
+                &call,
+                format!("No se pudo preparar la propuesta: {}", error_text(error)),
+            ),
+            None,
+        ),
+    })
+}
+
+/// Ensaya el cambio en una transacción que nunca se confirma. Así la propuesta pasa las
+/// mismas validaciones que el guardado y enseña el resultado exacto.
+async fn propose(
+    db: &PgPool,
+    user: Uuid,
+    action: Action,
+    mut args: Value,
+) -> Result<(Entry, Proposal), ApiError> {
+    let mut tx = db.begin().await?;
+    if action == Action::Update {
+        // Se guarda el id: el título podría cambiar antes de que el usuario confirme.
+        let reference = args["entry_id"].as_str().unwrap_or_default().to_owned();
+        args["entry_id"] = json!(resolve_entry(&mut tx, user, &reference).await?);
+    }
+    let (before, after) = apply(&mut tx, user, action, &args).await?;
+    tx.rollback().await?;
+    let proposal = Proposal::new(action, before.as_ref(), &after, args);
+    if proposal.changes_nothing() {
+        return Err(invalid("la entrada ya tiene esos datos."));
+    }
+    Ok((after, proposal))
+}
+
+/// Escribe el cambio en la transacción del llamador. Devuelve la entrada como estaba (nada
+/// si se crea) y como queda.
+pub(crate) async fn apply(
+    db: &mut PgConnection,
+    user: Uuid,
+    action: Action,
+    args: &Value,
+) -> Result<(Option<Entry>, Entry), ApiError> {
+    match action {
+        Action::Create => Ok((None, create(db, user, args).await?)),
+        Action::Update => {
+            let id = args["entry_id"]
+                .as_str()
+                .and_then(|id| Uuid::parse_str(id).ok())
+                .ok_or_else(|| invalid("Falta entry_id"))?;
+            let before = entry_repository::lock_owned(db, id, user)
+                .await?
+                .ok_or(ApiError::NotFound)?;
+            Ok((Some(before), update(db, user, id, args).await?))
+        }
+    }
 }
 
 fn result(call: &ToolCall, content: String) -> Value {
@@ -279,12 +353,15 @@ async fn search(db: &PgPool, user: Uuid, query: Option<&str>) -> Result<String, 
         .join("\n"))
 }
 
-async fn create(db: &PgPool, user: Uuid, args: &Value) -> Result<Entry, String> {
-    let kind = args["type"].as_str().ok_or("Falta type")?;
-    let status = args["status"].as_str().ok_or("Falta status")?;
-    EntryType::parse(kind).ok_or_else(|| format!("{} is not a valid EntryType", repr(kind)))?;
+async fn create(db: &mut PgConnection, user: Uuid, args: &Value) -> Result<Entry, ApiError> {
+    let kind = args["type"].as_str().ok_or_else(|| invalid("Falta type"))?;
+    let status = args["status"]
+        .as_str()
+        .ok_or_else(|| invalid("Falta status"))?;
+    EntryType::parse(kind)
+        .ok_or_else(|| invalid(format!("{} is not a valid EntryType", repr(kind))))?;
     EntryStatus::parse(status)
-        .ok_or_else(|| format!("{} is not a valid EntryStatus", repr(status)))?;
+        .ok_or_else(|| invalid(format!("{} is not a valid EntryStatus", repr(status))))?;
     let mut fields = HashMap::new();
     for key in [
         "title",
@@ -305,92 +382,63 @@ async fn create(db: &PgPool, user: Uuid, args: &Value) -> Result<Entry, String> 
             _ => {}
         }
     }
-    let mut data = EntryCreate::parse(fields).map_err(error_text)?;
+    let mut data = EntryCreate::parse(fields)?;
     if args["notes"].as_str() == Some("") {
         data.notes = Some(String::new());
     }
     let progress = progress_update(&args["current_progress"])?;
-    let mut tx = db
-        .begin()
-        .await
-        .map_err(ApiError::from)
-        .map_err(error_text)?;
-    let mut entry = collection_service::create_owned(&mut tx, user, data)
-        .await
-        .map_err(error_text)?;
+    let mut entry = collection_service::create_owned(db, user, data).await?;
     if args["genres"].is_array() {
-        let genres = EntryUpdate::parse(json!({"genres": args["genres"]})).map_err(error_text)?;
-        entry = collection_service::update_owned(&mut tx, user, entry.id, genres)
-            .await
-            .map_err(error_text)?;
+        let genres = EntryUpdate::parse(json!({"genres": args["genres"]}))?;
+        entry = collection_service::update_owned(db, user, entry.id, genres).await?;
     }
     // Empezar en cero no es un avance: el historial solo recoge progreso real.
     if let Some(progress) = progress.filter(|_| args["current_progress"].as_f64() != Some(0.0)) {
-        entry = entry_service::record_owned(&mut tx, user, PROGRESS_SOURCE, entry.id, &progress)
-            .await
-            .map_err(error_text)?;
+        entry = entry_service::record_owned(db, user, PROGRESS_SOURCE, entry.id, &progress).await?;
     }
-    tx.commit()
-        .await
-        .map_err(ApiError::from)
-        .map_err(error_text)?;
     Ok(entry)
 }
 
-async fn update(db: &PgPool, user: Uuid, mut args: Value) -> Result<Entry, String> {
-    let reference = args["entry_id"].take();
-    let reference = reference.as_str().ok_or("Falta entry_id")?;
+async fn update(
+    db: &mut PgConnection,
+    user: Uuid,
+    id: Uuid,
+    args: &Value,
+) -> Result<Entry, ApiError> {
     let progress = progress_update(&args["current_progress"])?;
     // Un campo omitido o null no cambia: así el modelo no borra lo que no menciona.
     let mut changes = args.as_object().cloned().unwrap_or_default();
-    changes.retain(|key, value| key != "current_progress" && !value.is_null());
+    changes.retain(|key, value| key != "entry_id" && key != "current_progress" && !value.is_null());
     if let Some(status) = changes.get("status").and_then(Value::as_str) {
         EntryStatus::parse(status)
-            .ok_or_else(|| format!("{} is not a valid EntryStatus", repr(status)))?;
+            .ok_or_else(|| invalid(format!("{} is not a valid EntryStatus", repr(status))))?;
     }
     if changes.is_empty() && progress.is_none() {
-        return Err("no has indicado ningún campo que cambiar.".into());
+        return Err(invalid("no has indicado ningún campo que cambiar."));
     }
-    let changes = (!changes.is_empty())
-        .then(|| EntryUpdate::parse(Value::Object(changes)))
-        .transpose()
-        .map_err(error_text)?;
-    let mut tx = db
-        .begin()
-        .await
-        .map_err(ApiError::from)
-        .map_err(error_text)?;
-    let id = resolve_entry(&mut tx, user, reference).await?;
     let mut entry = None;
-    if let Some(changes) = changes {
-        entry = Some(
-            collection_service::update_owned(&mut tx, user, id, changes)
-                .await
-                .map_err(error_text)?,
-        );
+    if !changes.is_empty() {
+        let changes = EntryUpdate::parse(Value::Object(changes))?;
+        entry = Some(collection_service::update_owned(db, user, id, changes).await?);
     }
     if let Some(progress) = progress {
-        entry = Some(
-            entry_service::record_owned(&mut tx, user, PROGRESS_SOURCE, id, &progress)
-                .await
-                .map_err(error_text)?,
-        );
+        entry = Some(entry_service::record_owned(db, user, PROGRESS_SOURCE, id, &progress).await?);
     }
-    tx.commit()
-        .await
-        .map_err(ApiError::from)
-        .map_err(error_text)?;
-    entry.ok_or_else(|| "Internal server error".into())
+    entry.ok_or(ApiError::Internal)
 }
 
-fn progress_update(value: &Value) -> Result<Option<ProgressUpdate>, String> {
+fn invalid(detail: impl Into<String>) -> ApiError {
+    ApiError::Invalid(detail.into())
+}
+
+fn progress_update(value: &Value) -> Result<Option<ProgressUpdate>, ApiError> {
     if value.is_null() {
         return Ok(None);
     }
     // Llegar al total en el chat equivale a terminarla: la web lo pregunta, aquí no hay diálogo.
     ProgressUpdate::parse(json!({"new_value": value, "mark_completed": true}))
         .map(Some)
-        .map_err(|error| format!("current_progress: {error}"))
+        .map_err(|error| invalid(format!("current_progress: {error}")))
 }
 
 /// Acepta un `entry_id` o, si el modelo no lo tiene, el título de la entrada.
@@ -398,13 +446,13 @@ async fn resolve_entry(
     tx: &mut sqlx::PgConnection,
     user: Uuid,
     reference: &str,
-) -> Result<Uuid, String> {
+) -> Result<Uuid, ApiError> {
     if let Ok(id) = Uuid::parse_str(reference.trim()) {
         return Ok(id);
     }
     let title = reference.trim();
     if title.is_empty() {
-        return Err("Falta entry_id".into());
+        return Err(invalid("Falta entry_id"));
     }
     let params = ListQuery {
         entry_type: None,
@@ -414,10 +462,7 @@ async fn resolve_entry(
         page: 1,
         limit: 50,
     };
-    let rows = entry_repository::list_owned(&mut *tx, user, &params, 0)
-        .await
-        .map_err(ApiError::from)
-        .map_err(error_text)?;
+    let rows = entry_repository::list_owned(&mut *tx, user, &params, 0).await?;
     let exact = rows
         .iter()
         .filter(|row| row.title.to_lowercase() == title.to_lowercase())
@@ -425,11 +470,11 @@ async fn resolve_entry(
     match (exact.as_slice(), rows.as_slice()) {
         ([row], _) => Ok(row.id),
         ([], [row]) => Ok(row.id),
-        ([], []) => Err(format!(
+        ([], []) => Err(invalid(format!(
             "no hay ninguna entrada con el título {}. Usa search_collection para buscarla.",
             repr(title)
-        )),
-        _ => Err(format!(
+        ))),
+        _ => Err(invalid(format!(
             "hay varias entradas que coinciden con {}. Pasa su entry_id:\n{}",
             repr(title),
             rows.iter()
@@ -441,7 +486,7 @@ async fn resolve_entry(
                 ))
                 .collect::<Vec<_>>()
                 .join("\n")
-        )),
+        ))),
     }
 }
 
@@ -489,7 +534,7 @@ fn error_text(error: ApiError) -> String {
         ApiError::Conflict(detail) => format!("409: {detail}"),
         ApiError::Invalid(detail) => detail,
         other => {
-            eprintln!("GlyphAI: fallo al escribir una entrada: {other:?}");
+            eprintln!("GlyphAI: fallo al preparar una propuesta: {other:?}");
             "Internal server error".into()
         }
     }

@@ -43,7 +43,9 @@ use crate::{
     entry_service,
     error::ApiError,
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
-    glyphai_input, glyphai_service, home_service,
+    glyphai_input,
+    glyphai_proposals::{self, Proposal},
+    glyphai_service, home_service,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
     llm::{JsonLlm, LlmError},
@@ -180,6 +182,14 @@ fn router_with_discover(
         .route(
             "/api/v1/ai/conversations/{conversation_id}",
             get(glyphai_detail).delete(glyphai_delete),
+        )
+        .route(
+            "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/save",
+            post(glyphai_save_proposal),
+        )
+        .route(
+            "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard",
+            post(glyphai_discard_proposal),
         )
         .route("/api/v1/ai/recommendations", post(glyphai_recommendations))
         .route("/api/v1/ai/youtube", post(glyphai_youtube))
@@ -821,6 +831,37 @@ async fn glyphai_delete(
     let user = glyphai_user(&state, &headers).await?;
     conversation_service::delete(&state.pool, user, device_uuid(&id)?).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn glyphai_save_proposal(
+    State(state): State<AppState>,
+    Path((conversation, proposal)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Proposal>, ApiError> {
+    decide_proposal(&state, &headers, &conversation, &proposal, true).await
+}
+
+async fn glyphai_discard_proposal(
+    State(state): State<AppState>,
+    Path((conversation, proposal)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Json<Proposal>, ApiError> {
+    decide_proposal(&state, &headers, &conversation, &proposal, false).await
+}
+
+async fn decide_proposal(
+    state: &AppState,
+    headers: &HeaderMap,
+    conversation: &str,
+    proposal: &str,
+    save: bool,
+) -> Result<Json<Proposal>, ApiError> {
+    // Solo la sesión web: un token de asistente (MCP) no puede confirmar por el usuario.
+    let user = glyphai_user(state, headers).await?;
+    let (conversation, proposal) = (device_uuid(conversation)?, device_uuid(proposal)?);
+    glyphai_proposals::decide(&state.pool, user, conversation, proposal, save)
+        .await
+        .map(Json)
 }
 
 async fn glyphai_recommendations(

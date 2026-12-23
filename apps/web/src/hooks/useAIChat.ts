@@ -11,10 +11,12 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  decideProposal as sendDecision,
   generateChatRecommendations,
   streamChat,
   type ChatMessageInput,
   type ChatMessageMetadata,
+  type ProposalDecision,
 } from '@/services/ai.service'
 import type { Recommendation } from '@/services/recommendation.service'
 import { generateChatYoutubeDiscovery } from '@/services/youtube-discovery.service'
@@ -22,6 +24,7 @@ import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 import type { EntryType } from '@/types'
 import { getApiErrorMessage } from '@/utils/api-errors'
 import { queryClient } from '@/lib/query-client'
+import { CONVERSATIONS_QUERY_KEY } from '@/hooks/useConversations'
 
 export interface AIChatMessage {
   id: string
@@ -42,6 +45,7 @@ export interface UseAIChatReturn {
   isGeneratingRecommendations: boolean
   generateYoutubeDiscovery: (channelUrls: string[]) => Promise<void>
   isGeneratingYoutube: boolean
+  decideProposal: (proposalId: string, decision: ProposalDecision) => Promise<void>
   reset: () => void
 }
 
@@ -119,7 +123,7 @@ export function useAIChat(
       setIsStreaming(true)
       isStreamingRef.current = true
 
-      let usedTools = false
+      let hasProposals = false
       try {
         for await (const event of streamChat(history, conversationIdRef.current)) {
           if (event.type === 'conversation_id') {
@@ -133,8 +137,15 @@ export function useAIChat(
                   : message
               )
             )
-          } else if (event.type === 'tool') {
-            usedTools = true
+          } else if (event.type === 'proposals') {
+            hasProposals = true
+            setMessages((prev) =>
+              prev.map((message) =>
+                message.id === assistantMessage.id
+                  ? { ...message, metadata: { proposals: event.proposals } }
+                  : message
+              )
+            )
           } else if (event.type === 'error') {
             setError(event.message)
             break
@@ -150,9 +161,10 @@ export function useAIChat(
         )
         setIsStreaming(false)
         isStreamingRef.current = false
-        // GlyphAI puede haber creado o editado entradas: la colección, las estadísticas y
-        // el historial de progreso en caché ya no valen.
-        if (usedTools) void queryClient.invalidateQueries()
+        // La conversación en caché no tiene la tarjeta: al volver a ella faltaría.
+        if (hasProposals) {
+          void queryClient.invalidateQueries({ queryKey: [CONVERSATIONS_QUERY_KEY] })
+        }
       }
     },
     [input]
@@ -253,6 +265,34 @@ export function useAIChat(
     []
   )
 
+  const decideProposal = useCallback(
+    async (proposalId: string, decision: ProposalDecision) => {
+      const conversation = conversationIdRef.current
+      if (!conversation) return
+      const decided = await sendDecision(conversation, proposalId, decision)
+      setMessages((prev) =>
+        prev.map((message) =>
+          message.metadata?.proposals?.some((proposal) => proposal.id === proposalId)
+            ? {
+                ...message,
+                metadata: {
+                  ...message.metadata,
+                  proposals: message.metadata.proposals.map((proposal) =>
+                    proposal.id === proposalId ? decided : proposal
+                  ),
+                },
+              }
+            : message
+        )
+      )
+      // Al guardar cambian la colección, las estadísticas y el historial de progreso.
+      void queryClient.invalidateQueries(
+        decision === 'save' ? undefined : { queryKey: [CONVERSATIONS_QUERY_KEY] }
+      )
+    },
+    []
+  )
+
   const reset = useCallback(() => {
     setMessages([])
     setInput('')
@@ -277,6 +317,7 @@ export function useAIChat(
     isGeneratingRecommendations,
     generateYoutubeDiscovery,
     isGeneratingYoutube,
+    decideProposal,
     reset,
   }
 }

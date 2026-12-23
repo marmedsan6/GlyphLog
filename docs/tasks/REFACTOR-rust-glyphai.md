@@ -31,6 +31,7 @@ El handler autentica y valida antes de delegar. El servicio guarda el último me
 
 - **H-01:** añade ` — entry_id: <uuid>` en cada resultado de búsqueda y una sola frase a la descripción para explicar su uso; no amplía el conjunto de herramientas.
 - **H-09:** aplica el presupuesto de pasos de LangGraph (10 007 por defecto). Al alcanzarlo, Rust envía como `delta` el texto interno `Sorry, need more steps to process this request.`, emite `[DONE]` y guarda ese delta. FastAPI, en el caso probado, solo expuso el error SSE genérico del límite. Desde ADR-022 el tope es de 20 pasos y el texto está en español.
+- **ADR-023:** `create_entry` y `update_entry` ya no escriben: preparan una propuesta que el usuario guarda o descarta. El arnés de paridad no cubre esa diferencia con FastAPI.
 
 Los frames son `data: …\n\n`. El primer objeto es `{"conversation_id": ...}`; se siguen `{"delta": ...}` y `{"tool": ...}`. Con el cliente conectado, un fallo durante la generación emite `{"error": "Error interno durante el streaming"}` sin `[DONE]`, y se guarda el texto parcial si ya hubo delta. Una desconexión después del primer delta con el proveedor aún activo deja solo el mensaje `user`. El SSE directo añade `text/event-stream; charset=utf-8`, `Cache-Control: no-cache` y `X-Accel-Buffering: no`.
 

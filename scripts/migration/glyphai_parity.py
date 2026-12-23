@@ -22,7 +22,7 @@ REQUESTS = "http://127.0.0.1:18454/glyphai-requests"
 STREAM_ERROR = {"error": "Error interno durante el streaming"}
 LIMIT_TEXT = (
     "He llegado al máximo de pasos para un solo mensaje. "
-    "Los cambios hechos hasta aquí están guardados; dime si quieres que siga."
+    "Dime si quieres que siga."
 )
 requests: list[dict[str, Any]] = []
 lock = Lock()

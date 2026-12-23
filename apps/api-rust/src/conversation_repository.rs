@@ -3,7 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use serde_json::Value;
-use sqlx::{FromRow, PgPool, types::Json};
+use sqlx::{FromRow, PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::entry_repository::serialize_timestamp;
@@ -84,6 +84,49 @@ pub(crate) async fn add_message(
         .execute(&mut *tx)
         .await?;
     tx.commit().await
+}
+
+/// Bloquea el mensaje de GlyphAI que contiene la propuesta y devuelve su id y metadatos.
+pub(crate) async fn lock_proposal(
+    db: &mut PgConnection,
+    user: Uuid,
+    conversation: Uuid,
+    proposal: Uuid,
+) -> sqlx::Result<Option<(Uuid, Value)>> {
+    // La columna es JSON y convertirla a JSONB falla si algún mensaje contiene «\u0000».
+    // Se filtra el id como texto y después se comprueba que sea el de una propuesta.
+    let rows: Vec<(Uuid, Json<Value>)> = sqlx::query_as(
+        "SELECT m.id, m.metadata FROM chat_messages m
+         JOIN conversations c ON c.id = m.conversation_id
+         WHERE c.id = $1 AND c.user_id = $2 AND position($3 IN m.metadata::text) > 0
+         FOR UPDATE OF m",
+    )
+    .bind(conversation)
+    .bind(user)
+    .bind(proposal.to_string())
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, Json(metadata))| (id, metadata))
+        .find(|(_, metadata)| {
+            metadata["proposals"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|item| item["id"] == proposal.to_string()))
+        }))
+}
+
+pub(crate) async fn set_metadata(
+    db: &mut PgConnection,
+    message: Uuid,
+    metadata: Value,
+) -> sqlx::Result<()> {
+    sqlx::query("UPDATE chat_messages SET metadata = $2 WHERE id = $1")
+        .bind(message)
+        .bind(Json(metadata))
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 pub(crate) async fn list(

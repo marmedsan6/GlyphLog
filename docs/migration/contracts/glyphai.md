@@ -664,6 +664,8 @@ Args:
   - **No incluye el id de la entrada** (H-01). Solo muestra hasta 50 entradas, sin indicar si hay más (H-15).
 - **Errores**: ninguno capturado. Una excepción del servicio sale a LangGraph (sin verificar cómo la trata `ToolNode`).
 
+> **Sustituido en Rust por ADR-023:** `create_entry` y `update_entry` no escriben. Preparan una propuesta que llega en el evento SSE `{"proposals": [...]}` y que el usuario guarda o descarta con `POST /api/v1/ai/conversations/{id}/proposals/{id}/save` o `/discard`. Lo que sigue describe FastAPI.
+
 ### Herramienta 2: `create_entry`
 
 - **Definición**: `apps/api/app/ai/tools.py:56-97` (`@tool` en `:56`, `def` en `:57`).

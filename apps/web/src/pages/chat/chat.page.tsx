@@ -130,7 +130,12 @@ export function ChatPage() {
             ) : (
               <>
                 {chat.messages.map((message) => (
-                  <ChatMessage key={message.id} message={message} isStreaming={chat.isStreaming} />
+                  <ChatMessage
+                    key={message.id}
+                    message={message}
+                    isStreaming={chat.isStreaming}
+                    onDecideProposal={chat.decideProposal}
+                  />
                 ))}
                 {chat.error && (
                   <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">

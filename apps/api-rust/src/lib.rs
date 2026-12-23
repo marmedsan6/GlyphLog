@@ -30,6 +30,7 @@ mod external_search;
 mod for_you;
 mod glyphai_input;
 mod glyphai_prompt;
+mod glyphai_proposals;
 mod glyphai_service;
 mod glyphai_tools;
 mod google_auth;
