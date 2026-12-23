@@ -26,8 +26,11 @@ use crate::{
     youtube_service,
 };
 
-const RECURSION_LIMIT: usize = 10_007;
-const LIMIT_TEXT: &str = "Sorry, need more steps to process this request.";
+/// Pasos por mensaje: cada llamada al modelo gasta uno y cada tanda de herramientas, otro.
+/// Con 20 caben 10 llamadas. Sin un tope bajo, un solo mensaje, que cuenta una vez en el
+/// cupo, podría encadenar miles de llamadas de pago.
+const RECURSION_LIMIT: usize = 20;
+const LIMIT_TEXT: &str = "He llegado al máximo de pasos para un solo mensaje. Los cambios hechos hasta aquí están guardados; dime si quieres que siga.";
 const STREAM_ERROR: &str = "Error interno durante el streaming";
 
 type ChatClient = Arc<OnceCell<Result<ChatBedrock, LlmError>>>;
@@ -177,6 +180,9 @@ impl Agent<'_> {
                 .collect::<Vec<_>>();
             history.push(json!({"role": "user", "content": results}));
         }
+        if needs_break(self.collected, LIMIT_TEXT) {
+            self.delta("\n\n").await?;
+        }
         self.delta(LIMIT_TEXT).await
     }
 
@@ -200,7 +206,8 @@ impl StepBudget {
                 .parse::<usize>()
                 .ok()
                 .filter(|n| *n > 0)
-                .map(Self)
+                // La variable puede bajar el tope, nunca subirlo.
+                .map(|n| Self(n.min(RECURSION_LIMIT)))
                 .ok_or_else(|| {
                     "LANGGRAPH_DEFAULT_RECURSION_LIMIT debe ser un entero positivo".into()
                 }),
@@ -341,7 +348,21 @@ async fn persist_payload(
 
 #[cfg(test)]
 mod tests {
-    use super::needs_break;
+    use super::{RECURSION_LIMIT, StepBudget, needs_break};
+
+    #[test]
+    fn a_message_makes_at_most_ten_model_calls() {
+        let mut budget = StepBudget(RECURSION_LIMIT);
+        let mut model_calls = 0;
+        // Mismo orden que `Agent::run` cuando el modelo pide herramientas en cada turno.
+        while budget.take() {
+            model_calls += 1;
+            if !budget.take() {
+                break;
+            }
+        }
+        assert_eq!(model_calls, 10);
+    }
 
     #[test]
     fn turns_after_a_tool_start_a_new_paragraph() {

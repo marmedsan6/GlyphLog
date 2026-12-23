@@ -163,8 +163,10 @@ impl Recommendation {
             year: optional(&item["year"], |value| {
                 integer(value, 1900, 2100).ok().map(i64::from)
             })?,
-            external_url: optional(&item["external_url"], string)?,
-            cover_image_url: optional(&item["cover_image_url"], string)?,
+            // El enlace y la portada solo salen del catálogo. Una URL escrita por el modelo
+            // podría llevar datos de la colección a otro servidor o ser un `javascript:`.
+            external_url: None,
+            cover_image_url: None,
             similar_to: strings(item.get("similar_to"))?,
         })
     }
@@ -395,4 +397,21 @@ fn map_llm_error(error: LlmError) -> ApiError {
         LlmError::Configuration | LlmError::MissingField => return failure(StatusCode::INTERNAL_SERVER_ERROR, INTERNAL),
     };
     failure(StatusCode::SERVICE_UNAVAILABLE, detail)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ignores_the_urls_written_by_the_model() {
+        let rec = Recommendation::parse(&serde_json::json!({
+            "title": "Monster", "type": "anime", "match_percentage": 90, "reason": "Thriller",
+            "cover_image_url": "https://evil.example/p.png?d=coleccion",
+            "external_url": "javascript:alert(1)"
+        }))
+        .unwrap();
+        assert_eq!(rec.cover_image_url, None);
+        assert_eq!(rec.external_url, None);
+    }
 }

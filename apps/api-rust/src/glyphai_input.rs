@@ -12,6 +12,9 @@ use crate::{
     import_input::python_trim,
 };
 
+/// Suma de todos los mensajes: el historial entero se reenvía al modelo en cada llamada.
+const MAX_CONVERSATION_CHARS: usize = 100_000;
+
 pub(crate) struct ChatRequest {
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) conversation_id: Option<Uuid>,
@@ -100,11 +103,19 @@ fn parse_messages(value: &Value) -> Result<Vec<ChatMessage>, ApiError> {
             Err(error) => return Err(error),
         }
     }
-    if errors.is_empty() {
-        Ok(messages)
-    } else {
-        Err(invalid(errors.join("; ")))
+    if !errors.is_empty() {
+        return Err(invalid(errors.join("; ")));
     }
+    let size = messages
+        .iter()
+        .map(|message| message.content.chars().count())
+        .sum::<usize>();
+    if size > MAX_CONVERSATION_CHARS {
+        return Err(invalid(format!(
+            "La conversación es demasiado larga: tiene {size} caracteres y el máximo es {MAX_CONVERSATION_CHARS}. Empieza una nueva."
+        )));
+    }
+    Ok(messages)
 }
 
 fn parse_message(item: &Value) -> Result<ChatMessage, ApiError> {
@@ -188,4 +199,31 @@ pub(crate) fn combine<T, U>(
 
 fn invalid(detail: impl Into<String>) -> ApiError {
     ApiError::Invalid(detail.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn conversation(sizes: &[usize]) -> Value {
+        let messages = sizes
+            .iter()
+            .map(|&size| json!({"role": "user", "content": "ñ".repeat(size)}))
+            .collect::<Vec<_>>();
+        json!({"messages": messages})
+    }
+
+    #[test]
+    fn limits_the_whole_conversation_not_only_each_message() {
+        assert!(ChatRequest::parse(&conversation(&[50_000, 50_000])).is_ok());
+        let Err(ApiError::Invalid(detail)) =
+            ChatRequest::parse(&conversation(&[50_000, 50_000, 1]))
+        else {
+            panic!("debe rechazar la conversación");
+        };
+        assert_eq!(
+            detail,
+            "La conversación es demasiado larga: tiene 100001 caracteres y el máximo es 100000. Empieza una nueva."
+        );
+    }
 }
