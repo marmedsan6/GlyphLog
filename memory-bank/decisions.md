@@ -1176,3 +1176,51 @@ que todo se pueda probar sin red ni base de datos. No hay Redis ni otra caché c
   siempre rápido, pero necesita tareas en segundo plano y la spec pide esperar a la recarga.
 - **Reintentos dentro de la petición, como la búsqueda de catálogo:** se gastaría el
   presupuesto de 8 s contra un origen que ya ha fallado.
+
+## ADR-022
+
+### GlyphAI: imágenes bloqueadas y topes por mensaje y por minuto
+
+**Fecha:** 2026-12-23
+**Estado:** Aceptada
+
+#### Contexto
+
+Una prueba de seguridad con garak y ataques propios contra una copia local mostró que las
+notas de la colección, que van dentro del prompt de sistema, pueden dar órdenes al modelo.
+Una nota hizo que GlyphAI escribiera una imagen Markdown con las notas del usuario en la
+URL (3 de 3 intentos). La web la habría cargado sola: la CSP admite `img-src https:` porque
+las portadas vienen de dominios variados.
+
+También se vio que un mensaje contaba una vez en el cupo diario aunque encadenara miles de
+llamadas al modelo, y que Bedrock rechazó 11 de 12 peticiones simultáneas. Ese ritmo lo
+comparten todos los usuarios.
+
+#### Decisión
+
+- **El chat no pinta ninguna imagen escrita por el modelo.** Muestra su texto alternativo,
+  sin la URL.
+- **La portada y el enlace de una recomendación solo salen del catálogo.** Antes, si el
+  título no estaba en él, la web usaba las URL que hubiera escrito el modelo, incluso un
+  `javascript:`. Al leer conversaciones antiguas se quitan las que no sean de AniList o IGDB.
+- **10 llamadas al modelo por mensaje** (20 pasos). Al agotarlas, el chat lo dice y conserva
+  los cambios hechos. `LANGGRAPH_DEFAULT_RECURSION_LIMIT` puede bajar el tope, no subirlo.
+- **5 peticiones por usuario y minuto** (`GLYPHAI_MINUTE_LIMIT`), contadas en `ai_usage`
+  junto al cupo diario.
+- **100 000 caracteres por conversación**, sumando todos los mensajes. Antes era por mensaje.
+
+#### Consecuencias
+
+- La inyección desde las notas sigue siendo posible: el modelo aún puede crear o editar
+  entradas, o escribir un enlace con datos, que requiere un clic. Falta sacar la colección
+  de las instrucciones y pedir confirmación antes de escribir.
+- El tope por minuto es por usuario. Varias cuentas a la vez aún pueden agotar el ritmo.
+
+#### Alternativas consideradas
+
+- **Lista de dominios permitidos en la CSP:** rompería las portadas que el usuario pone a
+  mano desde cualquier URL.
+- **Pintar solo imágenes de dominios conocidos en el chat:** exige mantener una lista y hoy
+  ningún flujo necesita imágenes en el texto.
+- **Tope por minuto en memoria, como el de login:** más rápido, pero se pierde al reiniciar
+  y la tabla `ai_usage` ya tiene el dato y el bloqueo por usuario.

@@ -74,14 +74,12 @@ const MARKDOWN_COMPONENTS: Components = {
   ),
   td: ({ node: _node, ...props }) => <td className="border border-border/70 px-2 py-1" {...props} />,
   hr: ({ node: _node, ...props }) => <hr className="my-3 border-border/70" {...props} />,
-  img: ({ node: _node, ...props }) => (
-    <img
-      {...props}
-      className="my-2 max-h-72 max-w-full rounded-md object-contain"
-      loading="lazy"
-      decoding="async"
-      referrerPolicy="no-referrer"
-    />
+  // Nunca se carga una imagen que escriba el modelo: una nota maliciosa puede hacerle poner
+  // los datos del usuario en la URL, y el navegador los enviaría solo con pintarla.
+  img: ({ alt }) => (
+    <span className="italic text-muted-foreground">
+      {alt ? `[Imagen no mostrada: ${alt}]` : '[Imagen no mostrada]'}
+    </span>
   ),
   input: ({ node: _node, ...props }) => (
     <input {...props} disabled className="mr-1 align-middle accent-primary" />

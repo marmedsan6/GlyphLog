@@ -23,7 +23,7 @@ pub(crate) struct Message {
     id: Uuid,
     role: String,
     content: String,
-    metadata: Option<Json<Value>>,
+    pub(crate) metadata: Option<Json<Value>>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
 }

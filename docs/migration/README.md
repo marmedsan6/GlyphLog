@@ -33,7 +33,7 @@ El contrato de entorno de [`.env.production.example`](../../.env.production.exam
 | `ANILIST_BASE_URL`, `IGDB_BASE_URL`, `TWITCH_TOKEN_URL`, `HLTB_BASE_URL` | Overrides opcionales de los catálogos. Se reutilizan `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET`. |
 | `YOUTUBE_DATA_API_BASE_URL`, `YOUTUBE_TRANSCRIPT_BASE_URL`, `GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS`, `GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS` | Overrides opcionales de YouTube discovery. Se reutiliza `YOUTUBE_API_KEY`. |
 | `AI_COMPLETION_PROVIDER`, `OPENAI_*`, `BEDROCK_REGION`, `BEDROCK_MODEL_ID`, `AWS_*` | `AI_COMPLETION_PROVIDER` selecciona `bedrock` (por defecto) u `openai` para recomendaciones e importación. El chat SSE y YouTube siempre usan Bedrock; `AI_PROVIDER` no los cambia. `GLYPHLOG_OPENAI_READ_TIMEOUT_MS` ajusta la espera de OpenAI. |
-| `LANGGRAPH_DEFAULT_RECURSION_LIMIT`, `GLYPHLOG_BEDROCK_CHAT_READ_TIMEOUT_MS` | El bucle Rust conserva el límite de pasos de LangGraph (10 007 por defecto) sin depender de esa librería. El timeout de lectura del chat es de 60 s por defecto. El arnés reduce ambos valores para reproducir los casos límite. |
+| `LANGGRAPH_DEFAULT_RECURSION_LIMIT`, `GLYPHLOG_BEDROCK_CHAT_READ_TIMEOUT_MS` | Pasos por mensaje de chat: 20 por defecto, que son 10 llamadas al modelo; la variable solo puede bajarlo (ADR-022). El nombre viene de LangGraph, cuyo valor era 10 007. El timeout de lectura del chat es de 60 s por defecto. El arnés reduce ambos valores para reproducir los casos límite. |
 
 ### Desarrollo con Compose
 

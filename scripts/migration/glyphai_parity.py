@@ -20,7 +20,10 @@ from entries_parity import Fixture, Target, access_token, with_fixture
 BASE = "/api/v1/ai"
 REQUESTS = "http://127.0.0.1:18454/glyphai-requests"
 STREAM_ERROR = {"error": "Error interno durante el streaming"}
-LIMIT_TEXT = "Sorry, need more steps to process this request."
+LIMIT_TEXT = (
+    "He llegado al máximo de pasos para un solo mensaje. "
+    "Los cambios hechos hasta aquí están guardados; dime si quieres que siga."
+)
 requests: list[dict[str, Any]] = []
 lock = Lock()
 
