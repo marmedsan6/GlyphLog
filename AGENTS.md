@@ -60,6 +60,16 @@ El estado del código manda sobre los documentos: si uno lo contradice, dilo.
 
 Prioridad al escribir tests: lógica de negocio, luego hooks, componentes y E2E. En el backend: services, repositories y routers. No hacen falta tests de componentes sin lógica, del código generado ni de constantes.
 
+## Producción (`pod02`)
+
+https://glyphlog.qzz.io corre en el mini PC `pod02`, desde `~/glyphlog-prod`. Detalles en [docs/deploy/minipc-cloudflare-tunnel.md](docs/deploy/minipc-cloudflare-tunnel.md).
+
+- Pide confirmación antes de desplegar, migrar o parar servicios.
+- Usa siempre `sudo docker compose --env-file .env.production -f docker-compose.minipc.yml`. En esa carpeta, `docker compose` sin `-f` usa los mismos contenedores y el mismo volumen que producción, así que los comandos de «Stack local» la romperían.
+- No uses `down -v`: borra la base de datos. Haz una copia con `pg_dump` antes de migrar.
+- No muestres el contenido de `.env.production`.
+- `scripts/deploy.sh`, `docker-compose.prod.yml`, el workflow `deploy-production.yml` y la skill `deploy-to-prod` son de la antigua VM de Oracle y no sirven aquí.
+
 ## SDD: opcional
 
 Propón SDD si hay ambigüedad sustancial. Solo si Mario lo pide o acepta la propuesta, sigue [.opencode/skills/sdd/SKILL.md](.opencode/skills/sdd/SKILL.md) (ADR-017).
