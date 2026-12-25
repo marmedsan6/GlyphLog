@@ -50,7 +50,7 @@ export function ImportPreview({ entries, warnings, onImport, onBack, isImporting
 
   function getConfidenceBadge(confidence: number) {
     if (confidence >= 0.9) {
-      return <Badge variant="default" className="bg-green-600">Alta: {Math.round(confidence * 100)}%</Badge>
+      return <Badge variant="default" className="bg-success text-success-foreground hover:bg-success/90">Alta: {Math.round(confidence * 100)}%</Badge>
     }
     if (confidence >= 0.7) {
       return <Badge variant="secondary">Media: {Math.round(confidence * 100)}%</Badge>

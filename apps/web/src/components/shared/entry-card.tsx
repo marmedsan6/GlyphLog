@@ -30,12 +30,9 @@ export function EntryCard({ entry }: EntryCardProps) {
       className="group block rounded-[3px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
     >
       <Card className="relative h-full overflow-visible border-border transition-all duration-200 hover:-translate-y-0.5 hover:shadow-offset-lg">
-        {/* Cinta adhesiva decorativa sobre la ficha */}
-        <div className="card-tape" aria-hidden="true" />
-
         <div className="relative aspect-[3/4] overflow-hidden rounded-t-[3px] bg-muted">
           {/* Fondo degradado de respaldo */}
-          <div className="absolute inset-0 bg-gradient-to-br from-stone-200 to-stone-400 dark:from-stone-700 dark:to-stone-900" />
+          <div className="absolute inset-0 bg-gradient-to-br from-cover-base to-cover-shade" />
 
           {coverUrl ? (
             <img
@@ -46,9 +43,9 @@ export function EntryCard({ entry }: EntryCardProps) {
               decoding="async"
             />
           ) : (
-            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-muted-foreground">
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-white">
               <ImageOff className="h-12 w-12" />
-              <span className="font-mono text-xs uppercase tracking-wider">Sin imagen</span>
+              <span className="text-xs">Sin imagen</span>
             </div>
           )}
 
@@ -56,10 +53,10 @@ export function EntryCard({ entry }: EntryCardProps) {
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-2/5 bg-gradient-to-t from-black/80 to-transparent" />
 
           {/* Sello de estado */}
-          <StatusStamp type={entry.type} status={entry.status} className="absolute top-3 right-3" />
+          <StatusStamp type={entry.type} status={entry.status} className="absolute right-3 top-3" />
 
           {/* Título sobre la portada */}
-          <h2 className="absolute inset-x-3 bottom-3 line-clamp-2 font-serif text-lg font-semibold leading-tight text-white drop-shadow">
+          <h2 className="absolute inset-x-3 bottom-3 line-clamp-2 font-display text-lg font-extrabold leading-tight text-white drop-shadow">
             {entry.title}
           </h2>
 
@@ -70,12 +67,12 @@ export function EntryCard({ entry }: EntryCardProps) {
           <div className="flex items-center justify-between">
             <Badge
               variant={TYPE_BADGE_VARIANT[entry.type]}
-              className="rounded-[2px] px-1.5 py-0 font-mono text-[10px] font-semibold uppercase tracking-wider"
+              className="rounded-[2px] px-1.5 py-0 text-[10px] font-semibold"
             >
               {typeLabel}
             </Badge>
             {entry.rating != null && (
-              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-primary">
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-primary">
                 <Star className="h-3 w-3 fill-current" />
                 {entry.rating}
               </span>

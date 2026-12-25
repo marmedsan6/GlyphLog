@@ -27,10 +27,10 @@ const MARKDOWN_COMPONENTS: Components = {
     <h4 className="mt-2 text-sm font-semibold first:mt-0" {...props} />
   ),
   h5: ({ node: _node, ...props }) => (
-    <h5 className="mt-2 text-xs font-semibold uppercase tracking-wide first:mt-0" {...props} />
+    <h5 className="mt-2 text-xs font-semibold first:mt-0" {...props} />
   ),
   h6: ({ node: _node, ...props }) => (
-    <h6 className="mt-2 text-xs font-medium uppercase tracking-wide first:mt-0" {...props} />
+    <h6 className="mt-2 text-xs font-medium first:mt-0" {...props} />
   ),
   p: ({ node: _node, ...props }) => <p className="my-2 first:mt-0 last:mb-0" {...props} />,
   ul: ({ node: _node, ...props }) => <ul className="my-2 list-disc space-y-1 pl-5" {...props} />,
@@ -49,7 +49,7 @@ const MARKDOWN_COMPONENTS: Components = {
       <a
         {...props}
         href={href}
-        className="font-medium text-primary underline underline-offset-2 hover:text-primary/80"
+        className="font-medium text-foreground underline decoration-primary underline-offset-2 hover:decoration-2"
         {...(isExternal ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
       />
     )
@@ -119,7 +119,7 @@ export function ChatMessage({
         {loadingType === 'youtube' ? (
           <div className="flex flex-col gap-2 py-1 min-w-[240px] sm:min-w-[300px]">
             <div className="flex items-center gap-2 font-medium text-foreground">
-              <Youtube className="h-4 w-4 text-red-500 animate-pulse" />
+              <Youtube className="h-4 w-4 text-destructive animate-pulse" />
               <span>Analizando canales de YouTube…</span>
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground ml-auto" />
             </div>
@@ -133,7 +133,7 @@ export function ChatMessage({
         ) : loadingType === 'recommendations' ? (
           <div className="flex flex-col gap-2 py-1 min-w-[240px] sm:min-w-[300px]">
             <div className="flex items-center gap-2 font-medium text-foreground">
-              <Sparkles className="h-4 w-4 text-amber-500 animate-pulse" />
+              <Sparkles className="h-4 w-4 text-warning animate-pulse" />
               <span>Generando recomendaciones…</span>
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground ml-auto" />
             </div>

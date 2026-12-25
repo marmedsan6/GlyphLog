@@ -37,12 +37,10 @@ function EmptyCollection() {
       <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-[3px] border border-border bg-muted/60 text-muted-foreground">
         <LibraryBig className="h-6 w-6" />
       </div>
-      <p className="mb-1 font-serif text-xl font-semibold text-foreground">
+      <p className="mb-1 font-display text-xl font-extrabold text-foreground">
         Tu estantería está vacía
       </p>
-      <p className="mb-5 text-sm text-muted-foreground">
-        Aún no tienes entradas en tu colección.
-      </p>
+      <p className="mb-5 text-sm text-muted-foreground">Aún no tienes entradas en tu colección.</p>
       <Button asChild variant="ink">
         <Link to="/entries/new">Crear primera entrada</Link>
       </Button>
@@ -74,13 +72,11 @@ export function CollectionPage() {
       <div>
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
-              Estantería
-            </p>
-            <h1 className="mt-1 font-serif text-4xl font-semibold leading-tight text-foreground">
+            <p className="text-[11px] text-primary">Estantería</p>
+            <h1 className="mt-1 font-display text-4xl font-extrabold leading-tight text-foreground">
               Mi Colección
             </h1>
-            <p className="mt-1 font-mono text-sm text-muted-foreground">
+            <p className="mt-1 text-sm text-muted-foreground">
               {total} {total === 1 ? 'entrada' : 'entradas'} archivadas
             </p>
           </div>
@@ -100,7 +96,7 @@ export function CollectionPage() {
       </div>
 
       {search && (
-        <div className="bg-accent/30 border-border/50 flex items-center justify-between rounded-lg border p-3 text-sm duration-200 animate-in fade-in-50">
+        <div className="flex items-center justify-between rounded-lg border border-border/50 bg-accent/30 p-3 text-sm duration-200 animate-in fade-in-50">
           <p className="text-muted-foreground">
             Resultados de búsqueda para "
             <span className="font-semibold text-foreground">{search}</span>"

@@ -72,7 +72,7 @@ function GameRow({ game, position }: { game: DiscoverGameItem; position: number 
     <li className="grid grid-cols-[26px_64px_1fr_auto] items-center gap-3.5 border-t border-border py-3">
       <span
         aria-hidden="true"
-        className="text-right font-serif text-xl font-semibold text-muted-foreground"
+        className="text-right font-display text-xl font-extrabold text-muted-foreground"
       >
         {position}
       </span>

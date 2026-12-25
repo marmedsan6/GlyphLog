@@ -13,7 +13,7 @@ export function PaceChart({ className }: { className: string }) {
 
   return (
     <div className={className}>
-      <h3 className="font-serif text-lg font-semibold">Tu ritmo</h3>
+      <h3 className="font-display text-lg font-extrabold">Tu ritmo</h3>
       <p className="mb-3.5 mt-0.5 text-[12.5px] text-muted-foreground">
         Episodios que has visto cada semana
       </p>

@@ -13,9 +13,10 @@ export default {
     },
     extend: {
       fontFamily: {
-        serif: ['"Fraunces Variable"', 'Georgia', 'serif'],
+        display: ['"M PLUS 1 Variable"', '"Inter Variable"', 'system-ui', 'sans-serif'],
         sans: ['"Inter Variable"', 'system-ui', 'sans-serif'],
-        mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+        // Solo para código: la fuente mono del sistema, sin descargar nada.
+        mono: ['ui-monospace', 'monospace'],
       },
       boxShadow: {
         card: '0 1px 2px oklch(var(--shadow-ink) / 0.05), 0 14px 34px -18px oklch(var(--shadow-ink) / 0.22)',
@@ -60,6 +61,30 @@ export default {
         card: {
           DEFAULT: 'oklch(var(--card) / <alpha-value>)',
           foreground: 'oklch(var(--card-foreground) / <alpha-value>)',
+        },
+        success: {
+          DEFAULT: 'oklch(var(--success) / <alpha-value>)',
+          foreground: 'oklch(var(--success-foreground) / <alpha-value>)',
+        },
+        warning: 'oklch(var(--warning) / <alpha-value>)',
+        info: 'oklch(var(--info) / <alpha-value>)',
+        // Etiquetas de tipo de entrada: fondo y texto fijados por cada tema.
+        type: {
+          anime: 'oklch(var(--type-anime) / <alpha-value>)',
+          'anime-foreground': 'oklch(var(--type-anime-foreground) / <alpha-value>)',
+          manga: 'oklch(var(--type-manga) / <alpha-value>)',
+          'manga-foreground': 'oklch(var(--type-manga-foreground) / <alpha-value>)',
+          game: 'oklch(var(--type-game) / <alpha-value>)',
+          'game-foreground': 'oklch(var(--type-game-foreground) / <alpha-value>)',
+        },
+        chart: {
+          anime: 'oklch(var(--chart-anime) / <alpha-value>)',
+          manga: 'oklch(var(--chart-manga) / <alpha-value>)',
+          game: 'oklch(var(--chart-game) / <alpha-value>)',
+        },
+        cover: {
+          base: 'oklch(var(--cover-base) / <alpha-value>)',
+          shade: 'oklch(var(--cover-shade) / <alpha-value>)',
         },
         sidebar: {
           DEFAULT: 'oklch(var(--sidebar-background) / <alpha-value>)',

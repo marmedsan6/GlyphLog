@@ -37,12 +37,12 @@ export function YoutubeDiscoveryPage() {
     <div className="container mx-auto px-4 py-8 max-w-7xl">
       {/* Header */}
       <div className="mb-8">
-        <p className="mb-2 font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
+        <p className="mb-2 text-[11px] text-primary">
           Explorar
         </p>
         <div className="flex items-center gap-3">
           <Youtube className="h-7 w-7 text-primary" />
-          <h1 className="font-serif text-3xl font-semibold tracking-tight">
+          <h1 className="font-display text-3xl font-extrabold tracking-tight">
             Descubre desde YouTube
           </h1>
         </div>

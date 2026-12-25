@@ -33,7 +33,7 @@ export function SeasonFeature({ item }: { item: DiscoverAnimeItem }) {
         ribbon={inLibrary ? 'normal' : undefined}
         className="max-w-[220px] rounded-[4px] shadow-[0_18px_40px_-22px_oklch(var(--shadow-ink)/0.55)] md:max-w-none"
       />
-      <h3 className="mt-4 font-serif text-[26px] font-semibold leading-[1.12]">{item.title}</h3>
+      <h3 className="mt-4 font-display text-[26px] font-extrabold leading-[1.12]">{item.title}</h3>
       <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-3.5 gap-y-[3px] text-[13.5px]">
         {facts.map(([term, value]) => (
           <div key={term} className="contents">

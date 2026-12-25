@@ -26,7 +26,7 @@ function safeCoverUrl(url: string | null, fromLibrary: boolean): string | null {
 export const IN_LIBRARY_LABEL = 'En tu lista'
 
 // Portada 2:3. Sin imagen (o si no carga) queda un recuadro con el color de la obra,
-// o el del borde del tema, y el título encima.
+// o el del tema, y el título encima.
 export function DiscoverCover({
   title,
   url,
@@ -37,7 +37,7 @@ export function DiscoverCover({
 }: DiscoverCoverProps) {
   const [failed, setFailed] = useState(false)
   const src = failed ? null : safeCoverUrl(url, fromLibrary)
-  const base = color && HEX_COLOR.test(color) ? color : 'oklch(var(--border))'
+  const base = color && HEX_COLOR.test(color) ? color : 'oklch(var(--cover-base))'
 
   return (
     <div
@@ -45,11 +45,11 @@ export function DiscoverCover({
         'relative grid aspect-[2/3] place-items-end justify-items-start overflow-hidden rounded-[3px]',
         className
       )}
-      style={{ backgroundImage: `linear-gradient(165deg, ${base}, #241d18)` }}
+      style={{ backgroundImage: `linear-gradient(165deg, ${base}, oklch(var(--cover-shade)))` }}
     >
       <span
         aria-hidden="true"
-        className="p-2 font-serif text-[13px] font-semibold leading-tight text-white [text-shadow:0_1px_2px_#0008]"
+        className="p-2 font-display text-[13px] font-extrabold leading-tight text-white [text-shadow:0_1px_2px_#0008]"
       >
         {title}
       </span>

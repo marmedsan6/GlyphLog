@@ -124,10 +124,10 @@ export function ImportPage() {
           <ArrowLeft className="mr-2 h-4 w-4" />
           Volver a la colección
         </Button>
-        <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-primary">
+        <p className="text-[11px] text-primary">
           Migración
         </p>
-        <h1 className="mt-1 font-serif text-3xl font-semibold tracking-tight">
+        <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight">
           Importar lista
         </h1>
         <p className="text-muted-foreground mt-2">

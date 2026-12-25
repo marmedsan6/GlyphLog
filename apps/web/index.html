@@ -15,6 +15,10 @@
         if (theme === 'dark') {
           document.documentElement.classList.add('dark');
         }
+        // Mismos valores que COLOR_THEMES en src/stores/theme.store.ts. Cualquier otro es Mando.
+        var colorTheme = localStorage.getItem('glyphlog-color-theme');
+        document.documentElement.dataset.theme =
+          colorTheme === 'metro' || colorTheme === 'sala-de-cine' ? colorTheme : 'mando';
       })();
     </script>
   </head>

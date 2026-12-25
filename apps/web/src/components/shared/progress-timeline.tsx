@@ -36,7 +36,7 @@ export function ProgressTimeline({ entryId, hasHistory = true }: ProgressTimelin
   return (
     <Card data-testid="progress-timeline-card">
       <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg font-semibold">
+        <CardTitle className="flex items-center gap-2 text-lg">
           <History className="h-5 w-5 text-muted-foreground" />
           Historial de progreso
         </CardTitle>
@@ -71,27 +71,27 @@ export function ProgressTimeline({ entryId, hasHistory = true }: ProgressTimelin
                 return (
                   <div
                     key={event.id}
-                    className="relative group"
+                    className="group relative"
                     data-testid={`timeline-event-${event.id}`}
                   >
                     {/* Node icon on timeline line */}
                     <div
                       className={`absolute -left-[31px] top-0.5 flex h-6 w-6 items-center justify-center rounded-full border bg-background text-xs transition-colors ${
                         isReset
-                          ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40'
+                          ? 'border-warning'
                           : isPositive
-                            ? 'border-emerald-500 bg-emerald-50 dark:bg-emerald-950/40'
+                            ? 'border-success'
                             : isNegative
-                              ? 'border-rose-500 bg-rose-50 dark:bg-rose-950/40'
+                              ? 'border-destructive'
                               : 'border-border'
                       }`}
                     >
                       {isReset ? (
-                        <RotateCcw className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                        <RotateCcw className="h-3 w-3 text-warning" />
                       ) : isPositive ? (
-                        <TrendingUp className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                        <TrendingUp className="h-3 w-3 text-success" />
                       ) : isNegative ? (
-                        <TrendingDown className="h-3 w-3 text-rose-600 dark:text-rose-400" />
+                        <TrendingDown className="h-3 w-3 text-destructive" />
                       ) : (
                         <Clock className="h-3 w-3 text-muted-foreground" />
                       )}

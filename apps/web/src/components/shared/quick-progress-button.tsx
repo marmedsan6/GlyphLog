@@ -89,8 +89,10 @@ export function QuickProgressButton({ entry }: QuickProgressButtonProps) {
         {/* Barra de progreso de fondo */}
         {entry.progress_total !== null && (
           <div className="absolute top-0 left-0 h-[2px] bg-white/20 w-full overflow-hidden">
+            {/* sidebar-primary y no primary: la franja es siempre oscura y el primary claro de
+                Metro es negro. */}
             <div
-              className="h-full bg-primary transition-all duration-300"
+              className="h-full bg-sidebar-primary transition-all duration-300"
               style={{ width: `${percentage}%` }}
             />
           </div>
@@ -107,7 +109,7 @@ export function QuickProgressButton({ entry }: QuickProgressButtonProps) {
             type="button"
             disabled={isPending}
             onClick={handlePlusClick}
-            className="flex h-7 items-center gap-1 rounded-[2px] bg-foreground px-2.5 font-mono text-[11px] font-semibold uppercase tracking-wider text-background transition-all hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
+            className="flex h-7 items-center gap-1 rounded-[2px] bg-foreground px-2.5 text-[11px] font-semibold text-background transition-all hover:scale-105 active:scale-95 disabled:pointer-events-none disabled:opacity-50"
             aria-label={`Incrementar progreso de ${entry.title}`}
           >
             {isPending ? (

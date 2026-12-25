@@ -61,7 +61,7 @@ function HomeNotice({ notice, onClose }: HomeNoticeProps) {
     >
       {notice && (
         <div
-          className="pointer-events-auto flex items-center gap-3.5 rounded-[4px] bg-[oklch(0.25_0.012_60)] py-2.5 pl-4 pr-2 text-sm text-white shadow-popover"
+          className="pointer-events-auto flex items-center gap-3.5 rounded-[4px] bg-foreground py-2.5 pl-4 pr-2 text-sm text-background shadow-popover"
           onMouseEnter={stopTimer}
           onMouseLeave={startTimer}
           onFocus={stopTimer}
@@ -71,7 +71,7 @@ function HomeNotice({ notice, onClose }: HomeNoticeProps) {
           {notice.link && (
             <Link
               to={notice.link.to}
-              className="font-semibold text-[oklch(0.8_0.12_60)] underline-offset-4 hover:underline"
+              className="font-semibold underline underline-offset-4 hover:decoration-2"
             >
               {notice.link.label}
             </Link>
@@ -80,7 +80,7 @@ function HomeNotice({ notice, onClose }: HomeNoticeProps) {
             type="button"
             onClick={onClose}
             aria-label="Cerrar aviso"
-            className="rounded-[3px] p-1 text-white/70 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+            className="rounded-[3px] p-1 text-background/80 hover:text-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-background"
           >
             <X className="h-4 w-4" />
           </button>

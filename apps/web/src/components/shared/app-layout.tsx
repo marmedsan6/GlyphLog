@@ -55,30 +55,26 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
     cn(
       'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm font-medium transition-colors',
       isActive
-        ? 'bg-sidebar-accent text-foreground shadow-[inset_2px_0_0_oklch(var(--sidebar-primary))]'
-        : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+        ? 'bg-accent text-foreground shadow-[inset_2px_0_0_oklch(var(--primary))]'
+        : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
     )
 
   return (
-    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="border-b border-sidebar-border px-5 py-4">
+    <div className="chrome flex h-full flex-col">
+      <div className="border-b border-border px-5 py-4">
         <Link
           to="/collection"
           onClick={onNavigate}
-          className="font-serif text-[1.7rem] leading-none text-foreground transition-opacity hover:opacity-80"
+          className="font-display text-[1.7rem] font-extrabold leading-none text-foreground transition-opacity hover:opacity-80"
         >
           GlyphLog
         </Link>
-        <p className="mt-1.5 font-mono text-[10px] uppercase tracking-[0.22em] text-muted-foreground">
-          Biblioteca personal
-        </p>
+        <p className="mt-1.5 text-[10px] text-muted-foreground">Biblioteca personal</p>
       </div>
 
       <nav aria-label="Navegación principal" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
         <div className="space-y-1">
-          <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
-            Menú
-          </p>
+          <p className="px-3 pb-1 text-[10px] text-muted-foreground">Menú</p>
           {NAV_ITEMS.map((item) => (
             <NavLink
               key={item.to}
@@ -103,9 +99,7 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
 
         {EXPLORE_ITEMS.length > 0 && (
           <div className="space-y-1">
-            <p className="px-3 pb-1 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground/80">
-              Explorar
-            </p>
+            <p className="px-3 pb-1 text-[10px] text-muted-foreground">Explorar</p>
             {EXPLORE_ITEMS.map((item) => (
               <NavLink
                 key={item.to}
@@ -115,8 +109,8 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
                   cn(
                     'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm transition-colors',
                     isActive
-                      ? 'bg-sidebar-accent font-medium text-foreground shadow-[inset_2px_0_0_oklch(var(--sidebar-primary))]'
-                      : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground'
+                      ? 'bg-accent font-medium text-foreground shadow-[inset_2px_0_0_oklch(var(--primary))]'
+                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
                   )
                 }
               >
@@ -128,7 +122,7 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
         )}
       </nav>
 
-      <div className="flex items-center gap-1 border-t border-sidebar-border p-3">
+      <div className="flex items-center gap-1 border-t border-border p-3">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button
@@ -186,7 +180,7 @@ export function AppLayout() {
             <Link
               to="/collection"
               aria-label="Ir a mi colección"
-              className="font-serif text-xl leading-none text-foreground lg:hidden"
+              className="font-display text-xl font-extrabold leading-none text-foreground lg:hidden"
             >
               <span aria-hidden="true">GlyphLog</span>
             </Link>
@@ -206,7 +200,7 @@ export function AppLayout() {
         </main>
 
         <footer className="border-t border-border px-6 py-4">
-          <p className="text-center font-mono text-[11px] uppercase tracking-[0.18em] text-muted-foreground/70">
+          <p className="text-center text-[11px] text-muted-foreground">
             GlyphLog — tu biblioteca de anime, manga y videojuegos
           </p>
         </footer>
@@ -215,7 +209,7 @@ export function AppLayout() {
       {/* Cajón de navegación móvil */}
       <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
         <DialogContent
-          className="inset-y-0 left-0 top-0 h-full w-72 max-w-[85vw] translate-x-0 translate-y-0 rounded-none border-r p-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:rounded-none [&>button]:hidden"
+          className="inset-y-0 left-0 top-0 h-full w-72 max-w-[85vw] translate-x-0 translate-y-0 rounded-none border-r border-sidebar-border p-0 data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left sm:rounded-none [&>button]:hidden"
           aria-label="Menú de navegación"
         >
           <SidebarContent onNavigate={() => setMenuOpen(false)} />

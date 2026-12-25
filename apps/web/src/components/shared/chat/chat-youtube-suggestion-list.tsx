@@ -60,9 +60,9 @@ function ChatYoutubeSuggestionCard({ suggestion }: { suggestion: YoutubeSuggesti
   })
 
   const opinionIcon = {
-    positive: <ThumbsUp className="h-3.5 w-3.5 text-green-500" />,
-    negative: <ThumbsDown className="h-3.5 w-3.5 text-red-500" />,
-    mixed: <Minus className="h-3.5 w-3.5 text-yellow-500" />,
+    positive: <ThumbsUp className="h-3.5 w-3.5 text-success" />,
+    negative: <ThumbsDown className="h-3.5 w-3.5 text-destructive" />,
+    mixed: <Minus className="h-3.5 w-3.5 text-warning" />,
   }[suggestion.opinion]
 
   const opinionLabel = {
@@ -79,7 +79,7 @@ function ChatYoutubeSuggestionCard({ suggestion }: { suggestion: YoutubeSuggesti
             {TYPE_LABELS[suggestion.type] ?? suggestion.type}
           </Badge>
           {suggestion.rating != null && (
-            <Badge variant="outline" className="font-mono text-xs">
+            <Badge variant="outline" className="text-xs">
               {suggestion.rating}/10
             </Badge>
           )}

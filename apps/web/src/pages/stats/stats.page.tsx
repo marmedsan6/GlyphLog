@@ -61,7 +61,7 @@ export function StatsPage() {
         <div className="flex items-center gap-3">
           <BarChart3 className="h-7 w-7 text-primary" />
           <div>
-            <h1 className="font-serif text-3xl font-semibold tracking-tight">Estadísticas</h1>
+            <h1 className="font-display text-3xl font-extrabold tracking-tight">Estadísticas</h1>
             <p className="mt-1 text-muted-foreground">
               Dashboard de tu colección
             </p>

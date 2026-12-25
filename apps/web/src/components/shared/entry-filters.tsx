@@ -32,7 +32,7 @@ export function EntryFilters({ activeType, onChange }: EntryFiltersProps) {
           onClick={() => onChange(option.value)}
           aria-pressed={activeType === option.value}
           className={cn(
-            'rounded-[3px] px-3 py-1.5 font-mono text-xs uppercase tracking-wider transition-all',
+            'rounded-[3px] px-3 py-1.5 text-xs transition-all',
             activeType === option.value
               ? 'bg-card text-foreground shadow-[0_1px_2px_oklch(var(--shadow-ink)/0.12)]'
               : 'text-muted-foreground hover:text-foreground'

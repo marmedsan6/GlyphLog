@@ -22,7 +22,6 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
         <CardContent className="p-6">
           <div className="grid gap-6 md:grid-cols-[360px_1fr]">
             <div className="relative">
-              <div className="card-tape" aria-hidden="true" />
               <div className="relative aspect-[3/4] overflow-hidden rounded-[3px] border border-border bg-muted shadow-card">
                 {coverUrl ? (
                   <img
@@ -32,50 +31,44 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
                   />
                 ) : (
                   <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted-foreground">
-                    <span className="font-mono text-xs uppercase tracking-wider">Sin imagen</span>
+                    <span className="text-xs">Sin imagen</span>
                   </div>
                 )}
                 <StatusStamp
                   type={entry.type}
                   status={entry.status}
-                  className="absolute top-3 right-3"
+                  className="absolute right-3 top-3"
                 />
               </div>
             </div>
 
             <div className="space-y-4">
               <div>
-                <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight text-foreground">
+                <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight text-foreground">
                   {entry.title}
                 </h1>
-                <p className="mt-1 font-mono text-sm text-muted-foreground">
+                <p className="mt-1 text-sm text-muted-foreground">
                   {getTypeLabel(entry.type)} · {getStatusLabel(entry.type, entry.status)}
                 </p>
               </div>
 
               <div className="grid gap-2 sm:grid-cols-2">
                 <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Puntuación
-                  </p>
-                  <p className="mt-1 font-serif text-lg font-semibold">
+                  <p className="text-[10px] text-muted-foreground">Puntuación</p>
+                  <p className="mt-1 font-display text-lg font-extrabold">
                     {entry.rating != null ? entry.rating : '—'}
                   </p>
                 </div>
                 <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Año
-                  </p>
-                  <p className="mt-1 font-serif text-lg font-semibold">
+                  <p className="text-[10px] text-muted-foreground">Año</p>
+                  <p className="mt-1 font-display text-lg font-extrabold">
                     {entry.year != null ? entry.year : '—'}
                   </p>
                 </div>
                 {entry.type === 'anime' && (
                   <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                    <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                      Temporada
-                    </p>
-                    <p className="mt-1 font-serif text-lg font-semibold">
+                    <p className="text-[10px] text-muted-foreground">Temporada</p>
+                    <p className="mt-1 font-display text-lg font-extrabold">
                       {entry.season ? getSeasonLabel(entry.season, entry.year) : '—'}
                     </p>
                   </div>
@@ -84,9 +77,7 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
 
               <div className="flex items-center justify-between gap-4 rounded-[3px] border border-border bg-card/60 p-3">
                 <div>
-                  <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                    Progreso
-                  </p>
+                  <p className="mb-1 text-[10px] text-muted-foreground">Progreso</p>
                   <p className="text-sm font-medium">
                     {formatProgress(
                       entry.current_progress,
@@ -108,9 +99,7 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
               </div>
 
               <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                <p className="mb-1 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                  Notas
-                </p>
+                <p className="mb-1 text-[10px] text-muted-foreground">Notas</p>
                 <p className="whitespace-pre-wrap text-sm">{entry.notes ?? 'Sin notas'}</p>
               </div>
             </div>
@@ -122,4 +111,3 @@ export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailVie
     </div>
   )
 }
-

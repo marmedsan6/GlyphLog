@@ -24,10 +24,7 @@ function addedKey(entry: EntryCreate): string {
 
 const textClass =
   'rounded-[2px] text-[12.5px] font-semibold text-primary hover:underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:no-underline'
-// Verde de «Añadido» con 4,5:1 o más sobre fondo y tarjeta en los dos temas
-// (claro unos 5,6:1, oscuro unos 7,3:1). --chart-5 no sirve: en oscuro es morado.
-const addedTextClass =
-  'text-[oklch(0.48_0.12_145)] dark:text-[oklch(0.72_0.13_145)] disabled:opacity-100'
+const addedTextClass = 'text-success disabled:opacity-100'
 
 export function AddToLibraryButton({
   entry,

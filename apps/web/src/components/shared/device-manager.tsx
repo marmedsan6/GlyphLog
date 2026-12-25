@@ -123,7 +123,7 @@ export function DeviceManager() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center justify-between text-xl font-bold">
+        <CardTitle className="flex items-center justify-between text-xl">
           <h2>Dispositivos emparejados</h2>
           <Button onClick={handleGenerateCode} disabled={generateMutation.isPending} size="sm">
             {generateMutation.isPending ? 'Generando...' : 'Emparejar nuevo dispositivo'}
@@ -149,10 +149,10 @@ export function DeviceManager() {
 
         {pairingCode && (
           <div className="space-y-2 rounded-lg border border-primary/50 bg-primary/10 p-4 text-center">
-            <p className="text-sm font-medium text-primary">
+            <p className="text-sm font-medium text-foreground">
               Código de emparejamiento (expira en {formatTime(timeLeft)})
             </p>
-            <div className="font-mono text-3xl font-bold tracking-widest text-primary">
+            <div className="font-mono text-3xl font-bold tracking-widest text-foreground">
               {pairingCode}
             </div>
             <p className="text-xs text-muted-foreground">
@@ -193,7 +193,7 @@ export function DeviceManager() {
                     ) : (
                       <Badge
                         variant="secondary"
-                        className="bg-emerald-500/10 text-emerald-500 hover:bg-emerald-500/20"
+                        className="bg-success/10 text-success hover:bg-success/15"
                       >
                         Activo
                       </Badge>
@@ -236,7 +236,7 @@ export function DeviceManager() {
           <AlertDialogFooter>
             <AlertDialogCancel>Cancelar</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={handleConfirmRevoke}
             >
               Sí, revocar

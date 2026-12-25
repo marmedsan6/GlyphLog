@@ -57,19 +57,19 @@ describe('progress-history-labels', () => {
     it('handles reset event type', () => {
       const result = formatDelta(10, 'reset')
       expect(result.text).toBe('Reinicio')
-      expect(result.className).toContain('text-amber')
+      expect(result.className).toContain('text-warning')
     })
 
     it('handles positive delta', () => {
       const result = formatDelta(3, 'update')
       expect(result.text).toBe('+3')
-      expect(result.className).toContain('text-emerald')
+      expect(result.className).toContain('text-success')
     })
 
     it('handles negative delta', () => {
       const result = formatDelta(-2, 'update')
       expect(result.text).toBe('-2')
-      expect(result.className).toContain('text-rose')
+      expect(result.className).toContain('text-destructive')
     })
 
     it('handles zero delta', () => {

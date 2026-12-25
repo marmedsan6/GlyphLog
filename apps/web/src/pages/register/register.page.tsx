@@ -57,7 +57,7 @@ export function RegisterPage() {
   return (
     <main className="flex min-h-screen flex-col bg-background">
       <header className="flex items-center justify-between px-6 py-4 sm:px-10">
-        <Link to="/" className="font-serif text-2xl leading-none text-foreground">
+        <Link to="/" className="font-display text-2xl font-extrabold leading-none text-foreground">
           GlyphLog
         </Link>
         <ThemeToggle />
@@ -65,10 +65,10 @@ export function RegisterPage() {
       <div className="flex flex-1 items-center justify-center px-4 pb-16">
         <Card className="w-full max-w-sm border-border/90 shadow-card">
           <CardHeader className="items-center text-center">
-            <p className="font-mono text-[10px] uppercase tracking-[0.28em] text-primary">
+            <p className="text-[10px] text-primary">
               Nuevo socio
             </p>
-            <CardTitle className="font-serif text-3xl font-semibold leading-tight tracking-tight">
+            <CardTitle className="font-display text-3xl font-extrabold leading-tight tracking-tight">
               Crear cuenta
             </CardTitle>
             <p className="text-sm text-muted-foreground">Empieza a gestionar tu colección</p>
@@ -125,7 +125,7 @@ export function RegisterPage() {
                 aria-label="o regístrate con"
               >
                 <div className="h-px flex-1 bg-border" />
-                <span className="text-xs uppercase text-muted-foreground">o</span>
+                <span className="text-xs text-muted-foreground">o</span>
                 <div className="h-px flex-1 bg-border" />
               </div>
               <GoogleLoginButton disabled={isLoading} />

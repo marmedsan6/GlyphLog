@@ -50,7 +50,7 @@ export function AvatarPreviewPage() {
         {STYLES.map((style) => (
           <Card key={style.name}>
             <CardHeader>
-              <CardTitle className="font-mono text-sm">{style.name}</CardTitle>
+              <CardTitle className="text-sm">{style.name}</CardTitle>
               <CardDescription>{style.note}</CardDescription>
             </CardHeader>
             <CardContent>

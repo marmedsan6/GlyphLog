@@ -1,7 +1,6 @@
 import type { ProgressHistoryEvent } from '@/services/entry.service'
 import { getProgressUnitLabel, formatProgressValue } from './progress-labels'
 
-
 export function formatRelativeDate(isoDate: string, now: Date = new Date()): string {
   const date = new Date(isoDate)
   const diffMs = now.getTime() - date.getTime()
@@ -45,7 +44,7 @@ export function formatDelta(
   eventType: 'update' | 'reset'
 ): { text: string; className: string } {
   if (eventType === 'reset') {
-    return { text: 'Reinicio', className: 'text-amber-600 dark:text-amber-400 font-semibold' }
+    return { text: 'Reinicio', className: 'text-warning font-semibold' }
   }
 
   if (delta == null) {
@@ -53,11 +52,11 @@ export function formatDelta(
   }
 
   if (delta > 0) {
-    return { text: `+${delta}`, className: 'text-emerald-600 dark:text-emerald-400 font-semibold' }
+    return { text: `+${delta}`, className: 'text-success font-semibold' }
   }
 
   if (delta < 0) {
-    return { text: `${delta}`, className: 'text-rose-600 dark:text-rose-400 font-semibold' }
+    return { text: `${delta}`, className: 'text-destructive font-semibold' }
   }
 
   return { text: '0', className: 'text-muted-foreground' }
@@ -77,4 +76,3 @@ export function formatEventDescription(event: ProgressHistoryEvent): string {
   const prev = event.previous_value != null ? event.previous_value : 0
   return `${unitLabel} ${formatProgressValue(prev, unit)} → ${formatProgressValue(event.current_value, unit)}`
 }
-
