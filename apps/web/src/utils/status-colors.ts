@@ -1,11 +1,17 @@
-import type { EntryStatus } from '@/types'
+// Color de cada estado en las gráficas, a partir de los tokens comunes a los tres temas.
+// Las etiquetas sobre la portada (StatusStamp) no llevan color de estado.
+const STATUS_CHART_COLORS: Record<string, string> = {
+  completed: 'oklch(var(--success))',
+  watching: 'oklch(var(--info))',
+  reading: 'oklch(var(--info))',
+  playing: 'oklch(var(--info))',
+  plan_to_watch: 'oklch(var(--muted-foreground))',
+  plan_to_read: 'oklch(var(--muted-foreground))',
+  plan_to_play: 'oklch(var(--muted-foreground))',
+  on_hold: 'oklch(var(--warning))',
+  dropped: 'oklch(var(--destructive))',
+}
 
-// Colores del sello de estado por estado, con variante para dark mode.
-// Se mantienen como clases Tailwind para que el árbol de clases las detecte.
-export const STATUS_STAMP_CLASSES: Record<EntryStatus, string> = {
-  watching: 'text-blue-700 dark:text-blue-400 border-blue-700 dark:border-blue-400',
-  completed: 'text-green-700 dark:text-green-400 border-green-700 dark:border-green-400',
-  on_hold: 'text-amber-700 dark:text-amber-400 border-amber-700 dark:border-amber-400',
-  dropped: 'text-red-700 dark:text-red-400 border-red-700 dark:border-red-400',
-  plan_to_watch: 'text-stone-500 dark:text-stone-400 border-stone-500 dark:border-stone-400',
+export function getStatusChartColor(status: string): string {
+  return STATUS_CHART_COLORS[status] ?? 'oklch(var(--muted-foreground))'
 }

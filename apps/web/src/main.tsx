@@ -1,14 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-// Fuentes self-host (Fontsource) — sin dependencia de CDN.
-import '@fontsource-variable/fraunces'
-import '@fontsource-variable/fraunces/wght-italic.css'
+// Fuentes self-host (Fontsource) — sin dependencia de CDN. M PLUS 1 se declara en index.css.
 import '@fontsource-variable/inter'
-import '@fontsource/ibm-plex-mono/400.css'
-import '@fontsource/ibm-plex-mono/500.css'
-import '@fontsource/ibm-plex-mono/600.css'
-import '@fontsource/ibm-plex-mono/700.css'
 import { App } from './App'
 
 const rootElement = document.getElementById('root')

@@ -52,9 +52,7 @@ export function ConversationItem({
     >
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{conversation.title}</p>
-        <p className="text-xs text-muted-foreground/80">
-          {relativeDate(conversation.updated_at)}
-        </p>
+        <p className="text-xs text-muted-foreground">{relativeDate(conversation.updated_at)}</p>
       </div>
       <Button
         variant="ghost"

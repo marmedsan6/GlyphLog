@@ -9,7 +9,7 @@ interface CassetteProgressProps {
   className?: string
 }
 
-// Progreso representado como una barra fina de cinta (reel) con porcentaje en mono.
+// Progreso representado como una barra fina de cinta (reel) con porcentaje.
 export function CassetteProgress({ current, total, unit, className }: CassetteProgressProps) {
   const percentage = total
     ? Math.min(100, Math.max(0, ((current ?? 0) / total) * 100))
@@ -33,11 +33,11 @@ export function CassetteProgress({ current, total, unit, className }: CassettePr
             style={{ width: `${percentage}%` }}
           />
         </div>
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">
+        <span className="shrink-0 text-xs text-muted-foreground">
           {total ? `${Math.round(percentage)}%` : '—'}
         </span>
       </div>
-      <span className="shrink-0 font-mono text-xs text-foreground">
+      <span className="shrink-0 text-xs text-foreground">
         {total != null ? `${currentText} / ${totalText}` : currentText}
       </span>
     </div>

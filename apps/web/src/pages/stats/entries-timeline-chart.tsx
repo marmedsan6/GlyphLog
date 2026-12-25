@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { UserStats } from '@/services/stats.service'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 import { TrendingUp } from 'lucide-react'
+import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP } from './chart-theme'
 
 export function EntriesTimelineChart({ stats }: { stats: UserStats }) {
   const data = stats.entries_by_month.map(([month, total]) => ({ month, total }))
@@ -14,12 +15,12 @@ export function EntriesTimelineChart({ stats }: { stats: UserStats }) {
         ) : (
           <ResponsiveContainer width="100%" height={300}>
             <LineChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="month" />
-              <YAxis allowDecimals={false} />
-              <Tooltip />
+              <CartesianGrid {...CHART_GRID} />
+              <XAxis dataKey="month" {...CHART_AXIS} />
+              <YAxis allowDecimals={false} {...CHART_AXIS} />
+              <Tooltip {...CHART_TOOLTIP} />
               <Legend />
-              <Line type="monotone" dataKey="total" stroke="#8b5cf6" strokeWidth={2} name="Entradas" />
+              <Line type="monotone" dataKey="total" stroke="oklch(var(--primary))" strokeWidth={2} name="Entradas" />
             </LineChart>
           </ResponsiveContainer>
         )}

@@ -8,9 +8,9 @@ interface ProgressSummaryProps {
 
 export function ProgressSummary({ stats }: ProgressSummaryProps) {
   const progressData = [
-    ['Episodios de Anime', stats.total_progress.episodes || 0, Film, 'text-purple-600'],
-    ['Capítulos de Manga', stats.total_progress.chapters || 0, BookOpen, 'text-pink-600'],
-    ['Horas de Juego', stats.total_progress.hours || 0, Clock, 'text-green-600'],
+    ['Episodios de Anime', stats.total_progress.episodes || 0, Film, 'text-chart-anime'],
+    ['Capítulos de Manga', stats.total_progress.chapters || 0, BookOpen, 'text-chart-manga'],
+    ['Horas de Juego', stats.total_progress.hours || 0, Clock, 'text-chart-game'],
   ] as const
   const totalEntries = stats.total_entries || 1
   const completedEntries = stats.by_status.completed || 0

@@ -82,7 +82,7 @@ function ForYouCard({ item }: { item: ForYouItem }) {
         ribbon={inLibrary ? 'normal' : undefined}
       />
       <div className="min-w-0">
-        <h3 className="font-serif text-[17px] font-semibold leading-[1.2]">{anime.title}</h3>
+        <h3 className="font-display text-[17px] font-extrabold leading-[1.2]">{anime.title}</h3>
         <p className="mt-1.5 text-[13px] text-muted-foreground">
           <ReasonText reason={reason} />
         </p>

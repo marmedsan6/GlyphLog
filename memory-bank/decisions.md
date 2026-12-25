@@ -29,6 +29,7 @@
 | [ADR-017](#adr-017) | SDD opcional con test design previo y TDD                               | Aceptada                | agosto 2026 |
 | [ADR-020](#adr-020) | Acceso de IA a la API vía MCP + CLI con skills, sin modelo propio       | Aceptada                | agosto 2026 |
 | [ADR-021](#adr-021) | Descubrimiento público con caché en memoria y fronteras en Madrid       | Aceptada                | diciembre 2026 |
+| [ADR-024](#adr-024) | Temas de color con variables CSS y tipografía M PLUS 1                 | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -1071,7 +1072,7 @@ Ver [docs/mcps/glyphlog.md](../docs/mcps/glyphlog.md).
 ## ADR: Rediseño del frontal web (tema "biblioteca profesional")
 
 **Fecha:** 2026-08-07
-**Estado:** aceptado
+**Estado:** aceptado. La paleta, la tipografía y la decoración las reemplaza ADR-024
 
 **Contexto.** El frontal (React + Tailwind + shadcn/ui) tenía una estética de
 fichas con cinta adhesiva pero un layout básico (header superior plano) y páginas
@@ -1273,3 +1274,52 @@ tarjeta → clic → `glyphai_proposals::decide` → `apply` → `entries`.
   se leen junto a su mensaje.
 - **Escribir y ofrecer deshacer:** es más cómodo, pero el cambio malicioso ya estaría hecho y
   dependería de que el usuario se diera cuenta.
+
+## ADR-024
+
+### Temas de color con variables CSS y tipografía M PLUS 1
+
+**Fecha:** 2026-12-25
+**Estado:** Aceptada. Reemplaza la paleta, la tipografía y la decoración del ADR «Rediseño del
+frontal web (tema "biblioteca profesional")»; el layout de aquel sigue vigente.
+
+#### Contexto
+
+La web parecía hecha con IA: fondo crema, acento terracota, títulos en Fraunces y etiquetas
+mono en mayúsculas. Se busca una identidad propia, cercana al anime, el manga y los videojuegos.
+
+#### Decisión
+
+- **Tres temas, cada uno con versión clara y oscura:** Mando de 16 bits (por defecto), Metro y
+  Sala de cine. El tema va en `<html data-theme>` y el modo, en la clase `dark`, como antes.
+- **Los componentes solo usan tokens** (`bg-card`, `text-success`, `bg-type-anime`…), definidos
+  por tema en `index.css`. Los colores de estado son comunes a los tres. Excepciones: el
+  logotipo de Google, los colores de portada del catálogo y los velos negros o blancos sobre
+  imágenes.
+- **La clase `.chrome`** redefine los tokens generales con los `--sidebar-*` dentro de la barra
+  lateral, el cajón móvil y la cabecera pública. Así un `Button` se ve bien ahí sin variantes.
+- **Se guarda en `localStorage`** (`glyphlog-color-theme`), aparte del modo
+  (`glyphlog-theme`). El script inline de `index.html` aplica los dos antes del primer pintado.
+- **Títulos en M PLUS 1 a peso 800** (`font-display`), autoalojada, solo con los subconjuntos
+  `latin` y `latin-ext`. Cuerpo y etiquetas en Inter. El código usa la mono del sistema.
+
+Flujo: clic → `theme.store` (guarda en `localStorage`) → `ThemeProvider` pone `data-theme` →
+cambian las variables CSS. No se vuelve a renderizar ningún otro componente.
+
+#### Consecuencias
+
+- Un tema nuevo son un bloque claro y otro oscuro en `index.css`, su id en `COLOR_THEMES`, su
+  nombre en `theme-selector.tsx` y su valor en el script de `index.html`. Un test comprueba
+  que el script y `COLOR_THEMES` coinciden.
+- El tema no se sincroniza entre dispositivos.
+- Un título en japonés se ve con la fuente del sistema, no con M PLUS 1.
+
+#### Alternativas consideradas
+
+- **Guardar el tema en el perfil (backend):** lo sincronizaría, pero exige una migración y
+  esperar a la API, así que habría parpadeo.
+- **Variantes de Tailwind por tema (`metro:bg-black`):** reparte cada paleta por todos los
+  componentes.
+- **Un archivo CSS por tema, cargado al elegirlo:** ahorra pocos kB y añade una espera.
+- **El índice completo de Fontsource para M PLUS 1:** cubre el japonés, pero suma 100 kB de CSS
+  (30 kB con gzip) que bloquean el primer pintado en cada visita nueva.

@@ -2,82 +2,293 @@
 @tailwind components;
 @tailwind utilities;
 
+/* M PLUS 1 solo con sus subconjuntos latinos. El índice de Fontsource declara más de
+   cien subconjuntos japoneses: 100 kB de CSS (30 kB con gzip) que bloquean el primer
+   pintado. Un título en japonés usa la fuente del sistema. */
+@font-face {
+  font-family: 'M PLUS 1 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/m-plus-1/files/m-plus-1-latin-ext-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329,
+    U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F,
+    U+A720-A7FF;
+}
+@font-face {
+  font-family: 'M PLUS 1 Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url('@fontsource-variable/m-plus-1/files/m-plus-1-latin-wght-normal.woff2')
+    format('woff2-variations');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Temas de color. ThemeProvider y el script de index.html ponen en <html> `data-theme`
+   (el tema) y la clase `dark` (el modo). Sin `data-theme`, o con uno desconocido, valen
+   los tokens de :root, que son los de Mando.
+
+   Los selectores también valen en un elemento interior: así cada miniatura del selector
+   de «Apariencia» se pinta con los tokens de su tema, sin repetir los colores.
+
+   --sidebar-*  barra lateral y cabecera pública (ver `.chrome`)
+   --type-*     etiquetas de tipo, iguales en claro y en oscuro
+   --chart-*    los colores de tipo ajustados para verse (3:1 o más) sobre la tarjeta
+   --cover-*    fondo de las portadas sin imagen, siempre oscuro porque lleva texto blanco */
 @layer base {
+  /* Estados comunes a los tres temas: 4,5:1 o más sobre los fondos de todos ellos,
+     también sobre su propio tinte al 10-15 %. */
   :root {
-    /* Papel claro cálido + tinta marrón + acento ámbar cuero */
-    --background: 0.965 0.013 88;
-    --foreground: 0.235 0.014 55;
-    --card: 0.985 0.009 90;
-    --card-foreground: 0.235 0.014 55;
-    --popover: 0.99 0.008 90;
-    --popover-foreground: 0.235 0.014 55;
-    --primary: 0.545 0.155 40;
-    --primary-foreground: 0.985 0.01 90;
-    --secondary: 0.925 0.014 88;
-    --secondary-foreground: 0.235 0.014 55;
-    --muted: 0.925 0.014 88;
-    --muted-foreground: 0.5 0.012 60;
-    --accent: 0.925 0.014 88;
-    --accent-foreground: 0.235 0.014 55;
-    --destructive: 0.5 0.18 25;
-    --destructive-foreground: 0.985 0.01 90;
-    --border: 0.865 0.016 85;
-    --input: 0.865 0.016 85;
-    --ring: 0.545 0.155 40 / 0.35;
     --radius: 0.3rem;
-    /* Tinta usada para las sombras offset (en dark es negro puro) */
-    --shadow-ink: 0.235 0.014 55;
-    --chart-1: 0.545 0.155 40;
-    --chart-2: 0.5 0.18 25;
-    --chart-3: 0.68 0.12 45;
-    --chart-4: 0.45 0.13 230;
-    --chart-5: 0.5 0.13 145;
-    --sidebar-background: 0.945 0.012 88;
-    --sidebar-foreground: 0.235 0.014 55;
-    --sidebar-primary: 0.545 0.155 40;
-    --sidebar-primary-foreground: 0.985 0.01 90;
-    --sidebar-accent: 0.9 0.014 88;
-    --sidebar-accent-foreground: 0.235 0.014 55;
-    --sidebar-border: 0.865 0.016 85;
-    --sidebar-ring: 0.545 0.155 40 / 0.35;
+    --destructive: 0.4598 0.1742 29.98; /* #a3180c */
+    --destructive-foreground: 1 0 0; /* #ffffff */
+    --success: 0.4373 0.1053 154.35; /* #0a6236 */
+    --success-foreground: 1 0 0; /* #ffffff */
+    --warning: 0.4408 0.1022 61.22; /* #7a4300 */
+    --info: 0.4298 0.1457 261.45; /* #1d4a9e */
   }
 
   .dark {
-    /* Carbón cálido + papel claro + ámbar luminoso */
-    --background: 0.175 0.009 65;
-    --foreground: 0.935 0.01 88;
-    --card: 0.225 0.011 65;
-    --card-foreground: 0.935 0.01 88;
-    --popover: 0.255 0.012 65;
-    --popover-foreground: 0.935 0.01 88;
-    --primary: 0.73 0.13 50;
-    --primary-foreground: 0.2 0.01 60;
-    --secondary: 0.27 0.012 65;
-    --secondary-foreground: 0.935 0.01 88;
-    --muted: 0.27 0.012 65;
-    --muted-foreground: 0.68 0.008 70;
-    --accent: 0.27 0.012 65;
-    --accent-foreground: 0.935 0.01 88;
-    --destructive: 0.6 0.2 25;
-    --destructive-foreground: 0.935 0.01 88;
-    --border: 0.325 0.013 65;
-    --input: 0.325 0.013 65;
-    --ring: 0.73 0.13 50 / 0.4;
-    --radius: 0.3rem;
+    --destructive: 0.7921 0.1205 30.55; /* #ff9d8c */
+    --destructive-foreground: 0.1995 0.0546 30.68; /* #2a0a06 */
+    --success: 0.8087 0.126 157.24; /* #74d9a0 */
+    --success-foreground: 0.2216 0.0474 150.97; /* #07210f */
+    --warning: 0.8297 0.1295 81.13; /* #f2be5c */
+    --info: 0.8049 0.098 261.36; /* #9cc0ff */
+  }
+
+  /* Mando de 16 bits (por defecto): gris de carcasa y rojo de botón. */
+  :root,
+  [data-theme='mando'] {
+    --background: 0.9286 0.0068 277.16; /* #e6e7ec */
+    --foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --card: 0.9797 0.0026 286.35; /* #f8f8fa */
+    --card-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --popover: 0.9797 0.0026 286.35; /* #f8f8fa */
+    --popover-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --primary: 0.5214 0.1998 22.1; /* #c2162f */
+    --primary-foreground: 1 0 0; /* #ffffff */
+    --secondary: 0.8869 0.0109 280.46; /* #d8d9e1 */
+    --secondary-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --muted: 0.8869 0.0109 280.46; /* #d8d9e1 */
+    --muted-foreground: 0.4633 0.0211 278.61; /* #565865 */
+    --accent: 0.8869 0.0109 280.46; /* #d8d9e1 */
+    --accent-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --border: 0.8221 0.0155 277.8; /* #c2c4cf */
+    --input: 0.8221 0.0155 277.8; /* #c2c4cf */
+    --ring: 0.5214 0.1998 22.1; /* #c2162f */
+    --shadow-ink: 0.2669 0.0149 279.71; /* #24252d */
+    --sidebar-background: 0.8345 0.0154 277.81; /* #c6c8d3 */
+    --sidebar-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --sidebar-muted-foreground: 0.3932 0.0204 277.94; /* #434551 */
+    --sidebar-primary: 0.5214 0.1998 22.1; /* #c2162f */
+    --sidebar-primary-foreground: 1 0 0; /* #ffffff */
+    --sidebar-accent: 0.7759 0.0199 279.43; /* #b3b5c3 */
+    --sidebar-accent-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --sidebar-border: 0.7539 0.0215 279.81; /* #acaebd */
+    --sidebar-ring: 0.5214 0.1998 22.1; /* #c2162f */
+    --chart-anime: 0.4493 0.1527 261.38; /* #1f4fa8 */
+    --chart-manga: 0.611 0.1253 84.69; /* #a67c00 */
+    --chart-game: 0.5085 0.1141 160.5; /* #00794f */
+    --type-anime: 0.4493 0.1527 261.38; /* #1f4fa8 */
+    --type-anime-foreground: 1 0 0; /* #ffffff */
+    --type-manga: 0.8132 0.1649 86.69; /* #f0b90b */
+    --type-manga-foreground: 0.2669 0.0149 279.71; /* #24252d */
+    --type-game: 0.5085 0.1141 160.5; /* #00794f */
+    --type-game-foreground: 1 0 0; /* #ffffff */
+    --cover-base: 0.4633 0.0211 278.61; /* #565865 */
+    --cover-shade: 0.2669 0.0149 279.71; /* #24252d */
+  }
+
+  .dark,
+  .dark [data-theme='mando'] {
+    --background: 0.2787 0.0129 279.09; /* #27282f */
+    --foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --card: 0.3198 0.016 280.43; /* #31323b */
+    --card-foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --popover: 0.3198 0.016 280.43; /* #31323b */
+    --popover-foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --primary: 0.7206 0.1745 19.17; /* #ff7078 */
+    --primary-foreground: 0.2016 0.0533 15.79; /* #2a0a0e */
+    --secondary: 0.3672 0.0189 281.31; /* #3d3e49 */
+    --secondary-foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --muted: 0.3672 0.0189 281.31; /* #3d3e49 */
+    --muted-foreground: 0.7724 0.0185 278.97; /* #b2b4c1 */
+    --accent: 0.3672 0.0189 281.31; /* #3d3e49 */
+    --accent-foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --border: 0.4196 0.0217 278.51; /* #4a4c59 */
+    --input: 0.4196 0.0217 278.51; /* #4a4c59 */
+    --ring: 0.7206 0.1745 19.17; /* #ff7078 */
     --shadow-ink: 0 0 0;
-    --chart-1: 0.73 0.13 50;
-    --chart-2: 0.6 0.2 25;
-    --chart-3: 0.64 0.14 210;
-    --chart-4: 0.56 0.12 145;
-    --chart-5: 0.55 0.12 300;
-    --sidebar-background: 0.205 0.01 65;
-    --sidebar-foreground: 0.935 0.01 88;
-    --sidebar-primary: 0.73 0.13 50;
-    --sidebar-primary-foreground: 0.2 0.01 60;
-    --sidebar-accent: 0.27 0.012 65;
-    --sidebar-accent-foreground: 0.935 0.01 88;
-    --sidebar-border: 0.325 0.013 65;
-    --sidebar-ring: 0.73 0.13 50 / 0.4;
+    --sidebar-background: 0.3586 0.0192 277.25; /* #3a3c47 */
+    --sidebar-foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --sidebar-muted-foreground: 0.8224 0.0168 278.45; /* #c2c4d0 */
+    --sidebar-primary: 0.7206 0.1745 19.17; /* #ff7078 */
+    --sidebar-primary-foreground: 0.2016 0.0533 15.79; /* #2a0a0e */
+    --sidebar-accent: 0.4233 0.0216 278.52; /* #4b4d5a */
+    --sidebar-accent-foreground: 0.9468 0.0068 277.16; /* #ecedf2 */
+    --sidebar-border: 0.442 0.023 278.99; /* #505260 */
+    --sidebar-ring: 0.7206 0.1745 19.17; /* #ff7078 */
+    --chart-anime: 0.7333 0.1211 262.36; /* #7fa8f5 */
+    --chart-manga: 0.8132 0.1649 86.69; /* #f0b90b */
+    --chart-game: 0.7184 0.1352 162.75; /* #3dbe8b */
+  }
+
+  /* Metro: blanco y negro de señalética; el color queda para las líneas (tipos). */
+  [data-theme='metro'] {
+    --background: 1 0 0; /* #ffffff */
+    --foreground: 0 0 0; /* #000000 */
+    --card: 1 0 0; /* #ffffff */
+    --card-foreground: 0 0 0; /* #000000 */
+    --popover: 1 0 0; /* #ffffff */
+    --popover-foreground: 0 0 0; /* #000000 */
+    --primary: 0 0 0; /* #000000 */
+    --primary-foreground: 1 0 0; /* #ffffff */
+    --secondary: 0.9401 0 0; /* #ebebeb */
+    --secondary-foreground: 0 0 0; /* #000000 */
+    --muted: 0.9401 0 0; /* #ebebeb */
+    --muted-foreground: 0.4748 0 0; /* #5c5c5c */
+    --accent: 0.9401 0 0; /* #ebebeb */
+    --accent-foreground: 0 0 0; /* #000000 */
+    --border: 0.8545 0 0; /* #cfcfcf */
+    --input: 0.8545 0 0; /* #cfcfcf */
+    --ring: 0 0 0; /* #000000 */
+    --shadow-ink: 0 0 0; /* #000000 */
+    --sidebar-background: 0 0 0; /* #000000 */
+    --sidebar-foreground: 1 0 0; /* #ffffff */
+    --sidebar-muted-foreground: 0.7984 0 0; /* #bdbdbd */
+    --sidebar-primary: 1 0 0; /* #ffffff */
+    --sidebar-primary-foreground: 0 0 0; /* #000000 */
+    --sidebar-accent: 0.2891 0 0; /* #2b2b2b */
+    --sidebar-accent-foreground: 1 0 0; /* #ffffff */
+    --sidebar-border: 0.3211 0 0; /* #333333 */
+    --sidebar-ring: 1 0 0; /* #ffffff */
+    --chart-anime: 0.6334 0.199 39.09; /* #e8500a */
+    --chart-manga: 0.5215 0.2003 331.99; /* #a62a9b */
+    --chart-game: 0.613 0.1672 137.85; /* #4b9a27 */
+    --type-anime: 0.6927 0.2043 40.92; /* #ff6319 */
+    --type-anime-foreground: 0 0 0; /* #000000 */
+    --type-manga: 0.5215 0.2003 331.99; /* #a62a9b */
+    --type-manga-foreground: 1 0 0; /* #ffffff */
+    --type-game: 0.7238 0.1758 137.07; /* #6cbe45 */
+    --type-game-foreground: 0 0 0; /* #000000 */
+    --cover-base: 0.4748 0 0; /* #5c5c5c */
+    --cover-shade: 0.2264 0 0; /* #1c1c1c */
+  }
+
+  .dark[data-theme='metro'],
+  .dark [data-theme='metro'] {
+    --background: 0.2264 0 0; /* #1c1c1c */
+    --foreground: 1 0 0; /* #ffffff */
+    --card: 0.2768 0 0; /* #282828 */
+    --card-foreground: 1 0 0; /* #ffffff */
+    --popover: 0.2768 0 0; /* #282828 */
+    --popover-foreground: 1 0 0; /* #ffffff */
+    --primary: 1 0 0; /* #ffffff */
+    --primary-foreground: 0 0 0; /* #000000 */
+    --secondary: 0.3485 0 0; /* #3a3a3a */
+    --secondary-foreground: 1 0 0; /* #ffffff */
+    --muted: 0.3485 0 0; /* #3a3a3a */
+    --muted-foreground: 0.7826 0 0; /* #b8b8b8 */
+    --accent: 0.3485 0 0; /* #3a3a3a */
+    --accent-foreground: 1 0 0; /* #ffffff */
+    --border: 0.3904 0 0; /* #454545 */
+    --input: 0.3904 0 0; /* #454545 */
+    --ring: 1 0 0; /* #ffffff */
+    --shadow-ink: 0 0 0;
+    --sidebar-background: 0 0 0; /* #000000 */
+    --sidebar-foreground: 1 0 0; /* #ffffff */
+    --sidebar-muted-foreground: 0.7984 0 0; /* #bdbdbd */
+    --sidebar-primary: 1 0 0; /* #ffffff */
+    --sidebar-primary-foreground: 0 0 0; /* #000000 */
+    --sidebar-accent: 0.2891 0 0; /* #2b2b2b */
+    --sidebar-accent-foreground: 1 0 0; /* #ffffff */
+    --sidebar-border: 0.3211 0 0; /* #333333 */
+    --sidebar-ring: 1 0 0; /* #ffffff */
+    --chart-anime: 0.6927 0.2043 40.92; /* #ff6319 */
+    --chart-manga: 0.6696 0.1831 330.95; /* #d264c8 */
+    --chart-game: 0.7238 0.1758 137.07; /* #6cbe45 */
+  }
+
+  /* Sala de cine: terciopelo granate y luz melocotón. */
+  [data-theme='sala-de-cine'] {
+    --background: 0.9389 0.0025 345.21; /* #eceaeb */
+    --foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --card: 0.9859 0.0011 17.18; /* #fbfafa */
+    --card-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --popover: 0.9859 0.0011 17.18; /* #fbfafa */
+    --popover-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --primary: 0.4236 0.1533 12.63; /* #8e1636 */
+    --primary-foreground: 1 0 0; /* #ffffff */
+    --secondary: 0.8868 0.0061 350.82; /* #ddd8da */
+    --secondary-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --muted: 0.8868 0.0061 350.82; /* #ddd8da */
+    --muted-foreground: 0.4659 0.0254 356.11; /* #66545a */
+    --accent: 0.8868 0.0061 350.82; /* #ddd8da */
+    --accent-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --border: 0.8183 0.0098 352.42; /* #c9c1c4 */
+    --input: 0.8183 0.0098 352.42; /* #c9c1c4 */
+    --ring: 0.4236 0.1533 12.63; /* #8e1636 */
+    --shadow-ink: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --sidebar-background: 0.3046 0.1015 9.04; /* #561024 */
+    --sidebar-foreground: 1 0 0; /* #ffffff */
+    --sidebar-muted-foreground: 0.8355 0.0393 359.7; /* #e0bfc8 */
+    --sidebar-primary: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --sidebar-primary-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --sidebar-accent: 0.3742 0.1211 8.32; /* #721b34 */
+    --sidebar-accent-foreground: 1 0 0; /* #ffffff */
+    --sidebar-border: 0.4027 0.1192 6.35; /* #7a253e */
+    --sidebar-ring: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --chart-anime: 0.4236 0.1533 12.63; /* #8e1636 */
+    --chart-manga: 0.6433 0.1095 54.92; /* #c07a48 */
+    --chart-game: 0.4839 0.0662 177.12; /* #2f6b5e */
+    --type-anime: 0.4236 0.1533 12.63; /* #8e1636 */
+    --type-anime-foreground: 1 0 0; /* #ffffff */
+    --type-manga: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --type-manga-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --type-game: 0.4839 0.0662 177.12; /* #2f6b5e */
+    --type-game-foreground: 1 0 0; /* #ffffff */
+    --cover-base: 0.4659 0.0254 356.11; /* #66545a */
+    --cover-shade: 0.2136 0.0461 3.03; /* #2a0f17 */
+  }
+
+  .dark[data-theme='sala-de-cine'],
+  .dark [data-theme='sala-de-cine'] {
+    --background: 0.2312 0.0167 358.66; /* #241a1d */
+    --foreground: 0.9529 0.009 0.13; /* #f5edef */
+    --card: 0.2803 0.02 351.58; /* #31252a */
+    --card-foreground: 0.9529 0.009 0.13; /* #f5edef */
+    --popover: 0.2803 0.02 351.58; /* #31252a */
+    --popover-foreground: 0.9529 0.009 0.13; /* #f5edef */
+    --primary: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --primary-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --secondary: 0.3437 0.0235 352.48; /* #43343a */
+    --secondary-foreground: 0.9529 0.009 0.13; /* #f5edef */
+    --muted: 0.3437 0.0235 352.48; /* #43343a */
+    --muted-foreground: 0.7696 0.0244 357.55; /* #c2aeb4 */
+    --accent: 0.3437 0.0235 352.48; /* #43343a */
+    --accent-foreground: 0.9529 0.009 0.13; /* #f5edef */
+    --border: 0.3845 0.0261 351.77; /* #4f3e45 */
+    --input: 0.3845 0.0261 351.77; /* #4f3e45 */
+    --ring: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --shadow-ink: 0 0 0;
+    --sidebar-background: 0.3046 0.1015 9.04; /* #561024 */
+    --sidebar-foreground: 1 0 0; /* #ffffff */
+    --sidebar-muted-foreground: 0.8355 0.0393 359.7; /* #e0bfc8 */
+    --sidebar-primary: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --sidebar-primary-foreground: 0.2136 0.0461 3.03; /* #2a0f17 */
+    --sidebar-accent: 0.3742 0.1211 8.32; /* #721b34 */
+    --sidebar-accent-foreground: 1 0 0; /* #ffffff */
+    --sidebar-border: 0.4027 0.1192 6.35; /* #7a253e */
+    --sidebar-ring: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --chart-anime: 0.6568 0.1616 7.6; /* #e0607f */
+    --chart-manga: 0.8577 0.0677 57.94; /* #f3c6a5 */
+    --chart-game: 0.7085 0.0868 178.03; /* #5fb3a1 */
   }
 }
 
@@ -88,22 +299,11 @@
   body {
     @apply bg-background text-foreground;
     font-family: 'Inter Variable', system-ui, sans-serif;
-    /* Puntillismo de papel + halo cálido superior (luz de biblioteca) */
-    background-image:
-      radial-gradient(1100px 520px at 50% -12%, oklch(var(--primary) / 0.06), transparent 62%),
-      radial-gradient(oklch(var(--shadow-ink) / 0.05) 1px, transparent 1px);
-    background-size:
-      auto,
-      22px 22px;
   }
-  .dark body {
-    background-image:
-      radial-gradient(1100px 520px at 50% -12%, oklch(var(--primary) / 0.09), transparent 62%),
-      radial-gradient(oklch(0.935 0.01 88 / 0.035) 1px, transparent 1px);
-  }
-  /* Fraunces en modo display: optical sizing automático según el tamaño */
-  .font-serif {
-    font-optical-sizing: auto;
+  /* Sin esto, los campos que no usan ui/input heredan el gris fijo de Tailwind. */
+  input::placeholder,
+  textarea::placeholder {
+    color: oklch(var(--muted-foreground));
   }
   ::selection {
     background: oklch(var(--primary) / 0.25);
@@ -128,23 +328,31 @@
 }
 
 @layer components {
-  /* Cinta adhesiva decorativa para las fichas de colección (look editorial). */
-  .card-tape {
-    position: absolute;
-    top: -5px;
-    left: 18px;
-    right: 18px;
-    height: 12px;
-    z-index: 10;
-    background: oklch(var(--muted) / 0.65);
-    border: 1px solid oklch(var(--border) / 0.5);
-    border-left-color: transparent;
-    border-right-color: transparent;
-    transform: rotate(-1.2deg);
-    pointer-events: none;
+  /* Barra lateral y cabecera pública. Redefine los tokens generales con los de la barra
+     para que lo que va dentro (botones, texto secundario, bordes) tome sus colores sin
+     clases propias. Los menús que se abren desde ahí se pintan en <body>, fuera de este
+     ámbito, y conservan los colores de la página. */
+  .chrome {
+    --background: var(--sidebar-background);
+    --foreground: var(--sidebar-foreground);
+    --card: var(--sidebar-background);
+    --card-foreground: var(--sidebar-foreground);
+    --primary: var(--sidebar-primary);
+    --primary-foreground: var(--sidebar-primary-foreground);
+    --secondary: var(--sidebar-accent);
+    --secondary-foreground: var(--sidebar-accent-foreground);
+    --muted: var(--sidebar-accent);
+    --muted-foreground: var(--sidebar-muted-foreground);
+    --accent: var(--sidebar-accent);
+    --accent-foreground: var(--sidebar-accent-foreground);
+    --border: var(--sidebar-border);
+    --input: var(--sidebar-border);
+    --ring: var(--sidebar-ring);
+    background-color: oklch(var(--background));
+    color: oklch(var(--foreground));
   }
 
-  /* Doble filete bajo los títulos de sección (encuadernación clásica). */
+  /* Doble filete bajo los títulos de sección. */
   .rule-double {
     border-bottom: 1px solid oklch(var(--border));
     padding-bottom: 0.75rem;

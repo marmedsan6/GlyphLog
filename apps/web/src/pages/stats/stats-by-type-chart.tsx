@@ -2,6 +2,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { UserStats } from "@/services/stats.service";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { Film } from "lucide-react";
+import { CHART_AXIS, CHART_GRID, CHART_TOOLTIP } from "./chart-theme";
 
 interface StatsByTypeChartProps {
   stats: UserStats;
@@ -12,17 +13,17 @@ export function StatsByTypeChart({ stats }: StatsByTypeChartProps) {
     {
       name: "Anime",
       count: stats.by_type.anime || 0,
-      fill: "#8b5cf6",
+      fill: "oklch(var(--chart-anime))",
     },
     {
       name: "Manga",
       count: stats.by_type.manga || 0,
-      fill: "#ec4899",
+      fill: "oklch(var(--chart-manga))",
     },
     {
       name: "Juegos",
       count: stats.by_type.game || 0,
-      fill: "#10b981",
+      fill: "oklch(var(--chart-game))",
     },
   ];
 
@@ -44,24 +45,17 @@ export function StatsByTypeChart({ stats }: StatsByTypeChartProps) {
         ) : (
           <ResponsiveContainer width="100%" height={300}>
             <BarChart data={data}>
-              <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+              <CartesianGrid {...CHART_GRID} />
               <XAxis
                 dataKey="name"
                 className="text-sm"
-                tick={{ fill: "hsl(var(--foreground))" }}
+                {...CHART_AXIS}
               />
               <YAxis
                 className="text-sm"
-                tick={{ fill: "hsl(var(--foreground))" }}
+                {...CHART_AXIS}
               />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: "hsl(var(--background))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: "var(--radius)",
-                }}
-                labelStyle={{ color: "hsl(var(--foreground))" }}
-              />
+              <Tooltip {...CHART_TOOLTIP} />
               <Bar dataKey="count" radius={[8, 8, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>

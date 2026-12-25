@@ -11,11 +11,10 @@ function SampleCards() {
       aria-hidden="true"
       className="pointer-events-none grid select-none gap-7 opacity-50 blur-[6px] md:grid-cols-3"
     >
-      {['#5a2a4a', '#2a4a7a', '#3a5a3a'].map((color) => (
-        <div key={color} className="grid grid-cols-[90px_1fr] gap-3.5">
+      {['from-type-anime', 'from-type-manga', 'from-type-game'].map((typeColor) => (
+        <div key={typeColor} className="grid grid-cols-[90px_1fr] gap-3.5">
           <div
-            className="aspect-[2/3] rounded-[3px]"
-            style={{ backgroundImage: `linear-gradient(165deg, ${color}, #241d18)` }}
+            className={`aspect-[2/3] rounded-[3px] bg-gradient-to-b to-cover-shade ${typeColor}`}
           />
           <div className="space-y-2 pt-1">
             <div className="h-4 w-3/4 rounded-[2px] bg-foreground/60" />

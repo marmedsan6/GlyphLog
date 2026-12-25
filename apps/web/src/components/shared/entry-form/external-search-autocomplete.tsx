@@ -261,7 +261,7 @@ export function ExternalSearchAutocomplete({
                           {item.year && (
                             <span className="text-[11px] text-muted-foreground">{item.year}</span>
                           )}
-                          <span className="text-muted-foreground/60 ml-auto text-[9px] italic">
+                          <span className="ml-auto text-muted-foreground text-[9px] italic">
                             {item.source}
                           </span>
                         </div>

@@ -79,7 +79,7 @@ function BarList({ rows, max }: { rows: BarRow[]; max: number }) {
 function ChartHeading({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <>
-      <h3 className="font-serif text-lg font-semibold">{title}</h3>
+      <h3 className="font-display text-lg font-extrabold">{title}</h3>
       <p className="mb-3.5 mt-0.5 text-[12.5px] text-muted-foreground">{subtitle}</p>
     </>
   )
@@ -123,7 +123,7 @@ function SeasonCharts({ data }: { data: AnimeSeasonResponse }) {
 function PaceInvite() {
   return (
     <div className={CHART_CLASS}>
-      <h3 className="font-serif text-lg font-semibold">Tu ritmo</h3>
+      <h3 className="font-display text-lg font-extrabold">Tu ritmo</h3>
       <p className="mb-3.5 mt-0.5 text-[12.5px] text-muted-foreground">
         Con una cuenta, aquí verás cuántos episodios, capítulos y horas de juego llevas cada semana.
       </p>

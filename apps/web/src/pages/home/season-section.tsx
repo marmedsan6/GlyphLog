@@ -59,10 +59,8 @@ export function SeasonSection() {
             aria-pressed={period === option}
             onClick={() => setPeriod(option)}
             className={cn(
-              'rounded-[3px] font-serif text-[38px] font-semibold leading-none tracking-[-0.02em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[54px]',
-              period === option
-                ? 'text-foreground'
-                : 'text-muted-foreground/80 hover:text-muted-foreground'
+              'rounded-[3px] font-display text-[38px] font-extrabold leading-none tracking-[-0.02em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-[54px]',
+              period === option ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
             )}
           >
             {getSeasonLabel(labels[option].season, labels[option].year)}

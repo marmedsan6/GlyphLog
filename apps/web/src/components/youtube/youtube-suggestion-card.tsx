@@ -43,11 +43,11 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
   const getOpinionIcon = () => {
     switch (suggestion.opinion) {
       case 'positive':
-        return <ThumbsUp className="h-4 w-4 text-green-500" />
+        return <ThumbsUp className="h-4 w-4 text-success" />
       case 'negative':
-        return <ThumbsDown className="h-4 w-4 text-red-500" />
+        return <ThumbsDown className="h-4 w-4 text-destructive" />
       case 'mixed':
-        return <Minus className="h-4 w-4 text-yellow-500" />
+        return <Minus className="h-4 w-4 text-warning" />
     }
   }
 
@@ -97,7 +97,7 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
         <div className="flex items-center gap-2 mb-2">
           <Badge variant="outline">{getTypeLabel(suggestion.type)}</Badge>
           {suggestion.rating && (
-            <Badge variant="outline" className="font-mono">
+            <Badge variant="outline">
               {suggestion.rating}/10
             </Badge>
           )}
@@ -131,7 +131,7 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
           <p>
             <span className="font-medium">En:</span> {suggestion.video_title}
             {suggestion.timestamp && (
-              <span className="ml-1 font-mono">({suggestion.timestamp})</span>
+              <span className="ml-1">({suggestion.timestamp})</span>
             )}
           </p>
         </div>

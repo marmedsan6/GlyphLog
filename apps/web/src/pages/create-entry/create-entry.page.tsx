@@ -95,16 +95,14 @@ export function CreateEntryPage() {
     <div className="flex min-h-screen items-center justify-center py-8">
       <Card className="mx-4 w-full max-w-4xl">
         <CardHeader>
-          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-primary">
-            Catálogo
-          </p>
-          <CardTitle className="font-serif text-3xl">Nueva entrada</CardTitle>
+          <p className="text-[10px] text-primary">Catálogo</p>
+          <CardTitle className="font-display text-3xl font-extrabold">Nueva entrada</CardTitle>
         </CardHeader>
         <CardContent className="space-y-6">
           <Form {...form}>
             <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-6">
               {(apiError || mutationError) && (
-                <div className="bg-destructive/10 rounded-md p-3 text-sm text-destructive">
+                <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                   {apiError || mutationError?.message}
                 </div>
               )}

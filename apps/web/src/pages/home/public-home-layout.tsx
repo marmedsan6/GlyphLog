@@ -11,11 +11,11 @@ const WRAP = 'mx-auto w-full max-w-[1160px] px-4 sm:px-7'
 export function PublicHomeLayout() {
   return (
     <div className="min-h-screen bg-background">
-      <header className="border-b border-border">
+      <header className="chrome border-b border-border">
         <div className={`${WRAP} flex h-[62px] items-center gap-3`}>
           <Link
             to="/"
-            className="mr-auto font-serif text-2xl font-semibold leading-none tracking-[-0.01em] text-foreground"
+            className="mr-auto font-display text-2xl font-extrabold leading-none tracking-[-0.01em] text-foreground"
           >
             GlyphLog
           </Link>

@@ -21,7 +21,7 @@ export function ContinuingSection() {
 
   return (
     <section aria-labelledby="home-continuing-heading" className="pt-[30px]">
-      <h2 id="home-continuing-heading" className="font-serif text-[22px] font-semibold">
+      <h2 id="home-continuing-heading" className="font-display text-[22px] font-extrabold">
         Sigues viendo
       </h2>
       {query.isPending && (

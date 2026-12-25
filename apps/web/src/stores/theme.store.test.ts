@@ -22,6 +22,34 @@ Object.defineProperty(window, 'localStorage', {
   value: localStorageMock,
 })
 
+// El valor inicial se lee al cargar el módulo: hay que importarlo de nuevo en cada caso.
+async function loadFreshStore() {
+  vi.resetModules()
+  const { useThemeStore: store } = await import('./theme.store')
+  return store.getState()
+}
+
+describe('initial values from localStorage', () => {
+  beforeEach(() => {
+    localStorageMock.clear()
+  })
+
+  it('should default to Mando in light mode when nothing is stored', async () => {
+    expect(await loadFreshStore()).toMatchObject({ theme: 'light', colorTheme: 'mando' })
+  })
+
+  it('should keep the color theme and the light/dark mode independent', async () => {
+    localStorageMock.setItem('glyphlog-theme', 'dark')
+    localStorageMock.setItem('glyphlog-color-theme', 'metro')
+    expect(await loadFreshStore()).toMatchObject({ theme: 'dark', colorTheme: 'metro' })
+  })
+
+  it('should fall back to Mando when the stored color theme is unknown', async () => {
+    localStorageMock.setItem('glyphlog-color-theme', 'biblioteca')
+    expect((await loadFreshStore()).colorTheme).toBe('mando')
+  })
+})
+
 describe('useThemeStore', () => {
   beforeEach(() => {
     localStorageMock.clear()
@@ -68,6 +96,19 @@ describe('useThemeStore', () => {
 
     expect(result.current.theme).toBe('light')
     expect(localStorageMock.setItem).toHaveBeenCalledWith('glyphlog-theme', 'light')
+  })
+
+  it('should set the color theme, persist it and leave the mode alone', () => {
+    const { result } = renderHook(() => useThemeStore())
+
+    act(() => {
+      result.current.setColorTheme('sala-de-cine')
+    })
+
+    expect(result.current.colorTheme).toBe('sala-de-cine')
+    expect(result.current.theme).toBe('light')
+    expect(localStorageMock.getItem('glyphlog-color-theme')).toBe('sala-de-cine')
+    expect(localStorageMock.getItem('glyphlog-theme')).toBeNull()
   })
 
   it('should toggle from dark to light on second call', () => {

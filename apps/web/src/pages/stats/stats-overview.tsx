@@ -8,12 +8,12 @@ interface StatsOverviewProps {
 
 export function StatsOverview({ stats }: StatsOverviewProps) {
   const cards = [
-    ['Total de Entradas', stats.total_entries, BookOpen, 'text-blue-600', 'bg-blue-100'],
-    ['Anime', stats.by_type.anime || 0, Film, 'text-purple-600', 'bg-purple-100'],
-    ['Manga', stats.by_type.manga || 0, BookOpen, 'text-pink-600', 'bg-pink-100'],
-    ['Juegos', stats.by_type.game || 0, Gamepad2, 'text-green-600', 'bg-green-100'],
-    ['Rating Promedio', stats.avg_rating.toFixed(1), Star, 'text-yellow-600', 'bg-yellow-100'],
-    ['Completados', stats.by_status.completed || 0, CheckCircle2, 'text-emerald-600', 'bg-emerald-100'],
+    ['Total de Entradas', stats.total_entries, BookOpen, 'text-info', 'bg-info/15'],
+    ['Anime', stats.by_type.anime || 0, Film, 'text-chart-anime', 'bg-chart-anime/15'],
+    ['Manga', stats.by_type.manga || 0, BookOpen, 'text-chart-manga', 'bg-chart-manga/15'],
+    ['Juegos', stats.by_type.game || 0, Gamepad2, 'text-chart-game', 'bg-chart-game/15'],
+    ['Rating Promedio', stats.avg_rating.toFixed(1), Star, 'text-warning', 'bg-warning/15'],
+    ['Completados', stats.by_status.completed || 0, CheckCircle2, 'text-success', 'bg-success/15'],
   ] as const
 
   return (
@@ -21,7 +21,7 @@ export function StatsOverview({ stats }: StatsOverviewProps) {
       {cards.map(([title, value, Icon, color, bgColor]) => (
         <Card key={title}>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">{title}</CardTitle>
+            <CardTitle className="font-sans text-sm font-medium">{title}</CardTitle>
             <div className={`rounded-full p-2 ${bgColor}`}>
               <Icon className={`h-4 w-4 ${color}`} />
             </div>

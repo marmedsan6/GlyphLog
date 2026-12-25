@@ -2,18 +2,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { UserStats } from '@/services/stats.service'
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from 'recharts'
 import { ListChecks } from 'lucide-react'
-
-const COLORS: Record<string, string> = {
-  completed: '#10b981',
-  watching: '#3b82f6',
-  reading: '#3b82f6',
-  playing: '#3b82f6',
-  plan_to_watch: '#f59e0b',
-  plan_to_read: '#f59e0b',
-  plan_to_play: '#f59e0b',
-  on_hold: '#8b5cf6',
-  dropped: '#ef4444',
-}
+import { getStatusChartColor } from '@/utils/status-colors'
+import { CHART_TOOLTIP } from './chart-theme'
 
 const LABELS: Record<string, string> = {
   completed: 'Completado',
@@ -32,7 +22,7 @@ export function StatsByStatusChart({ stats }: { stats: UserStats }) {
     .map(([status, value]) => ({
       name: LABELS[status] ?? status,
       value,
-      fill: COLORS[status] ?? '#6b7280',
+      fill: getStatusChartColor(status),
     }))
     .filter((item) => item.value > 0)
 
@@ -64,10 +54,10 @@ export function StatsByStatusChart({ stats }: { stats: UserStats }) {
                 dataKey="value"
               >
                 {data.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.fill} />
+                  <Cell key={`cell-${index}`} fill={entry.fill} stroke="oklch(var(--card))" />
                 ))}
               </Pie>
-              <Tooltip />
+              <Tooltip {...CHART_TOOLTIP} />
               <Legend />
             </PieChart>
           </ResponsiveContainer>

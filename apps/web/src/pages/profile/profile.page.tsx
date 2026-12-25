@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ImageCropper } from '@/components/shared/entry-form/image-cropper'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
 import { DeviceManager } from '@/components/shared/device-manager'
+import { ThemeSelector } from '@/components/shared/theme-selector'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -161,8 +162,8 @@ export function ProfilePage() {
 
       <Card>
         <CardHeader>
-          <p className="font-mono text-[10px] uppercase tracking-[0.24em] text-primary">Cuenta</p>
-          <h1 className="font-serif text-3xl font-semibold leading-tight tracking-tight">
+          <p className="text-[10px] text-primary">Cuenta</p>
+          <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight">
             Mi perfil
           </h1>
           <CardDescription>Gestiona tu información pública en GlyphLog.</CardDescription>
@@ -305,6 +306,21 @@ export function ProfilePage() {
           onCancel={handleCropperCancel}
         />
       )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle role="heading" aria-level={2}>
+            Apariencia
+          </CardTitle>
+          <CardDescription>
+            Elige los colores de GlyphLog. Se guardan en este navegador y cada tema tiene modo claro
+            y oscuro.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <ThemeSelector />
+        </CardContent>
+      </Card>
 
       {/* La importación interpreta la lista con el modelo del servidor. */}
       {env.glyphaiEnabled && (

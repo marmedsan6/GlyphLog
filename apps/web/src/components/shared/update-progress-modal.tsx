@@ -164,22 +164,22 @@ export function UpdateProgressModal({
               </div>
 
               {showCompletionPrompt && (
-                <div className="flex items-start space-x-2 rounded-md border border-green-500/20 bg-green-500/5 p-3 text-sm">
+                <div className="flex items-start space-x-2 rounded-md border border-success/20 bg-success/5 p-3 text-sm">
                   <input
                     type="checkbox"
                     id="mark-completed"
                     checked={markCompleted}
                     onChange={(e) => setMarkCompleted(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 cursor-pointer rounded border-gray-300 text-green-600 accent-green-600 focus:ring-green-500"
+                    className="mt-0.5 h-4 w-4 cursor-pointer rounded border-input accent-success focus:ring-success"
                   />
                   <div className="grid gap-1 leading-none">
                     <Label
                       htmlFor="mark-completed"
-                      className="cursor-pointer text-sm font-medium text-green-900 dark:text-green-300"
+                      className="cursor-pointer text-sm font-medium text-foreground"
                     >
                       ¿Completar entrada?
                     </Label>
-                    <p className="text-xs text-green-700/80 dark:text-green-400/80">
+                    <p className="text-xs text-success">
                       Has alcanzado el total. Esto cambiará el estado de la entrada a "Completado".
                     </p>
                   </div>

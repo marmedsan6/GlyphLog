@@ -34,7 +34,7 @@ export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProp
   }
 
   return (
-    <div className="bg-background/80 fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
       <div className="w-full max-w-sm space-y-4 rounded-lg border bg-card p-6 shadow-lg duration-150 animate-in fade-in zoom-in-95">
         <div className="space-y-2 text-center">
           <h2 className="text-xl font-semibold tracking-tight text-foreground">
@@ -68,7 +68,7 @@ export function ForgotPasswordModal({ isOpen, onClose }: ForgotPasswordModalProp
           </form>
         ) : (
           <div className="space-y-4 text-center">
-            <div className="rounded-md bg-emerald-500/10 p-3 text-sm text-emerald-600 dark:text-emerald-400">
+            <div className="rounded-md bg-success/10 p-3 text-sm text-success">
               <p className="font-medium">¡Enlace simulado enviado!</p>
               <p className="mt-1 text-xs">
                 En un entorno de producción, recibirías un email en <strong>{email}</strong>.
