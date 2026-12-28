@@ -40,10 +40,6 @@ export class LoginPage extends BasePage {
     return this.page.getByRole('link', { name: 'Regístrate' });
   }
 
-  get forgotPasswordButton() {
-    return this.page.getByRole('button', { name: /olvidaste tu contraseña/i });
-  }
-
   get errorMessage() {
     return this.page.locator('.text-destructive').first();
   }
@@ -83,9 +79,5 @@ export class LoginPage extends BasePage {
 
   async clickRegister() {
     await this.registerLink.click();
-  }
-
-  async clickForgotPassword() {
-    await this.forgotPasswordButton.click();
   }
 }

@@ -10,7 +10,6 @@ import { loginUser, loginWithGoogle } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
 import { env } from '@/lib/env'
-import { ForgotPasswordModal } from '@/components/shared/forgot-password-modal'
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -20,9 +19,6 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
-
-  // Estados para recuperación de contraseña
-  const [isForgotPasswordOpen, setIsForgotPasswordOpen] = useState(false)
 
   const sessionExpired = searchParams.get('sessionExpired') === '1'
   const showGoogleButton = Boolean(env.googleClientId)
@@ -163,15 +159,6 @@ export function LoginPage() {
               </Link>
             </p>
             <p>
-              <button
-                type="button"
-                onClick={() => setIsForgotPasswordOpen(true)}
-                className="text-xs text-muted-foreground underline hover:text-foreground hover:no-underline"
-              >
-                ¿Olvidaste tu contraseña?
-              </button>
-            </p>
-            <p>
               <Link to="/privacy" className="text-xs text-muted-foreground underline hover:no-underline">
                 Privacidad
               </Link>
@@ -179,10 +166,6 @@ export function LoginPage() {
           </div>
         </CardContent>
       </Card>
-      <ForgotPasswordModal
-        isOpen={isForgotPasswordOpen}
-        onClose={() => setIsForgotPasswordOpen(false)}
-      />
       </div>
     </main>
   )
