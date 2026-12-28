@@ -37,7 +37,7 @@ fn limit(name: &str, default: i64) -> Option<i64> {
 
 /// Cuenta una petición del usuario o la rechaza con 429 si ya agotó alguno de los topes.
 pub(crate) async fn consume(db: &PgPool, user: Uuid, kind: &str) -> Result<(), ApiError> {
-    let daily = limit("GLYPHAI_DAILY_LIMIT", 50);
+    let daily = limit("GLYPHAI_DAILY_LIMIT", 30);
     let per_minute = limit("GLYPHAI_MINUTE_LIMIT", 5);
     if daily.is_none() && per_minute.is_none() {
         return Ok(());
