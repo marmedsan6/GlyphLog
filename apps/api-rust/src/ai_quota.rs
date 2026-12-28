@@ -37,20 +37,21 @@ fn limit(name: &str, default: i64) -> Option<i64> {
 }
 
 /// Cuenta una petición del usuario o la rechaza con 429 si ya agotó alguno de los topes.
-async fn consume(db: &mut PgConnection, user: Uuid, kind: &str) -> Result<(), ApiError> {
+async fn consume(db: &mut PgConnection, user: Uuid, kind: &str) -> Result<Uuid, ApiError> {
+    let id = Uuid::new_v4();
     let daily = limit("GLYPHAI_DAILY_LIMIT", 30);
     let per_minute = limit("GLYPHAI_MINUTE_LIMIT", 5);
     if daily.is_none() && per_minute.is_none() {
-        return Ok(());
+        return Ok(id);
     }
     check_limits(db, user, daily, per_minute).await?;
     sqlx::query("INSERT INTO ai_usage (id, user_id, kind) VALUES ($1, $2, $3)")
-        .bind(Uuid::new_v4())
+        .bind(id)
         .bind(user)
         .bind(kind)
         .execute(&mut *db)
         .await?;
-    Ok(())
+    Ok(id)
 }
 
 async fn check_limits(
@@ -78,11 +79,20 @@ async fn check_limits(
 
 /// Cuenta el análisis de YouTube al empezar: gasta la cuota de la API de YouTube aunque
 /// no encuentre vídeos y no llegue al modelo.
-pub(crate) async fn count_youtube(db: &PgPool, user: Uuid) -> Result<(), ApiError> {
+pub(crate) async fn count_youtube(db: &PgPool, user: Uuid) -> Result<Uuid, ApiError> {
     let mut tx = db.begin().await?;
     lock(&mut tx).await?;
-    consume(&mut tx, user, YOUTUBE).await?;
+    let id = consume(&mut tx, user, YOUTUBE).await?;
     tx.commit().await?;
+    Ok(id)
+}
+
+/// Devuelve el cupo de una petición que la pausa global dejó sin respuesta.
+pub(crate) async fn refund(db: &PgPool, id: Uuid) -> Result<(), ApiError> {
+    sqlx::query("DELETE FROM ai_usage WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
     Ok(())
 }
 

@@ -59,6 +59,11 @@ pub(crate) async fn chat(
     }
     let system = glyphai_prompt::build(entry_repository::chat_entries(&db, user).await?);
     let history = request.history();
+    // Antes de reservar: una configuración inválida no debe contar como gasto.
+    let steps = StepBudget::from_env().map_err(|error| {
+        eprintln!("GlyphAI: {error}");
+        ApiError::Internal
+    })?;
     let mut budget = RequestBudget::new(&db, user, ai_quota::CHAT);
     let bedrock = client
         .get_or_init(ChatBedrock::from_env)
@@ -81,6 +86,7 @@ pub(crate) async fn chat(
             system,
             history,
             budget,
+            steps,
             first,
         },
         sender,
@@ -100,6 +106,7 @@ struct ChatStart {
     system: String,
     history: Vec<Value>,
     budget: RequestBudget,
+    steps: StepBudget,
     first: Prepared,
 }
 
@@ -213,10 +220,10 @@ impl Agent<'_> {
             system,
             mut history,
             budget: mut spend,
+            steps: mut budget,
             first,
         } = start;
         let mut prepared = Some(first);
-        let mut budget = StepBudget::from_env()?;
         while budget.take() {
             let call = match prepared.take() {
                 Some(call) => call,

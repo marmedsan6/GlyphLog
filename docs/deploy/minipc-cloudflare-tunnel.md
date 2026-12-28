@@ -56,8 +56,10 @@ cd ~/glyphlog-prod          # copia del repo (rama feat/agent-access-mcp-cli o m
 # (IGDB, YouTube, Google, Bedrock) y añádelas después desde tus cuentas.
 # Permisos 600, nunca en git.
 
+# Primero las migraciones y con --build: van dentro de su imagen, y sin reconstruirla
+# Alembic termina bien sin aplicar las nuevas.
+sudo docker compose --env-file .env.production -f docker-compose.minipc.yml --profile migrations run --rm --build migrations
 sudo docker compose --env-file .env.production -f docker-compose.minipc.yml up -d --build
-sudo docker compose --env-file .env.production -f docker-compose.minipc.yml --profile migrations run --rm migrations
 ```
 
 Servicios: `postgres` (interno), `api` (interno), `mcp` (interno),

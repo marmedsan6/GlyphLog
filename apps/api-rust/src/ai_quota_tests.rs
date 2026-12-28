@@ -348,8 +348,11 @@ async fn youtube_counts_once_even_without_reaching_the_model() {
             .bind(user)
             .fetch_one(&db)
     };
-    count_youtube(&db, user).await.unwrap();
+    let paused = count_youtube(&db, user).await.unwrap();
     assert_eq!(count().await.unwrap(), 1);
+    refund(&db, paused).await.unwrap();
+    assert_eq!(count().await.unwrap(), 0);
+    count_youtube(&db, user).await.unwrap();
     let reservation = RequestBudget::new(&db, user, YOUTUBE)
         .already_counted()
         .reserve("test", 1, 1)
@@ -358,6 +361,60 @@ async fn youtube_counts_once_even_without_reaching_the_model() {
     assert_eq!(count().await.unwrap(), 1);
     sqlx::query("DELETE FROM ai_calls WHERE id=$1")
         .bind(reservation.id)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM users WHERE id=$1")
+        .bind(user)
+        .execute(&db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_import_paused_halfway_returns_what_was_already_paid() {
+    use crate::{import_input::ParseRequest, import_service};
+    let _guard = DATABASE.lock().await;
+    let db = PgPool::connect(&env::var("GLYPHLOG_TEST_DATABASE_URL").unwrap())
+        .await
+        .unwrap();
+    let user = Uuid::new_v4();
+    sqlx::query("INSERT INTO users (id,email) VALUES ($1,$2)")
+        .bind(user)
+        .bind(format!("{user}@example.invalid"))
+        .execute(&db)
+        .await
+        .unwrap();
+    // Cabe un bloque (unos 0,025 de reserva), pero no dos.
+    let spend = Uuid::new_v4();
+    let current = spent(&mut db.acquire().await.unwrap(), chrono::Utc::now())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO ai_calls(id,kind,model,input_tokens,output_tokens,cost_usd)
+         VALUES ($1,'import','test',1,1,$2)",
+    )
+    .bind(spend)
+    .bind(budget() - current - Decimal::new(37, 3))
+    .execute(&db)
+    .await
+    .unwrap();
+    let lines: Vec<_> = (0..60).map(|n| format!("Título {n}")).collect();
+    let request =
+        ParseRequest::parse(serde_json::json!({"source":"text","content":lines.join("\n")}))
+            .unwrap();
+    let [bedrock, _] = crate::llm::tests::local_clients().await;
+
+    let response = import_service::parse(&db, &bedrock, user, request)
+        .await
+        .unwrap_or_else(|error| panic!("{error:?}"));
+
+    assert_eq!(response.warnings.len(), 1);
+    assert!(response.warnings[0].contains("bloques 2 a 2"));
+    sqlx::query("DELETE FROM ai_calls WHERE id=$1 OR user_id=$2")
+        .bind(spend)
+        .bind(user)
         .execute(&db)
         .await
         .unwrap();

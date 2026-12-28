@@ -14,7 +14,7 @@ use crate::{
     external_search::{ExternalSearchService, StoredCatalogFields},
     import_db_error,
     import_input::{ParseRequest, ParsedEntry, Source, python_trim},
-    llm::JsonLlm,
+    llm::{JsonLlm, LlmError},
 };
 
 const CHUNK_ENTRIES: usize = 30;
@@ -25,7 +25,7 @@ const SYSTEM: &str =
 #[derive(Serialize)]
 pub(crate) struct ParseResponse {
     entries: Vec<ParsedEntry>,
-    warnings: Vec<String>,
+    pub(crate) warnings: Vec<String>,
 }
 
 #[derive(Serialize, Default)]
@@ -65,7 +65,16 @@ pub(crate) async fn parse(
                     }
                 }
             }
-            Err(crate::llm::LlmError::Quota(error)) => return Err(error),
+            // Lo ya extraído está pagado: se entrega aunque la pausa llegue a medias.
+            Err(LlmError::Quota(ApiError::GlyphAiPaused)) if index > 0 => {
+                warnings.push(format!(
+                    "GlyphAI se ha pausado hasta el mes que viene: faltan por analizar los bloques {} a {}.",
+                    index + 1,
+                    chunks.len(),
+                ));
+                break;
+            }
+            Err(LlmError::Quota(error)) => return Err(error),
             result => {
                 if let Err(error) = result {
                     eprintln!("Fallo del LLM durante la importación: {error}");

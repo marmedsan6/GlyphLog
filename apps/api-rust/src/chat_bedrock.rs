@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use crate::{
     ai_quota::{RequestBudget, Reservation},
     error::ApiError,
-    llm::{JsonLlm, LlmError, retry_saturated, settings_credentials, unbilled},
+    llm::{JsonLlm, LlmError, http_status, never_ran, retry_saturated, settings_credentials},
 };
 
 pub(crate) struct ChatBedrock {
@@ -92,12 +92,11 @@ impl ChatBedrock {
                 Ok(response) => break response,
                 Err(error) => error,
             };
-            let status = error.raw_response().map(|raw| raw.status().as_u16());
-            if retry_saturated(status, attempt).await {
+            if retry_saturated(http_status(&error), attempt).await {
                 attempt += 1;
                 continue;
             }
-            if unbilled(status) {
+            if never_ran(&error) {
                 prepared.reservation.release().await;
             }
             return Err(LlmError::BedrockTransport);

@@ -5,8 +5,9 @@ use std::{env, time::Duration};
 use crate::{ai_quota::RequestBudget, error::ApiError};
 use aws_sdk_bedrockruntime::{
     Client as Bedrock,
+    config::http::HttpResponse,
     config::{BehaviorVersion, Credentials, Region, retry::RetryConfig, timeout::TimeoutConfig},
-    error::ProvideErrorMetadata,
+    error::{ProvideErrorMetadata, SdkError},
     primitives::Blob,
 };
 use chrono::{DateTime, Utc};
@@ -27,6 +28,16 @@ const BEDROCK_RETRIES: u32 = 2;
 /// son fallos del propio modelo y pueden facturarse, igual que un 500 o un corte de red.
 pub(crate) fn unbilled(status: Option<u16>) -> bool {
     matches!(status, Some(400..=499 | 503)) && !matches!(status, Some(408 | 424))
+}
+
+/// Además de los rechazos, una petición que no se pudo construir (por ejemplo, sin
+/// credenciales) nunca salió del servidor.
+pub(crate) fn never_ran<E>(error: &SdkError<E, HttpResponse>) -> bool {
+    matches!(error, SdkError::ConstructionFailure(_)) || unbilled(http_status(error))
+}
+
+pub(crate) fn http_status<E>(error: &SdkError<E, HttpResponse>) -> Option<u16> {
+    error.raw_response().map(|raw| raw.status().as_u16())
 }
 
 /// Espera y devuelve `true` si Bedrock está saturado y quedan intentos. Como esos rechazos
@@ -240,13 +251,12 @@ impl JsonLlm {
                         Ok(response) => break response,
                         Err(error) => error,
                     };
-                    let status = error.raw_response().map(|raw| raw.status().as_u16());
-                    if retry_saturated(status, attempt).await {
+                    if retry_saturated(http_status(&error), attempt).await {
                         attempt += 1;
                         continue;
                     }
                     if let Some(reservation) = &reservation
-                        && unbilled(status)
+                        && never_ran(&error)
                     {
                         reservation.release().await;
                     }
@@ -381,8 +391,15 @@ async fn open_ai_request(
                 }
                 retry_after.filter(|seconds| *seconds > 0.0 && *seconds <= OPENAI_MAX_RETRY_AFTER)
             }
-            Err(_) if attempt == OPENAI_RETRIES => return Err(LlmError::Transport),
-            Err(_) => None,
+            Err(error) => {
+                if error.is_connect() {
+                    reservation.release().await;
+                }
+                if attempt == OPENAI_RETRIES {
+                    return Err(LlmError::Transport);
+                }
+                None
+            }
         };
         let seconds = delay.unwrap_or_else(|| {
             let random = f64::from(getrandom::u32().unwrap_or_default()) / f64::from(u32::MAX);
