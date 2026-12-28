@@ -34,7 +34,6 @@ mod glyphai_proposals;
 mod glyphai_service;
 mod glyphai_tools;
 mod google_auth;
-mod hltb;
 mod home_repository;
 mod home_service;
 mod http;

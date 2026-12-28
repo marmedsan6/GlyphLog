@@ -8,7 +8,10 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
-use crate::entry_repository::{EntryType, ExternalRef, ExternalSource, Season};
+use crate::{
+    entry_repository::{EntryType, ExternalRef, ExternalSource, Season},
+    title_match::normalize_title,
+};
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(5);
 const ANILIST_COMBINED: &str = r#"
@@ -212,6 +215,7 @@ fn empty_object() -> &'static serde_json::Map<String, Value> {
 
 pub(crate) struct IgdbClient {
     pub(crate) games_url: String,
+    time_to_beats_url: String,
     token_url: String,
     pub(crate) client_id: String,
     client_secret: String,
@@ -227,6 +231,7 @@ impl IgdbClient {
     ) -> Self {
         Self {
             games_url: format!("{}/games", base.trim_end_matches('/')),
+            time_to_beats_url: format!("{}/game_time_to_beats", base.trim_end_matches('/')),
             token_url,
             client_id,
             client_secret,
@@ -281,13 +286,42 @@ impl IgdbClient {
         if self.client_id.is_empty() || self.client_secret.is_empty() {
             return Some(Vec::new());
         }
-        let token = self.get_token(http).await?;
         // Se conserva la consulta Apicalypse literal de FastAPI.
         let body = format!(
             "fields name,slug,first_release_date,genres.name,cover.image_id; search \"{query}\"; limit 5; where version_parent = null;"
         );
+        let data = self.query(http, &self.games_url, body).await?;
+        data.iter().map(parse_igdb).collect()
+    }
+
+    /// Horas para llegar a los créditos (`hastily`) del juego con el mismo título. `None` es
+    /// un fallo de IGDB; `Some(None)`, que no hay un dato fiable: ante un título distinto es
+    /// preferible no dar ningún número a dar el de otro juego.
+    pub(crate) async fn playtime(&self, http: &Client, title: &str) -> Option<Option<String>> {
+        let wanted = normalize_title(title);
+        let Some(id) = self
+            .search(http, title)
+            .await?
+            .into_iter()
+            .find(|game| normalize_title(&game.title) == wanted)
+            .and_then(|game| game.external_id)
+        else {
+            return Some(None);
+        };
+        let body = format!("fields hastily; where game_id = {id};");
+        let data = self.query(http, &self.time_to_beats_url, body).await?;
+        Some(
+            data.first()
+                .and_then(|times| times["hastily"].as_u64())
+                .filter(|seconds| *seconds > 0)
+                .map(|seconds| format!("{:.2}", seconds as f64 / 3600.0)),
+        )
+    }
+
+    async fn query(&self, http: &Client, url: &str, body: String) -> Option<Vec<Value>> {
+        let token = self.get_token(http).await?;
         let response = http
-            .post(&self.games_url)
+            .post(url)
             .timeout(SEARCH_TIMEOUT)
             .header("Client-ID", &self.client_id)
             .bearer_auth(token)
@@ -299,8 +333,7 @@ impl IgdbClient {
         if response.status() != StatusCode::OK {
             return None;
         }
-        let data = response.json::<Vec<Value>>().await.ok()?;
-        data.iter().map(parse_igdb).collect()
+        response.json().await.ok()
     }
 }
 

@@ -89,13 +89,13 @@ describe('ProgressConfigSelector', () => {
     expect(screen.getByText('Sugerido: 12 (AniList)')).toBeInTheDocument()
   })
 
-  it('displays HLTB badge when source is HLTB', () => {
+  it('displays IGDB badge when source is IGDB', () => {
     renderWithForm(
-      <ProgressConfigSelector progressTotalSource="HLTB" />,
+      <ProgressConfigSelector progressTotalSource="IGDB" />,
       { type: 'game', progress_total: '8.50' }
     )
 
-    expect(screen.getByText('Sugerido: 8.50 h (HLTB)')).toBeInTheDocument()
+    expect(screen.getByText('Sugerido: 8.50 h (IGDB)')).toBeInTheDocument()
   })
 
   it('displays Manual badge when source is manual', () => {

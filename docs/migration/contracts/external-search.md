@@ -305,6 +305,8 @@ Nota: la clave está en minúsculas, pero los proveedores reciben la consulta co
 
 ## Ruta 2: GET /api/v1/external/games/playtime
 
+> El tiempo de juego del backend Rust ya no coincide, a propósito, con el de la API Python: sale de IGDB y no de HowLongToBeat (ADR-026).
+
 **Código:** `apps/api/app/routers/external_search.py:32-55`. Servicio: `apps/api/app/services/external_search_service.py:132-148`. Cliente: `apps/api/app/integrations/hltb_client.py`.
 
 ### 1. Método, ruta, auth, rate limit
