@@ -41,7 +41,7 @@ mod http;
 mod import_db_error;
 mod import_input;
 mod import_service;
-pub mod llm;
+mod llm;
 mod profile_repository;
 mod profile_service;
 mod progress;

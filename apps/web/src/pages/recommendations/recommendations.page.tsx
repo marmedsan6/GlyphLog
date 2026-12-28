@@ -3,6 +3,7 @@
  * Analiza la colección del usuario y sugiere nuevas entradas basadas en sus gustos.
  */
 
+import { GlyphAiError } from '@/components/shared/glyphai-error'
 import { useState } from 'react'
 import { ArrowLeft, Sparkles, AlertCircle } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
@@ -18,7 +19,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useGenerateRecommendations } from '@/hooks/useGenerateRecommendations'
 import { useToast } from '@/hooks/use-toast'
-import { getApiErrorMessage } from '@/utils/api-errors'
+import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
 import { RecommendationCard } from './recommendation-card'
 import { RecommendationMetadataPanel } from './recommendation-metadata'
 import type { EntryType } from '@/types'
@@ -58,7 +59,7 @@ export function RecommendationsPage() {
           } else {
             toast({
               title: 'Error al generar recomendaciones',
-              description: message,
+              description: isGlyphAiPaused(error) ? <GlyphAiError message={message} paused /> : message,
               variant: 'destructive',
             })
           }

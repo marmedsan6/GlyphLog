@@ -4,6 +4,7 @@
 
 use std::{sync::Arc, time::Duration};
 
+use crate::llm::{JsonLlm, LlmError, unbilled};
 use aws_sdk_bedrockruntime::config::{
     BehaviorVersion, Credentials, Region, retry::RetryConfig, timeout::TimeoutConfig,
 };
@@ -14,9 +15,9 @@ use axum::{
     response::IntoResponse,
     routing::post,
 };
-use glyphlog_api_rust::llm::{JsonLlm, LlmError};
 use serde_json::{Value, json};
 use tokio::{net::TcpListener, sync::Mutex};
+use uuid::Uuid;
 
 #[derive(Clone, Default)]
 struct Fixture(Arc<Mutex<Vec<Value>>>);
@@ -46,6 +47,10 @@ async fn invoke(
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(json!({"message": "fixture"})),
         ),
+        "saturated" if hits <= 2 => (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(json!({"__type": "ThrottlingException", "message": "fixture"})),
+        ),
         "rejected" => (
             StatusCode::FORBIDDEN,
             Json(json!({"__type": "AccessDeniedException", "message": "fixture"})),
@@ -54,7 +59,10 @@ async fn invoke(
             tokio::time::sleep(Duration::from_secs(2)).await;
             (StatusCode::OK, Json(json!({})))
         }
-        "invalid JSON" => (StatusCode::OK, Json(json!({"content": [{"text": "["}]}))),
+        "invalid JSON" => (
+            StatusCode::OK,
+            Json(json!({"usage":{"input_tokens":11,"output_tokens":4},"content": [{"text": "["}]})),
+        ),
         _ => (
             StatusCode::OK,
             Json(json!({"content": [
@@ -63,6 +71,30 @@ async fn invoke(
             ]})),
         ),
     }
+}
+
+pub(crate) async fn local_clients() -> [JsonLlm; 2] {
+    let (bedrock, _) = client(1).await;
+    let app = Router::new().route(
+        "/chat/completions",
+        post(|| async {
+            Json(json!({
+                "usage": {"prompt_tokens": 12, "completion_tokens": 5},
+                "choices": [{"message": {"content": "["}}]
+            }))
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let endpoint = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let openai = JsonLlm::open_ai(
+        Uuid::new_v4().to_string(),
+        &endpoint,
+        "local".into(),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    [bedrock, openai]
 }
 
 async fn client(max_attempts: u32) -> (JsonLlm, Fixture) {
@@ -99,7 +131,7 @@ async fn signs_invoke_model_and_retries_with_the_same_body() {
     let (client, fixture) = client(3).await;
     assert_eq!(
         client
-            .invoke_json("retry", 0.3, Some("sistema"))
+            .invoke_inner(None, "retry", 0.3, Some("sistema"))
             .await
             .unwrap(),
         json!([1, 2]),
@@ -115,10 +147,36 @@ async fn signs_invoke_model_and_retries_with_the_same_body() {
 }
 
 #[tokio::test]
+async fn retries_saturation_without_the_sdk() {
+    let (client, fixture) = client(1).await;
+    assert_eq!(
+        client
+            .invoke_inner(None, "saturated", 0.3, None)
+            .await
+            .unwrap(),
+        json!([1, 2]),
+    );
+    assert_eq!(fixture.0.lock().await.len(), 3);
+}
+
+#[test]
+fn only_rejections_before_the_model_are_unbilled() {
+    for status in [400, 403, 429, 503] {
+        assert!(unbilled(Some(status)), "{status}");
+    }
+    for status in [Some(408), Some(424), Some(500), None] {
+        assert!(!unbilled(status), "{status:?}");
+    }
+}
+
+#[tokio::test]
 async fn returns_errors_for_rejection_timeout_and_invalid_json() {
     let (client, fixture) = client(3).await;
     for (prompt, attempts) in [("rejected", 1), ("timeout", 3), ("invalid JSON", 1)] {
-        let error = client.invoke_json(prompt, 0.3, None).await.unwrap_err();
+        let error = client
+            .invoke_inner(None, prompt, 0.3, None)
+            .await
+            .unwrap_err();
         match prompt {
             "rejected" => assert!(
                 matches!(error, LlmError::BedrockService(code) if code == "AccessDeniedException")

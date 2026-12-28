@@ -9,6 +9,7 @@ use serde::Serialize;
 
 #[derive(Debug)]
 pub(crate) enum ApiError {
+    GlyphAiPaused,
     BadRequest(&'static str),
     Conflict(&'static str),
     Unauthorized(&'static str),
@@ -42,6 +43,13 @@ impl IntoResponse for ApiError {
                 .into_response();
         }
         let (status, detail) = match &self {
+            Self::GlyphAiPaused => return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(
+                    serde_json::json!({"detail": crate::ai_quota::PAUSED, "code":"glyphai_paused"}),
+                ),
+            )
+                .into_response(),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, *detail),
             Self::Conflict(detail) => (StatusCode::CONFLICT, *detail),
             Self::Unauthorized(detail) => (StatusCode::UNAUTHORIZED, *detail),

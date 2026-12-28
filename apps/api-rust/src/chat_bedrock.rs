@@ -11,7 +11,11 @@ use aws_sdk_bedrockruntime::{
 };
 use serde_json::{Value, json};
 
-use crate::llm::{JsonLlm, LlmError, settings_credentials};
+use crate::{
+    ai_quota::{RequestBudget, Reservation},
+    error::ApiError,
+    llm::{JsonLlm, LlmError, retry_saturated, settings_credentials, unbilled},
+};
 
 pub(crate) struct ChatBedrock {
     client: Client,
@@ -35,6 +39,7 @@ impl ChatBedrock {
             .unwrap_or(Duration::from_secs(60));
         let sdk = loader.load().await;
         let config = aws_sdk_bedrockruntime::config::Builder::from(&sdk)
+            .retry_config(aws_sdk_bedrockruntime::config::retry::RetryConfig::disabled())
             .timeout_config(
                 TimeoutConfig::builder()
                     .connect_timeout(Duration::from_secs(60))
@@ -51,33 +56,57 @@ impl ChatBedrock {
         })
     }
 
-    pub(crate) async fn invoke(
+    pub(crate) async fn prepare(
         &self,
+        budget: &mut RequestBudget,
         system: &str,
         messages: &[Value],
         tools: &[Value],
-    ) -> Result<Turn, LlmError> {
+    ) -> Result<Prepared, ApiError> {
+        const MAX_TOKENS: u32 = 1024;
         let request = json!({
             "anthropic_version": "bedrock-2023-05-31",
-            "max_tokens": 1024,
+            "max_tokens": MAX_TOKENS,
             "messages": messages,
             "system": system,
             "tools": tools,
         });
-        let response = self
-            .client
-            .invoke_model_with_response_stream()
-            .model_id(&self.model)
-            .accept("application/json")
-            .content_type("application/json")
-            .body(Blob::new(request.to_string().into_bytes()))
-            .send()
-            .await
-            .map_err(|_| LlmError::BedrockTransport)?;
+        let body = request.to_string().into_bytes();
+        let reservation = budget.reserve(&self.model, body.len(), MAX_TOKENS).await?;
+        Ok(Prepared { body, reservation })
+    }
+
+    pub(crate) async fn invoke(&self, prepared: Prepared) -> Result<Turn, LlmError> {
+        let mut attempt = 0;
+        let response = loop {
+            let error = match self
+                .client
+                .invoke_model_with_response_stream()
+                .model_id(&self.model)
+                .accept("application/json")
+                .content_type("application/json")
+                .body(Blob::new(prepared.body.clone()))
+                .send()
+                .await
+            {
+                Ok(response) => break response,
+                Err(error) => error,
+            };
+            let status = error.raw_response().map(|raw| raw.status().as_u16());
+            if retry_saturated(status, attempt).await {
+                attempt += 1;
+                continue;
+            }
+            if unbilled(status) {
+                prepared.reservation.release().await;
+            }
+            return Err(LlmError::BedrockTransport);
+        };
         Ok(Turn {
             response,
             read_timeout: self.read_timeout,
             blocks: BTreeMap::new(),
+            usage: StreamUsage::new(prepared.reservation),
         })
     }
 }
@@ -97,7 +126,41 @@ enum Block {
     },
 }
 
+pub(crate) struct Prepared {
+    body: Vec<u8>,
+    reservation: Reservation,
+}
+
+pub(crate) struct StreamUsage {
+    reservation: Reservation,
+    input: Option<i64>,
+}
+
+impl StreamUsage {
+    pub(crate) fn new(reservation: Reservation) -> Self {
+        Self {
+            reservation,
+            input: None,
+        }
+    }
+
+    pub(crate) async fn record(&mut self, frame: &Value) {
+        match frame["type"].as_str() {
+            Some("message_start") => {
+                self.input = frame["message"]["usage"]["input_tokens"].as_i64()
+            }
+            Some("message_delta") => {
+                self.reservation
+                    .settle(self.input, frame["usage"]["output_tokens"].as_i64())
+                    .await
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) struct Turn {
+    usage: StreamUsage,
     response: InvokeModelWithResponseStreamOutput,
     read_timeout: Duration,
     blocks: BTreeMap<u64, Block>,
@@ -120,6 +183,7 @@ impl Turn {
             let json: Value =
                 serde_json::from_slice(chunk.bytes().ok_or(LlmError::MissingField)?.as_ref())
                     .map_err(LlmError::InvalidJson)?;
+            self.usage.record(&json).await;
             if let Some(delta) = self.accept_frame(&json)? {
                 return Ok(Some(delta));
             }

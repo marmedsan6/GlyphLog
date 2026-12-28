@@ -1,3 +1,4 @@
+import { GlyphAiError } from '@/components/shared/glyphai-error'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Bot, Menu } from 'lucide-react'
@@ -171,7 +172,7 @@ export function ChatPage() {
                 ))}
                 {chat.error && (
                   <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                    {chat.error}
+                    <GlyphAiError message={chat.error} paused={chat.paused} />
                   </p>
                 )}
               </>

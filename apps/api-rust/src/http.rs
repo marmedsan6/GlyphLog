@@ -604,9 +604,9 @@ async fn import_parse(
     let body = strict_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let user_id = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
+    ai_quota::check_budget(&state.pool).await?;
     let llm = completion_client(&state).await?;
     let request = ParseRequest::parse(body).map_err(ApiError::Invalid)?;
-    ai_quota::consume(&state.pool, user_id, ai_quota::IMPORT).await?;
     import_service::parse(&state.pool, llm, user_id, request)
         .await
         .map(Json)
@@ -693,9 +693,9 @@ async fn generate_recommendations(
     let body = strict_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
+    ai_quota::check_budget(&state.pool).await?;
     let llm = completion_client(&state).await?;
     let request = recommendation_service::Request::parse(body)?;
-    ai_quota::consume(&state.pool, user, ai_quota::RECOMMENDATIONS).await?;
     recommendation_service::generate(&state.pool, llm, &state.catalog, user, request)
         .await
         .map(Json)
@@ -709,10 +709,10 @@ async fn analyze_youtube(
     let body = strict_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
+    ai_quota::check_budget(&state.pool).await?;
     let client = YoutubeClient::from_env()?;
     let llm = JsonLlm::bedrock_default_chain().await;
     let channels = youtube_service::channels(&body)?;
-    ai_quota::consume(&state.pool, user, ai_quota::YOUTUBE).await?;
     youtube_service::analyze(&state.pool, client, &llm, user, channels)
         .await
         .map(Json)
@@ -783,8 +783,8 @@ async fn glyphai_chat(
 ) -> Result<Response, ApiError> {
     let body = strict_json(&headers, &body)?;
     let user = glyphai_user(&state, &headers).await?;
+    ai_quota::check_budget(&state.pool).await?;
     let request = glyphai_input::ChatRequest::parse(&body)?;
-    ai_quota::consume(&state.pool, user, ai_quota::CHAT).await?;
     let body = glyphai_service::chat(state.pool, state.chat_llm, user, request).await?;
     Ok((
         [
@@ -871,13 +871,13 @@ async fn glyphai_recommendations(
 ) -> Result<Json<glyphai_service::WithConversation<recommendation_service::Response>>, ApiError> {
     let body = strict_json(&headers, &body)?;
     let user = glyphai_user(&state, &headers).await?;
+    ai_quota::check_budget(&state.pool).await?;
     let llm = completion_client(&state).await?;
     let body = recommendation_service::body_object(&body)?;
     let (kind, id) = glyphai_input::combine(
         recommendation_service::Request::chat_kind(body.get("type")),
         glyphai_input::conversation_id(body.get("conversation_id")),
     )?;
-    ai_quota::consume(&state.pool, user, ai_quota::RECOMMENDATIONS).await?;
     glyphai_service::recommendations(&state.pool, llm, &state.catalog, user, id, kind)
         .await
         .map(Json)
@@ -890,6 +890,7 @@ async fn glyphai_youtube(
 ) -> Result<Json<glyphai_service::WithConversation<youtube_service::Response>>, ApiError> {
     let body = strict_json(&headers, &body)?;
     let user = glyphai_user(&state, &headers).await?;
+    ai_quota::check_budget(&state.pool).await?;
     let client = YoutubeClient::from_env()?;
     let llm = JsonLlm::bedrock_default_chain().await;
     let fields = recommendation_service::body_object(&body)?;
@@ -897,7 +898,6 @@ async fn glyphai_youtube(
         youtube_service::channels(&body),
         glyphai_input::conversation_id(fields.get("conversation_id")),
     )?;
-    ai_quota::consume(&state.pool, user, ai_quota::YOUTUBE).await?;
     glyphai_service::youtube(&state.pool, client, &llm, user, id, channels)
         .await
         .map(Json)

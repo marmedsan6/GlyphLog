@@ -2,6 +2,7 @@
 
 use std::{env, time::Duration};
 
+use crate::{ai_quota::RequestBudget, error::ApiError};
 use aws_sdk_bedrockruntime::{
     Client as Bedrock,
     config::{BehaviorVersion, Credentials, Region, retry::RetryConfig, timeout::TimeoutConfig},
@@ -12,14 +13,36 @@ use chrono::{DateTime, Utc};
 use reqwest::{Client, StatusCode, Url, header::HeaderMap};
 use serde_json::{Value, json};
 
+#[cfg(test)]
+#[path = "llm_bedrock_tests.rs"]
+pub(crate) mod tests;
+
 const MAX_TOKENS: u32 = 4096;
 const DEFAULT_BEDROCK_MODEL: &str = "us.anthropic.claude-haiku-4-5-20251001-v1:0";
 const OPENAI_RETRIES: u32 = 2;
 const OPENAI_MAX_RETRY_AFTER: f64 = 120.0;
+const BEDROCK_RETRIES: u32 = 2;
+
+/// Rechazos previos a ejecutar el modelo: permisos, validación o saturación. El 408 y el 424
+/// son fallos del propio modelo y pueden facturarse, igual que un 500 o un corte de red.
+pub(crate) fn unbilled(status: Option<u16>) -> bool {
+    matches!(status, Some(400..=499 | 503)) && !matches!(status, Some(408 | 424))
+}
+
+/// Espera y devuelve `true` si Bedrock está saturado y quedan intentos. Como esos rechazos
+/// no se facturan, todos los intentos comparten la misma reserva de gasto.
+pub(crate) async fn retry_saturated(status: Option<u16>, attempt: u32) -> bool {
+    let retry = attempt < BEDROCK_RETRIES && matches!(status, Some(429 | 503));
+    if retry {
+        tokio::time::sleep(Duration::from_millis(500 << attempt)).await;
+    }
+    retry
+}
 
 /// Categorías de fallo sin el cuerpo de respuesta ni las credenciales del proveedor.
 #[derive(Debug)]
 pub enum LlmError {
+    Quota(ApiError),
     Configuration,
     Transport,
     Http(StatusCode),
@@ -33,6 +56,7 @@ pub enum LlmError {
 impl std::fmt::Display for LlmError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Quota(_) => formatter.write_str("No se pudo reservar el gasto de GlyphAI"),
             Self::Configuration => formatter.write_str("Configuración del LLM inválida"),
             Self::Transport => formatter.write_str("Fallo de comunicación con el LLM"),
             Self::Http(status) => write!(formatter, "El LLM respondió HTTP {status}"),
@@ -103,8 +127,9 @@ impl JsonLlm {
         }
         let config = loader.load().await;
         let config = aws_sdk_bedrockruntime::config::Builder::from(&config)
-            // El max_attempts de botocore excluye el primer intento.
-            .retry_config(RetryConfig::standard().with_max_attempts(3))
+            // Un reintento interno podría gastar otra llamada sin reserva: solo reintentamos
+            // la saturación, en `retry_saturated`.
+            .retry_config(RetryConfig::disabled())
             .timeout_config(
                 TimeoutConfig::builder()
                     .connect_timeout(Duration::from_secs(10))
@@ -146,6 +171,7 @@ impl JsonLlm {
             .read_timeout(read_timeout)
             // Los reintentos se cuentan en este cliente para reproducir el SDK de Python.
             .retry(reqwest::retry::never())
+            .redirect(reqwest::redirect::Policy::none())
             .build()
             .map_err(|_| LlmError::Configuration)?;
         Ok(Self {
@@ -158,8 +184,21 @@ impl JsonLlm {
         })
     }
 
-    pub async fn invoke_json(
+    pub(crate) async fn invoke_json(
         &self,
+        budget: &mut RequestBudget,
+        prompt: &str,
+        temperature: f64,
+        system: Option<&str>,
+    ) -> Result<Value, LlmError> {
+        self.invoke_inner(Some(budget), prompt, temperature, system)
+            .await
+    }
+
+    // Solo las pruebas del SDK contra el servidor local omiten la base de datos.
+    async fn invoke_inner(
+        &self,
+        budget: Option<&mut RequestBudget>,
         prompt: &str,
         temperature: f64,
         system: Option<&str>,
@@ -177,21 +216,58 @@ impl JsonLlm {
                 if let Some(system) = system {
                     body["system"] = json!(system);
                 }
-                let response = client
-                    .invoke_model()
-                    .model_id(&self.model)
-                    .body(Blob::new(body.to_string().into_bytes()))
-                    .send()
-                    .await
-                    .map_err(|error| {
-                        error
-                            .as_service_error()
-                            .map_or(LlmError::BedrockTransport, |service| {
-                                LlmError::BedrockService(service.code().unwrap_or("Unknown").into())
-                            })
-                    })?;
+                let body = body.to_string().into_bytes();
+                let reservation = match budget {
+                    Some(b) => Some(
+                        b.reserve(&self.model, body.len(), MAX_TOKENS)
+                            .await
+                            .map_err(LlmError::Quota)?,
+                    ),
+                    #[cfg(test)]
+                    None => None,
+                    #[cfg(not(test))]
+                    None => return Err(LlmError::Configuration),
+                };
+                let mut attempt = 0;
+                let response = loop {
+                    let error = match client
+                        .invoke_model()
+                        .model_id(&self.model)
+                        .body(Blob::new(body.clone()))
+                        .send()
+                        .await
+                    {
+                        Ok(response) => break response,
+                        Err(error) => error,
+                    };
+                    let status = error.raw_response().map(|raw| raw.status().as_u16());
+                    if retry_saturated(status, attempt).await {
+                        attempt += 1;
+                        continue;
+                    }
+                    if let Some(reservation) = &reservation
+                        && unbilled(status)
+                    {
+                        reservation.release().await;
+                    }
+                    return Err(error.as_service_error().map_or(
+                        LlmError::BedrockTransport,
+                        |service| {
+                            LlmError::BedrockService(service.code().unwrap_or("Unknown").into())
+                        },
+                    ));
+                };
                 let response: Value = serde_json::from_slice(response.body().as_ref())
                     .map_err(LlmError::InvalidJson)?;
+                if let Some(reservation) = reservation {
+                    let usage = &response["usage"];
+                    reservation
+                        .settle(
+                            usage["input_tokens"].as_i64(),
+                            usage["output_tokens"].as_i64(),
+                        )
+                        .await;
+                }
                 let first = response["content"][0]
                     .as_object()
                     .ok_or(LlmError::MissingText)?;
@@ -214,6 +290,7 @@ impl JsonLlm {
                 }
                 messages.push(user);
                 open_ai_request(
+                    budget.ok_or(LlmError::Configuration)?,
                     client,
                     endpoint,
                     api_key,
@@ -255,12 +332,19 @@ pub(crate) fn settings_credentials() -> Option<Credentials> {
 }
 
 async fn open_ai_request(
+    budget: &mut RequestBudget,
     client: &Client,
     endpoint: &Url,
     api_key: &str,
     body: &Value,
 ) -> Result<Value, LlmError> {
+    let model = body["model"].as_str().ok_or(LlmError::Configuration)?;
+    let bytes = body.to_string().len();
     for attempt in 0..=OPENAI_RETRIES {
+        let reservation = budget
+            .reserve(model, bytes, MAX_TOKENS)
+            .await
+            .map_err(LlmError::Quota)?;
         let delay = match client
             .post(endpoint.clone())
             .bearer_auth(api_key)
@@ -269,12 +353,26 @@ async fn open_ai_request(
             .await
         {
             Ok(response) if response.status().is_success() => match response.bytes().await {
-                Ok(bytes) => return serde_json::from_slice(&bytes).map_err(LlmError::InvalidJson),
+                Ok(bytes) => {
+                    let response: Value =
+                        serde_json::from_slice(&bytes).map_err(LlmError::InvalidJson)?;
+                    let usage = &response["usage"];
+                    reservation
+                        .settle(
+                            usage["prompt_tokens"].as_i64(),
+                            usage["completion_tokens"].as_i64(),
+                        )
+                        .await;
+                    return Ok(response);
+                }
                 Err(_) if attempt == OPENAI_RETRIES => return Err(LlmError::Transport),
                 Err(_) => None,
             },
             Ok(response) => {
                 let status = response.status();
+                if unbilled(Some(status.as_u16())) {
+                    reservation.release().await;
+                }
                 let retry_after = retry_after(response.headers());
                 if attempt == OPENAI_RETRIES
                     || !should_retry(status, response.headers(), retry_after)

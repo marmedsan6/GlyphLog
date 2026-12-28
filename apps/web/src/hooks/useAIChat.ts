@@ -22,7 +22,7 @@ import type { Recommendation } from '@/services/recommendation.service'
 import { generateChatYoutubeDiscovery } from '@/services/youtube-discovery.service'
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 import type { EntryType } from '@/types'
-import { getApiErrorMessage } from '@/utils/api-errors'
+import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
 import { queryClient } from '@/lib/query-client'
 import { CONVERSATIONS_QUERY_KEY } from '@/hooks/useConversations'
 
@@ -39,6 +39,7 @@ export interface UseAIChatReturn {
   setInput: (value: string) => void
   isStreaming: boolean
   error: string | null
+  paused: boolean
   conversationId: string | null
   sendMessage: (textOverride?: string) => Promise<void>
   generateRecommendations: (type: EntryType) => Promise<void>
@@ -68,7 +69,7 @@ export function useAIChat(
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingRecommendations, setIsGeneratingRecommendations] = useState(false)
   const [isGeneratingYoutube, setIsGeneratingYoutube] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<{ message: string; paused: boolean } | null>(null)
   const [conversationId, setConversationId] = useState<string | null>(
     initialConversationId ?? null
   )
@@ -93,7 +94,7 @@ export function useAIChat(
       conversationIdRef.current = initialConversationId ?? null
       setConversationId(initialConversationId ?? null)
       setMessages(initialMessages)
-      setError(null)
+      setFailure(null)
     } else if (initialMessages.length > 0 && messagesRef.current.length === 0) {
       setMessages(initialMessages)
     }
@@ -119,7 +120,7 @@ export function useAIChat(
 
       setMessages((prev) => [...prev, userMessage, assistantMessage])
       setInput('')
-      setError(null)
+      setFailure(null)
       setIsStreaming(true)
       isStreamingRef.current = true
 
@@ -147,12 +148,15 @@ export function useAIChat(
               )
             )
           } else if (event.type === 'error') {
-            setError(event.message)
+            setFailure({ message: event.message, paused: isGlyphAiPaused(event) })
             break
           }
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Error inesperado al contactar con GlyphAI')
+        setFailure({
+          message: getApiErrorMessage(err, 'Error inesperado al contactar con GlyphAI'),
+          paused: isGlyphAiPaused(err),
+        })
       } finally {
         // Si la respuesta falló antes de emitir nada, la burbuja del asistente
         // quedaría vacía — se elimina para no mostrar un hueco sin contenido.
@@ -176,7 +180,7 @@ export function useAIChat(
 
       setIsGeneratingRecommendations(true)
       isGeneratingRecRef.current = true
-      setError(null)
+      setFailure(null)
 
       const userMessage = newMessage('user', `Recomiéndame ${type}`)
       const loadingAssistantMessage = newMessage('assistant', '', { loading: 'recommendations' })
@@ -207,7 +211,10 @@ export function useAIChat(
         )
       } catch (err) {
         setMessages((prev) => prev.filter((m) => m.id !== loadingAssistantMessage.id))
-        setError(getApiErrorMessage(err, 'Error inesperado al generar recomendaciones'))
+        setFailure({
+          message: getApiErrorMessage(err, 'Error inesperado al generar recomendaciones'),
+          paused: isGlyphAiPaused(err),
+        })
       } finally {
         setIsGeneratingRecommendations(false)
         isGeneratingRecRef.current = false
@@ -222,7 +229,7 @@ export function useAIChat(
 
       setIsGeneratingYoutube(true)
       isGeneratingYtRef.current = true
-      setError(null)
+      setFailure(null)
 
       const userMessage = newMessage(
         'user',
@@ -256,7 +263,10 @@ export function useAIChat(
         )
       } catch (err) {
         setMessages((prev) => prev.filter((m) => m.id !== loadingAssistantMessage.id))
-        setError(getApiErrorMessage(err, 'Error inesperado al analizar canales'))
+        setFailure({
+          message: getApiErrorMessage(err, 'Error inesperado al analizar canales'),
+          paused: isGlyphAiPaused(err),
+        })
       } finally {
         setIsGeneratingYoutube(false)
         isGeneratingYtRef.current = false
@@ -296,7 +306,7 @@ export function useAIChat(
   const reset = useCallback(() => {
     setMessages([])
     setInput('')
-    setError(null)
+    setFailure(null)
     conversationIdRef.current = null
     setConversationId(null)
     setIsGeneratingRecommendations(false)
@@ -310,7 +320,8 @@ export function useAIChat(
     input,
     setInput,
     isStreaming,
-    error,
+    error: failure?.message ?? null,
+    paused: failure?.paused ?? false,
     conversationId,
     sendMessage,
     generateRecommendations,

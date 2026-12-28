@@ -64,7 +64,7 @@ export type AIStreamEvent =
   | { type: 'tool'; result: string }
   | { type: 'proposals'; proposals: ChatProposal[] }
   | { type: 'done' }
-  | { type: 'error'; message: string }
+  | { type: 'error'; message: string; code?: string }
 
 const CHAT_ENDPOINT = `${env.apiUrl}/ai/chat`
 
@@ -106,7 +106,7 @@ export async function* streamChat(
   }
 
   if (!response.ok) {
-    throw new Error(await extractApiError(response))
+    throw await extractApiError(response)
   }
 
   const reader = response.body?.getReader()
@@ -144,7 +144,7 @@ export async function* streamChat(
         } else if (Array.isArray(data.proposals)) {
           yield { type: 'proposals', proposals: data.proposals as ChatProposal[] }
         } else if (typeof data.error === 'string') {
-          yield { type: 'error', message: data.error }
+          yield { type: 'error', message: data.error, code: typeof data.code === 'string' ? data.code : undefined }
         }
       } catch {
         // Chunk malformado: se ignora y se sigue con el siguiente.
@@ -154,17 +154,19 @@ export async function* streamChat(
 }
 
 /** Extrae el `detail` del body de error del backend con fallback genérico. */
-async function extractApiError(response: Response): Promise<string> {
+async function extractApiError(response: Response): Promise<Error> {
   try {
     const body: unknown = await response.json()
     if (typeof body === 'object' && body !== null && 'detail' in body) {
       const detail = (body as { detail: unknown }).detail
-      if (typeof detail === 'string') return detail
+      if (typeof detail === 'string') {
+        return Object.assign(new Error(detail), { code: 'code' in body ? body.code : undefined })
+      }
     }
   } catch {
     // body no JSON — se usa el fallback
   }
-  return `Error del servidor (${response.status})`
+  return new Error(`Error del servidor (${response.status})`)
 }
 
 /**

@@ -1,5 +1,5 @@
-//! Topes de peticiones a GlyphAI por usuario: uno diario para acotar el gasto en el modelo
-//! y otro por minuto para que nadie agote el ritmo de Bedrock, que comparten todos.
+//! Presupuesto mensual de GlyphAI para toda la aplicación y topes por usuario.
+//! Cada intento reserva los bytes del cuerpo como tokens de entrada y el máximo de salida.
 //!
 //! Cada petición que llega al modelo (un mensaje de chat, unas recomendaciones, un
 //! análisis de YouTube o una importación) cuenta una vez, en ventanas móviles.
@@ -7,6 +7,7 @@
 use std::{env, time::Duration};
 
 use axum::http::StatusCode;
+use rust_decimal::Decimal;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -36,25 +37,35 @@ fn limit(name: &str, default: i64) -> Option<i64> {
 }
 
 /// Cuenta una petición del usuario o la rechaza con 429 si ya agotó alguno de los topes.
-pub(crate) async fn consume(db: &PgPool, user: Uuid, kind: &str) -> Result<(), ApiError> {
+async fn consume(db: &mut PgConnection, user: Uuid, kind: &str) -> Result<(), ApiError> {
     let daily = limit("GLYPHAI_DAILY_LIMIT", 30);
     let per_minute = limit("GLYPHAI_MINUTE_LIMIT", 5);
     if daily.is_none() && per_minute.is_none() {
         return Ok(());
     }
-    let mut tx = db.begin().await?;
-    // Serializa las peticiones simultáneas del mismo usuario para que no se pasen del tope.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))")
+    check_limits(db, user, daily, per_minute).await?;
+    sqlx::query("INSERT INTO ai_usage (id, user_id, kind) VALUES ($1, $2, $3)")
+        .bind(Uuid::new_v4())
         .bind(user)
-        .execute(&mut *tx)
+        .bind(kind)
+        .execute(&mut *db)
         .await?;
+    Ok(())
+}
+
+async fn check_limits(
+    db: &mut PgConnection,
+    user: Uuid,
+    daily: Option<i64>,
+    per_minute: Option<i64>,
+) -> Result<(), ApiError> {
     // El diario va primero: si se agotan los dos, su espera es la que manda.
     for (window, limit, message) in [
         (DAY, daily, exhausted as fn(i64, f64) -> String),
         (MINUTE, per_minute, too_fast),
     ] {
         let Some(limit) = limit else { continue };
-        let (used, wait_seconds) = usage(&mut tx, user, window).await?;
+        let (used, wait_seconds) = usage(db, user, window).await?;
         if used >= limit {
             return Err(ApiError::Provider(
                 StatusCode::TOO_MANY_REQUESTS,
@@ -62,13 +73,24 @@ pub(crate) async fn consume(db: &PgPool, user: Uuid, kind: &str) -> Result<(), A
             ));
         }
     }
-    sqlx::query("INSERT INTO ai_usage (id, user_id, kind) VALUES ($1, $2, $3)")
-        .bind(Uuid::new_v4())
-        .bind(user)
-        .bind(kind)
-        .execute(&mut *tx)
-        .await?;
+    Ok(())
+}
+
+/// Cuenta el análisis de YouTube al empezar: gasta la cuota de la API de YouTube aunque
+/// no encuentre vídeos y no llegue al modelo.
+pub(crate) async fn count_youtube(db: &PgPool, user: Uuid) -> Result<(), ApiError> {
+    let mut tx = db.begin().await?;
+    lock(&mut tx).await?;
+    consume(&mut tx, user, YOUTUBE).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Serializa las reservas de gasto y la cuota de los usuarios en toda la aplicación.
+async fn lock(db: &mut PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(17491, 1)")
+        .execute(db)
+        .await?;
     Ok(())
 }
 
@@ -109,27 +131,190 @@ fn exhausted(limit: i64, wait_seconds: f64) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{exhausted, too_fast};
+pub(crate) const PAUSED: &str =
+    "GlyphAI está en pausa para todos hasta el mes que viene. Puedes conectar tu propio asistente.";
 
-    #[test]
-    fn tells_how_many_seconds_to_wait() {
-        assert_eq!(
-            too_fast(5, 12.2),
-            "Vas muy rápido: GlyphAI admite 5 peticiones por minuto. Espera 13 s y vuelve a intentarlo."
-        );
-        assert!(too_fast(5, 0.0).contains("Espera 1 s"));
+#[derive(Clone, Copy)]
+struct Prices {
+    input: Decimal,
+    output: Decimal,
+}
+
+fn amount(value: Option<String>, default: Decimal, allow_zero: bool) -> Decimal {
+    // Dejamos precisión para multiplicar por los tokens y dividir por un millón.
+    value
+        .and_then(|s| Decimal::from_str_exact(s.trim()).ok())
+        .map(|n| n.normalize())
+        .filter(|n| {
+            (*n > Decimal::ZERO || (allow_zero && n.is_zero()))
+                && n.scale() <= 16
+                && *n <= Decimal::from(u32::MAX)
+        })
+        .unwrap_or(default)
+}
+
+fn monthly_budget(value: Option<String>) -> Decimal {
+    // Comparamos USD y EUR 1:1. Mientras el euro valga más, paramos algo antes.
+    amount(value, Decimal::from(15), true)
+}
+
+fn budget() -> Decimal {
+    monthly_budget(env::var("GLYPHAI_MONTHLY_BUDGET").ok())
+}
+
+impl Prices {
+    fn load() -> Self {
+        Self {
+            input: amount(
+                env::var("GLYPHAI_INPUT_PRICE").ok(),
+                Decimal::new(110, 2),
+                false,
+            ),
+            output: amount(
+                env::var("GLYPHAI_OUTPUT_PRICE").ok(),
+                Decimal::new(550, 2),
+                false,
+            ),
+        }
     }
 
-    #[test]
-    fn tells_when_the_quota_comes_back() {
-        assert_eq!(
-            exhausted(50, 30.0),
-            "Has llegado al límite de 50 peticiones a GlyphAI en 24 horas. Podrás volver a usarlo dentro de 1 min."
-        );
-        assert!(exhausted(50, 59.0 * 60.0).ends_with("dentro de 59 min."));
-        assert!(exhausted(50, 61.0 * 60.0).ends_with("dentro de 2 h."));
-        assert!(exhausted(50, 23.5 * 3600.0).ends_with("dentro de 24 h."));
+    fn cost(self, input: i64, output: i64) -> Decimal {
+        (self.input * Decimal::from(input) + self.output * Decimal::from(output))
+            / Decimal::from(1_000_000)
     }
 }
+
+async fn spent(
+    db: &mut PgConnection,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<Decimal, ApiError> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(sum(cost_usd), 0) FROM ai_calls
+         WHERE created_at >= date_trunc('month', $1::timestamptz, 'Europe/Madrid')
+           AND created_at < (date_trunc('month', $1::timestamptz AT TIME ZONE 'Europe/Madrid')
+                             + interval '1 month') AT TIME ZONE 'Europe/Madrid'",
+    )
+    .bind(at)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Rechazo temprano, antes incluso de consultar YouTube. La reserva vuelve a comprobarlo bajo bloqueo.
+pub(crate) async fn check_budget(db: &PgPool) -> Result<(), ApiError> {
+    let cap = budget();
+    if cap.is_zero() || spent(&mut *db.acquire().await?, chrono::Utc::now()).await? >= cap {
+        return Err(ApiError::GlyphAiPaused);
+    }
+    Ok(())
+}
+
+pub(crate) struct RequestBudget {
+    db: PgPool,
+    user: Uuid,
+    kind: &'static str,
+    first: bool,
+    cap: Decimal,
+    prices: Prices,
+}
+
+impl RequestBudget {
+    pub(crate) fn new(db: &PgPool, user: Uuid, kind: &'static str) -> Self {
+        Self {
+            db: db.clone(),
+            user,
+            kind,
+            first: true,
+            cap: budget(),
+            prices: Prices::load(),
+        }
+    }
+
+    /// Para peticiones cuya cuota ya se contó antes de llegar al modelo.
+    pub(crate) fn already_counted(mut self) -> Self {
+        self.first = false;
+        self
+    }
+
+    pub(crate) async fn reserve(
+        &mut self,
+        model: &str,
+        bytes: usize,
+        max_tokens: u32,
+    ) -> Result<Reservation, ApiError> {
+        let input = i64::try_from(bytes).map_err(|_| ApiError::Internal)?;
+        let output = i64::from(max_tokens);
+        let cost = self.prices.cost(input, output);
+        let mut tx = self.db.begin().await?;
+        // El bloqueo global serializa también la cuota del usuario. Leer el reloj después de esperar
+        // evita asignar al mes anterior una llamada que se admite justo a medianoche.
+        lock(&mut tx).await?;
+        let now = chrono::Utc::now();
+        if self.cap.is_zero() || spent(&mut tx, now).await? + cost > self.cap {
+            return Err(ApiError::GlyphAiPaused);
+        }
+        if self.first {
+            consume(&mut tx, self.user, self.kind).await?;
+        }
+        let id = Uuid::new_v4();
+        sqlx::query(
+            "INSERT INTO ai_calls
+             (id, user_id, kind, model, input_tokens, output_tokens, cost_usd, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(id)
+        .bind(self.user)
+        .bind(self.kind)
+        .bind(model)
+        .bind(input)
+        .bind(output)
+        .bind(cost)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        self.first = false;
+        Ok(Reservation {
+            db: self.db.clone(),
+            id,
+            prices: self.prices,
+        })
+    }
+}
+
+/// Sin uso completo (incluidos cortes y cancelaciones) queda el máximo reservado.
+pub(crate) struct Reservation {
+    db: PgPool,
+    id: Uuid,
+    prices: Prices,
+}
+
+impl Reservation {
+    /// El proveedor rechazó la llamada sin ejecutar el modelo, así que no hay gasto.
+    pub(crate) async fn release(&self) {
+        self.settle(Some(0), Some(0)).await;
+    }
+
+    pub(crate) async fn settle(&self, input: Option<i64>, output: Option<i64>) {
+        if let (Some(i), Some(o)) = (input, output)
+            && i >= 0
+            && o >= 0
+            && let Err(error) = sqlx::query(
+                "UPDATE ai_calls SET input_tokens=$2,output_tokens=$3,cost_usd=$4 WHERE id=$1",
+            )
+            .bind(self.id)
+            .bind(i)
+            .bind(o)
+            .bind(self.prices.cost(i, o))
+            .execute(&self.db)
+            .await
+        {
+            eprintln!(
+                "GlyphAI: se conserva la reserva al fallar la actualización del coste: {error}"
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "ai_quota_tests.rs"]
+mod tests;

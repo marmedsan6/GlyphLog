@@ -30,6 +30,7 @@
 | [ADR-020](#adr-020) | Acceso de IA a la API vía MCP + CLI con skills, sin modelo propio       | Aceptada                | agosto 2026 |
 | [ADR-021](#adr-021) | Descubrimiento público con caché en memoria y fronteras en Madrid       | Aceptada                | diciembre 2026 |
 | [ADR-024](#adr-024) | Temas de color con variables CSS y tipografía M PLUS 1                 | Aceptada                | diciembre 2026 |
+| [ADR-025](#adr-025) | Reserva de gasto mensual de GlyphAI por llamada                       | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -1323,3 +1324,19 @@ cambian las variables CSS. No se vuelve a renderizar ningún otro componente.
 - **Un archivo CSS por tema, cargado al elegirlo:** ahorra pocos kB y añade una espera.
 - **El índice completo de Fontsource para M PLUS 1:** cubre el japonés, pero suma 100 kB de CSS
   (30 kB con gzip) que bloquean el primer pintado en cada visita nueva.
+
+## ADR-025
+
+### Reserva de gasto mensual de GlyphAI por llamada
+
+**Estado:** aceptado, diciembre de 2026.
+
+El registro abierto permite multiplicar el gasto creando cuentas y una petición puede
+llamar varias veces al modelo. Antes de cada llamada, PostgreSQL serializa la comprobación
+del mes de Madrid y la reserva del coste máximo en una transacción corta. La primera
+reserva consume también la cuota del usuario. La red queda fuera de la transacción.
+
+El uso declarado sustituye la reserva. Si falta, conservamos el máximo, aunque adelante
+la pausa. Si el proveedor rechaza la llamada sin ejecutar el modelo (permisos, validación
+o saturación), se libera: una clave caducada no debe pausar la IA sin haber gastado. Borrar la cuenta desvincula el gasto sin devolverlo. Comparamos USD y EUR 1:1
+y mantenemos disponibles el historial, las propuestas y la conexión por MCP.

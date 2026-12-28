@@ -8,6 +8,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    ai_quota::{self, RequestBudget},
     entry_repository,
     error::ApiError,
     external_search::{ExternalSearchService, StoredCatalogFields},
@@ -46,12 +47,16 @@ pub(crate) async fn parse(
     user_id: Uuid,
     request: ParseRequest,
 ) -> Result<ParseResponse, ApiError> {
+    let mut budget = RequestBudget::new(pool, user_id, ai_quota::IMPORT);
     let chunks = split_content(request.source, &request.content);
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
     for (index, content) in chunks.iter().enumerate() {
         let prompt = parse_prompt(request.source, content);
-        match llm.invoke_json(&prompt, 0.3, Some(SYSTEM)).await {
+        match llm
+            .invoke_json(&mut budget, &prompt, 0.3, Some(SYSTEM))
+            .await
+        {
             Ok(serde_json::Value::Array(items)) => {
                 for item in &items {
                     match ParsedEntry::parse(item) {
@@ -60,6 +65,7 @@ pub(crate) async fn parse(
                     }
                 }
             }
+            Err(crate::llm::LlmError::Quota(error)) => return Err(error),
             result => {
                 if let Err(error) = result {
                     eprintln!("Fallo del LLM durante la importación: {error}");

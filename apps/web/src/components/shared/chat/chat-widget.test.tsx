@@ -68,6 +68,22 @@ describe('ChatWidget', () => {
     })
   })
 
+  it('conserva el texto y enlaza al asistente propio si se agota el presupuesto', async () => {
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: 'delta', delta: 'Respuesta parcial' }
+      yield { type: 'error', message: 'En pausa', code: 'glyphai_paused' }
+    })
+
+    render(<ChatWidget />)
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
+    const input = await screen.findByLabelText('Mensaje para GlyphAI')
+    fireEvent.change(input, { target: { value: 'hola' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje' }))
+
+    expect(await screen.findByRole('link')).toHaveAttribute('href', '/glyphai/connect')
+    expect(screen.getByText('Respuesta parcial')).toBeVisible()
+  })
+
   it('no envía mensajes vacíos', async () => {
     render(<ChatWidget />)
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
