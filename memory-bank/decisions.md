@@ -37,6 +37,7 @@
 | [ADR-029](#adr-029) | Estado de publicación y progreso de la biblioteca | Aceptada | diciembre 2026 |
 | [ADR-030](#adr-030) | Ficha de entrada con datos de catálogo compartidos | Aceptada | diciembre 2026 |
 | [ADR-031](#adr-031) | Conexión opcional con Simkl | Aceptada | diciembre 2026 |
+| [ADR-034](#adr-034) | Recuperar la cuenta sin correo y cerrar sesiones al momento | Aceptada | diciembre 2026 |
 
 ---
 
@@ -1556,10 +1557,78 @@ si se vuelve a él con la web nueva, cada renovación da 404 y la sesión se aca
 expirar el JWT de 60 minutos. Es una degradación aceptable y solo afecta a quien
 haga el rollback.
 
-**Lo que esto no arregla.** Sigue faltando la pantalla de sesiones abiertas con
-su botón de cerrar a distancia (RF-6), y el `Origin` protege de un sitio ajeno,
-no de un XSS en el propio. `/auth/refresh` no tiene cuota por IP: el token tiene
+**Lo que esto no arregla.** La pantalla de sesiones abiertas con su botón de cerrar a
+distancia (RF-6) llega con ADR-034, y el `Origin` protege de un sitio ajeno, no de un
+XSS en el propio. `/auth/refresh` no tiene cuota por IP: el token tiene
 256 bits y el hash va indexado, así que no es adivinable, pero un flood sin cookie
 es un SELECT barato por petición. Y sin red al arrancar la app no puede saber que
 había sesión: pinta el acceso en vez de la copia sin conexión de la biblioteca,
 que habrá que resolver cuando esa copia tenga su propia ruta.
+
+## ADR-034
+
+### Recuperar la cuenta sin correo y cerrar sesiones al momento
+
+**Estado:** aceptado, diciembre de 2026.
+
+Quien olvidaba la contraseña se quedaba fuera: no había correo de recuperación ni
+ninguna otra llave. Montarlo obliga a elegir quién manda el correo, y eso cuesta o
+depende de un tercero. La salida es un código que se entrega al registrarse y que la
+persona guarda donde quiera.
+
+**Por qué un código y no un correo.** Descartadas dos vías: mandar el enlace desde un
+Gmail personal, que ata la recuperación a una cuenta ajena al proyecto y a sus
+condiciones, y un servicio de correo transaccional con plan gratuito, que trae cuota,
+otra credencial que guardar y un tercero que puede cambiar las reglas. El código no
+cuesta nada, no depende de nadie y no necesita que el correo de la cuenta exista de
+verdad, que hoy nadie comprueba.
+
+**Cómo es el código.** 28 símbolos de base32 de Crockford, sin las letras que se
+confunden al copiar (I, L, O y U), agrupados de cuatro en cuatro con guiones: 140 bits
+de azar. Se acepta en minúsculas, con espacios, sin guiones y con la O, la I o la L
+leídas como su dígito. Sirve una sola vez: al canjearlo se entrega otro y el usado deja
+de valer. En `users.recovery_code_hash` (migración 0006) queda su SHA-256. Aquí basta
+un hash rápido porque nadie elige el código: no hay diccionario que probar contra 140
+bits, y bcrypt, que es caro a propósito, solo se paga cuando el código ya es bueno.
+`/auth/recover` y las dos rutas de contraseña comparten la cuota del login, y un correo
+sin cuenta, una cuenta de Google y un código usado reciben la misma respuesta: desde
+fuera no se puede averiguar qué correos tienen cuenta.
+
+**Cambiar la contraseña cierra lo demás.** Da igual la vía, el código o la contraseña
+actual: la misma transacción revoca las sesiones web y todos los tokens de dispositivo,
+así que la extensión y los asistentes MCP pierden el acceso en ese momento. Al canjear
+el código no queda ninguna sesión viva; al cambiarla con la sesión abierta, solo
+sobrevive la que lo pide.
+
+**Cerrar una sesión vale al momento.** El token de acceso lleva ahora `sid`, la familia
+de `auth_sessions` de la que sale, y cada petición comprueba que esa familia siga
+abierta. Antes, cerrar sesión solo revocaba la cookie y el token seguía valiendo hasta
+una hora, que es justo lo que estorba al cerrar a distancia. Los tokens sin `sid` se
+aceptan: son anteriores al despliegue y caducan solos.
+
+**Ver y cerrar sesiones a distancia.** `GET /auth/sessions` devuelve una fila por
+familia viva, con la fecha de entrada, el último uso, el `User-Agent` y cuál es la que
+pregunta. `DELETE /auth/sessions/{session_id}` cierra una, con el bloqueo de `users` de
+por medio y sin tocar las demás. Solo salen las sesiones web: la extensión y los
+asistentes se revocan desde la lista de dispositivos.
+
+**El orden de los bloqueos.** Lo que cambia credenciales, cierra sesiones o borra la
+cuenta bloquea primero `users` con `FOR UPDATE` y después toca `auth_sessions`. Abrir o
+renovar una sesión toma `FOR KEY SHARE` sobre esa misma fila. Sin ese orden, una
+renovación simultánea podría dejar viva una sesión que se acaba de mandar cerrar.
+
+**Borrar la cuenta.** Primero la base de datos y después los archivos: al revés, un
+fallo a medias dejaría una cuenta viva sin sus portadas. La cascada se lleva lo que
+cuelga de `users`; los archivos se anotan antes de borrar. Para que esa lista esté
+completa, sustituir una portada o borrar su entrada elimina también el archivo. Una portada que también usa
+la entrada de otra persona no se toca, porque el campo es texto libre y sin esa
+comprobación cualquiera podría borrar la de al lado. `ai_calls` conserva el gasto sin
+la persona: la fila se queda con `user_id` a NULL. La limpieza va en su propia tarea,
+así que termina aunque el navegador corte, y lo que falle se anota en el registro.
+
+**Lo que queda fuera.** Si se pierden la contraseña y el código, la cuenta no se
+recupera sola: no hay otra llave, y una cuenta que entra con Google no tiene ninguna de
+las dos. Cambiar la contraseña con la sesión abierta no anula el código, que se renueva
+aparte; el formulario lo avisa. El borrado no pide la contraseña: basta la sesión abierta
+y escribir `BORRAR`. Y las portadas sustituidas antes de este cambio siguen en el disco
+sin dueño conocido: habrá que limpiarlas una vez a mano.
