@@ -166,6 +166,19 @@ Almacena cada ítem registrado en la colección de un usuario (anime, manga o vi
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Fecha de creación |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Última modificación |
 
+### `works`
+
+Caché de catálogo compartida por todos los usuarios (ADR-030). Guarda lo que cada fuente dice de una obra, con una fila por fuente e identificador: la misma obra se descarga una vez para toda la base. `external_id` es siempre el id del catálogo de la entrada (AniList o IGDB), también en lo que aportan Simkl y Steam.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `source` | `VARCHAR(10)` | NOT NULL, PK junto a `external_id`, CHECK `anilist`, `igdb`, `simkl` o `steam` | Fuente del bloque |
+| `external_id` | `VARCHAR(32)` | NOT NULL, PK junto a `source` | Identificador de la obra en el catálogo de la entrada |
+| `data` | `JSONB` | NOT NULL | Lo que devolvió la fuente; vacío significa que no tiene la obra |
+| `fetched_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Última consulta a la fuente |
+
+La restricción de clave primaria es `works_pkey` (`source`, `external_id`) y el CHECK, `ck_works_source`. La fila no tiene usuario: `entries` sigue guardando sus propios campos de catálogo.
+
 ### `progress_events`
 
 Historial inmutable de cambios de progreso (ADR-008). Cada evento documenta el valor previo y el posterior.
@@ -287,6 +300,7 @@ Control del gasto de GlyphAI (ADR-025).
 | `entries` | `ix_entries_user_title_lower` | `user_id`, `lower(title)` | COMPOSITE INDEX | Búsqueda y orden por título |
 | `entries` | `ix_entries_user_rating` | `user_id`, `rating` | PARTIAL INDEX | Orden por nota (`rating IS NOT NULL`) |
 | `entries` | `ix_entries_user_id` | `user_id` | INDEX | Acceso por usuario |
+| `entries` | `ix_entries_external_ref` | `external_source`, `external_id` | PARTIAL INDEX | Propagar el total del catálogo a las entradas de la obra (`external_id IS NOT NULL`, ADR-030) |
 | `progress_events` | `ix_progress_events_entry_id_recorded_at` | `entry_id`, `recorded_at` | COMPOSITE INDEX | Historial ordenado |
 | `device_tokens` | `device_tokens_token_hash_key` | `token_hash` | UNIQUE | Un token por dispositivo |
 | `device_tokens` | `ix_device_tokens_pairing_code` | `pairing_code` | UNIQUE PARTIAL INDEX | Un código de emparejamiento vivo |

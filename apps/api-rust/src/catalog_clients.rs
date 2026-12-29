@@ -254,7 +254,7 @@ fn empty_object() -> &'static serde_json::Map<String, Value> {
 
 pub(crate) struct IgdbClient {
     pub(crate) games_url: String,
-    time_to_beats_url: String,
+    pub(crate) time_to_beats_url: String,
     token_url: String,
     pub(crate) client_id: String,
     client_secret: String,
@@ -362,7 +362,7 @@ impl IgdbClient {
         )
     }
 
-    async fn query(&self, http: &Client, url: &str, body: String) -> Option<Vec<Value>> {
+    pub(crate) async fn query(&self, http: &Client, url: &str, body: String) -> Option<Vec<Value>> {
         let token = self.get_token(http).await?;
         let response = http
             .post(url)

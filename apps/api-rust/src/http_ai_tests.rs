@@ -493,6 +493,7 @@ async fn chat_recommendations_are_saved_in_the_conversation() {
         twitch_token_url: "http://127.0.0.1:9/token".into(),
         igdb_client_id: String::new(),
         igdb_client_secret: String::new(),
+        ..CatalogSettings::default()
     });
 
     let response =

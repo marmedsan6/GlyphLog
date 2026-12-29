@@ -4,6 +4,7 @@ import { env } from '@/lib/env'
 import type {
   EntryCorrection,
   EntryCreate,
+  EntryDetails,
   EntryResponse,
   EntryUpdateBody,
   PaginatedEntryResponse,
@@ -22,6 +23,17 @@ export async function getEntries(params?: GetEntriesParams): Promise<PaginatedEn
 
 export async function getEntry(id: string): Promise<EntryResponse> {
   const response = await apiClient.get<EntryResponse>(`/entries/${id}`)
+  return response.data
+}
+
+export async function getEntryDetails(id: string): Promise<EntryDetails> {
+  const response = await apiClient.get<EntryDetails>(`/entries/${id}/details`)
+  return response.data
+}
+
+export async function linkEntry(id: string, externalId: string): Promise<EntryResponse> {
+  const body: components['schemas']['CatalogLink'] = { external_id: externalId }
+  const response = await apiClient.put<EntryResponse>(`/entries/${id}/catalog-link`, body)
   return response.data
 }
 

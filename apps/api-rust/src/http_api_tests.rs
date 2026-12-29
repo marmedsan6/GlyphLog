@@ -20,6 +20,9 @@ use crate::{
 #[path = "http_entries_tests.rs"]
 mod entries;
 
+#[path = "http_details_tests.rs"]
+mod details;
+
 #[path = "http_account_tests.rs"]
 mod account;
 
@@ -208,6 +211,8 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::GET, &entry, AnyDevice),
         route(Method::PUT, &entry, Assistant),
         route(Method::DELETE, &entry, Assistant),
+        route(Method::GET, &format!("{entry}/details"), Web),
+        route(Method::PUT, &format!("{entry}/catalog-link"), Web),
         route(Method::POST, &format!("{entry}/cover"), Web),
         route(Method::POST, &format!("{entry}/progress"), AnyDevice),
         route(Method::POST, &format!("{entry}/progress/reset"), Web),

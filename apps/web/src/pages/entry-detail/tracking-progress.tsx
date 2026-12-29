@@ -27,7 +27,6 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
   const [error, setError] = useState<string | null>(null)
 
   const current = entry.current_progress ?? 0
-  const step = getNextStep(entry)
   const total = entry.progress_total
   const canAdd = entry.type === 'game' || total == null || current < total
 
@@ -36,12 +35,6 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
   }
 
   // Se calcula con lo pendiente incluido: varios toques seguidos se acumulan.
-  function handleNext(): void {
-    const next = getNextStep(saver.view(entry))
-    if (next.kind === 'advance') save(next.value)
-    else if (next.kind === 'complete') saver.change(entry, { status: 'completed' }, { onRate })
-  }
-
   function handleStep(direction: 1 | -1): void {
     setDraft(null)
     setError(null)
@@ -130,16 +123,32 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
       )}
       <ProgressBar entry={entry} title={entry.title} />
       {isUpToDate(entry) && <p className="text-sm font-semibold text-success">Al día</p>}
-      {(step.kind === 'advance' || step.kind === 'complete') && (
-        <Button
-          type="button"
-          variant={step.kind === 'advance' ? 'default' : 'outline'}
-          className="h-12 w-full touch-manipulation"
-          onClick={handleNext}
-        >
-          {step.label}
-        </Button>
-      )}
     </div>
+  )
+}
+
+// «Visto el 18»: el siguiente paso, con lo pendiente de guardar incluido.
+export function NextStepButton({ entry, saver, onRate }: TrackingProgressProps) {
+  const step = getNextStep(entry)
+  if (step.kind !== 'advance' && step.kind !== 'complete') return null
+
+  function handleNext(): void {
+    const next = getNextStep(saver.view(entry))
+    if (next.kind === 'advance') {
+      saver.change(entry, { current_progress: next.value }, { onRate })
+    } else if (next.kind === 'complete') {
+      saver.change(entry, { status: 'completed' }, { onRate })
+    }
+  }
+
+  return (
+    <Button
+      type="button"
+      variant={step.kind === 'advance' ? 'default' : 'outline'}
+      className="h-12 w-full touch-manipulation"
+      onClick={handleNext}
+    >
+      {step.label}
+    </Button>
   )
 }

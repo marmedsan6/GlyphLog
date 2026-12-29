@@ -904,6 +904,7 @@ fn catalog_at(url: String) -> ExternalSearchService {
         twitch_token_url: String::new(),
         igdb_client_id: String::new(),
         igdb_client_secret: String::new(),
+        ..CatalogSettings::default()
     })
 }
 

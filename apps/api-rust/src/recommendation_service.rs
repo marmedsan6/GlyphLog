@@ -486,6 +486,7 @@ mod tests {
             twitch_token_url: offline,
             igdb_client_id: String::new(),
             igdb_client_secret: String::new(),
+            ..CatalogSettings::default()
         });
         let ask = |kind: &str| {
             let request = Request::parse(serde_json::json!({"type": kind, "limit": 3})).unwrap();

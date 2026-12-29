@@ -439,7 +439,7 @@ fn parse_external_source(value: &str) -> Result<ExternalSource, String> {
     ExternalSource::parse(value).ok_or_else(|| EXTERNAL_SOURCES.to_owned())
 }
 
-fn parse_external_id(value: String) -> Result<String, String> {
+pub(crate) fn parse_external_id(value: String) -> Result<String, String> {
     if value.len() <= EXTERNAL_ID_MAX_LENGTH && value.bytes().all(|byte| byte.is_ascii_digit()) {
         Ok(value)
     } else {

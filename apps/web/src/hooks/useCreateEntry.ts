@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { createEntry } from '@/services/entry.service'
 import type { EntryCreate, EntryResponse } from '@/types'
 import { ENTRIES_QUERY_KEY } from './useEntries'
+import { ENTRY_DETAILS_QUERY_KEY } from './useEntryDetails'
 import { HOME_ME_QUERY_KEY } from './useHome'
 
 export interface CreateEntryCallbacks {
@@ -23,6 +24,8 @@ export function useCreateEntry({ onSuccess, onError }: CreateEntryCallbacks = {}
       void queryClient.invalidateQueries({ queryKey: [ENTRIES_QUERY_KEY] })
       // Y la capa personal de la portada, para que lo añadido pase a «En tu lista».
       void queryClient.invalidateQueries({ queryKey: HOME_ME_QUERY_KEY })
+      // En las fichas, lo relacionado marca lo que ya tienes.
+      void queryClient.invalidateQueries({ queryKey: [ENTRY_DETAILS_QUERY_KEY] })
       onSuccess?.(entry)
     },
     onError,
