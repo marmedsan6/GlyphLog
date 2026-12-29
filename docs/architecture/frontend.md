@@ -117,6 +117,32 @@ Las rutas protegidas están envueltas en un componente `ProtectedRoute` que veri
 
 ---
 
+## Ficha de entrada
+
+`/entries/:id` vive en `src/pages/entry-detail/` y separa dos cosas: el seguimiento, que se guarda en la entrada, y lo que los catálogos saben de la obra, que llega aparte y puede fallar sin romper nada.
+
+Las secciones son pestañas y la activa se guarda en la dirección, así que se puede enlazar una concreta: `?tab=resumen|seguimiento|episodios|duracion|datos|relacionado|historial`. «Seguimiento» solo existe en móvil, por debajo de 768 px; en escritorio ese panel va siempre a la izquierda y la pestaña no aparece. Una pestaña sin contenido tampoco se muestra, salvo la pedida en la dirección mientras se carga.
+
+El estado del catálogo viene de `useEntryDetails` (`GET /entries/{id}/details`): un minuto de validez, sin reintentos. Si la obra ha crecido, la API ya ha subido el total de la entrada y el hook invalida la entrada para que se vea. `useLinkEntry` vincula con una obra concreta.
+
+| Fichero | Rol |
+|---|---|
+| `entry-detail.page.tsx` | Ruta: carga la entrada y resuelve guardado, borrado y corrección |
+| `entry-detail-view.tsx` | Cabecera, pestañas y el panel de la activa |
+| `entry-tabs.ts` | Pestañas disponibles, etiquetas y cuál está activa |
+| `summary-tab.tsx` | Sinopsis, notas de cada fuente, próximo episodio, dónde verla y enlaces |
+| `episodes-tab.tsx`, `next-episode.tsx` | Rejilla de episodios y cuenta atrás del siguiente |
+| `playtime-tab.tsx` | Horas de juego por estilo |
+| `data-tab.tsx`, `detail-block.tsx` | Datos y reparto; cada bloque con su fuente |
+| `related-tab.tsx` | Obras relacionadas y si ya están en la biblioteca |
+| `catalog-notice.tsx` | Aviso de fuente caída o entrada sin vincular |
+| `catalog-link-dialog.tsx` | Diálogo para vincular la entrada con una obra del catálogo |
+| `total-offer.tsx` | Oferta de usar el total del catálogo, sin cambiarlo por su cuenta |
+
+Las pestañas usan `components/shared/tabs.tsx`, con el patrón de teclado de la WAI (`Tabs`, role `tablist`). `useMediaQuery` decide móvil o escritorio y `useNow` alimenta las cuentas atrás.
+
+---
+
 ## Llamadas a la API
 
 ### Patrón service layer

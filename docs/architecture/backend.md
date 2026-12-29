@@ -27,7 +27,7 @@ La API es `apps/api-rust`, un binario `glyphlog-api-rust`. ADR-019 y ADR-028 rec
 ```
 apps/api-rust/
 ├── src/
-│   ├── main.rs              # Arranque: servidor, --migrate, --migrate-revert, --openapi, --healthcheck
+│   ├── main.rs              # Arranque: servidor, --migrate, --migrate-revert, --purge-source, --openapi, --healthcheck
 │   ├── lib.rs               # Módulos y router_with_account_config
 │   ├── http.rs              # Rutas, validación, autenticación y registro con routes!
 │   ├── *_service.rs         # Lógica de negocio (collection, entry, account, profile, stats…)
@@ -37,8 +37,9 @@ apps/api-rust/
 │   ├── openapi.rs           # Esquemas de los cuerpos validados a mano
 │   ├── rate_limit.rs        # Cuotas por IP y ruta
 │   ├── migrations.rs        # --migrate y --migrate-revert (ADR-027)
+│   ├── purge.rs             # --purge-source: retira una fuente y lo que vino de ella (ADR-030)
 │   └── *_clients.rs, llm.rs, chat_bedrock.rs, google_auth.rs, …  # Integraciones externas
-├── migrations/              # 0001_baseline.up.sql y 0001_baseline.down.sql
+├── migrations/              # NNNN_nombre.up.sql y .down.sql, en orden
 └── tests/                   # migrations.rs y openapi.rs
 ```
 
@@ -100,6 +101,8 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/entries/{entry_id}/progress` | Actualizar progreso | JWT o dispositivo |
 | `POST` | `/entries/{entry_id}/progress/reset` | Reiniciar progreso | JWT |
 | `GET` | `/entries/{entry_id}/progress/history` | Historial de progreso | JWT |
+| `GET` | `/entries/{entry_id}/details` | Ficha de la obra según los catálogos (ADR-030) | JWT |
+| `PUT` | `/entries/{entry_id}/catalog-link` | Vincular la entrada a una obra del catálogo | JWT |
 | `GET` | `/users/me` | Perfil del usuario | JWT o asistente |
 | `PATCH` | `/users/me` | Actualizar perfil | JWT |
 | `POST` | `/users/me/avatar` | Subir avatar | JWT |
@@ -145,6 +148,8 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `FORWARDED_ALLOW_IPS` | Proxies de confianza para leer `X-Forwarded-For`; vacío desactiva la confianza | `172.28.0.0/16` |
 | `PGTZ` | Zona de la sesión SQLx; sin ella la sesión va en UTC | `Europe/Madrid` |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | Credenciales de IGDB para catálogo y tiempo de juego | `...` |
+| `SIMKL_CLIENT_ID` | Client ID de Simkl para las notas de IMDb y MyAnimeList (ADR-030); vacío deja a Simkl fuera de la ficha | `...` |
+| `SIMKL_BASE_URL`, `STEAM_BASE_URL` | Overrides opcionales de los endpoints de Simkl y Steam | `https://api.simkl.com` |
 | `YOUTUBE_API_KEY` | API key de YouTube para descubrimiento | `...` |
 | `AI_COMPLETION_PROVIDER` | Proveedor LLM: `bedrock` (por defecto) u `openai` | `openai` / `bedrock` |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Proveedor compatible con OpenAI (ADR-014) | `sk-...` |
@@ -161,6 +166,8 @@ Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/ap
 |---|---|---|
 | AniList | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de anime y manga (GraphQL) y temporada |
 | IGDB | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de videojuegos, juegos esperados y tiempo de juego (ADR-026) |
+| Simkl | `work_clients.rs` | Notas de IMDb, MyAnimeList y Simkl de una obra de anime; solo con `SIMKL_CLIENT_ID` (ADR-030) |
+| Steam | `work_clients.rs` | Porcentaje de reseñas positivas de un juego, con el id que da IGDB (ADR-030) |
 | YouTube | `youtube_client.rs`, `youtube_transcript.rs` | Descubrimiento de vídeos y transcripciones |
 | Bedrock | `llm.rs`, `chat_bedrock.rs` | Generación JSON y chat por SSE |
 | OpenAI compatible | `llm.rs` | Proveedor local/desarrollo (ADR-014) |

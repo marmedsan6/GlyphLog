@@ -34,6 +34,8 @@
 | [ADR-026](#adr-026) | Tiempo de juego desde la API oficial de IGDB                         | Aceptada                | diciembre 2026 |
 | [ADR-027](#adr-027) | Migraciones SQL embebidas en la API de Rust                           | Aceptada                | diciembre 2026 |
 | [ADR-028](#adr-028) | OpenAPI generado desde Rust con utoipa                               | Aceptada                | diciembre 2026 |
+| [ADR-029](#adr-029) | Estado de publicación y progreso de la biblioteca | Aceptada | diciembre 2026 |
+| [ADR-030](#adr-030) | Ficha de entrada con datos de catálogo compartidos | Aceptada | diciembre 2026 |
 
 ---
 
@@ -1414,3 +1416,41 @@ Deshacer restaure también el estado anterior. GlyphAI usa el dato guardado porq
 ensaya y confirma propuestas dentro de transacciones. Las horas de juego son una
 estimación. La bajada de la 0002 se detiene si restaurar el límite anterior
 exigiría modificar horas o estimaciones.
+
+## ADR-030
+
+### Ficha de entrada con datos de catálogo compartidos
+
+**Estado:** aceptado, diciembre de 2026.
+
+La ficha de una entrada reúne lo que los catálogos saben de su obra. Los datos
+viven en una tabla nueva, `works`, con una fila por fuente e identificador y
+compartida por todos los usuarios: la misma obra se descarga una vez. La ficha
+se sirve en `GET /api/v1/entries/{entry_id}/details` y la vinculación manual con
+una obra concreta, en `PUT /api/v1/entries/{entry_id}/catalog-link`.
+
+Un dato guardado vale 24 horas. Si el siguiente episodio ya se ha emitido, vale
+una hora, para no preguntar en cada visita ni quedarse con la parrilla vieja. Si
+la fuente falla, se enseña lo último guardado; sin nada guardado, la fuente
+consta en `unavailable` y su bloque no aparece. Cada bloque lleva su atribución:
+fuente, enlace a la obra y fecha de la consulta. El seguimiento no depende de
+nada de esto: la ficha viaja aparte.
+
+Simkl aporta las notas de IMDb, MyAnimeList y la suya propia, solo en anime. Es
+opcional: sin `SIMKL_CLIENT_ID` no se consulta. Steam aporta el porcentaje de
+reseñas positivas del juego, con el identificador que da IGDB.
+
+Las dos rutas nuevas solo aceptan la sesión web, así que los datos de catálogo
+no llegan por ahí ni a GlyphAI ni al MCP. Si el catálogo dice que la obra tiene
+más episodios, el total crece en las entradas que tenían el total anterior; el
+total escrito a mano no se toca, se ofrece el del catálogo. Los campos de
+catálogo de `entries` (`external_source`, `external_id`, `genres`, `season`,
+`release_status` y la portada enlazada) se quedan donde están: moverlos
+arriesgaba una migración de datos sin ganancia para la ficha. `--purge-source
+<fuente>` retira una fuente: borra sus filas de `works` y limpia de las entradas
+lo que vino de ella.
+
+Descartadas: hacer la media entre plataformas, que inventa una nota que ninguna
+fuente da; extraer datos de webs sin API, que se rompe con cualquier cambio de
+maquetación; y guardar la caché en memoria, que se pierde en cada despliegue y
+no se comparte entre usuarios.
