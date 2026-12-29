@@ -664,9 +664,8 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
     assert!(second.ends_with(".webp"));
     assert_eq!(fs::read(&second).unwrap(), webp);
 
-    for file in [first, second] {
-        fs::remove_file(file).unwrap();
-    }
+    assert!(!fs::exists(first).unwrap());
+    fs::remove_file(second).unwrap();
 }
 
 #[tokio::test]

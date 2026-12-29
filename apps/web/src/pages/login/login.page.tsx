@@ -160,6 +160,11 @@ export function LoginPage() {
               </Link>
             </p>
             <p>
+              <Link to="/recover" className="text-foreground underline hover:no-underline">
+                Tengo un código de recuperación
+              </Link>
+            </p>
+            <p>
               <Link to="/privacy" className="text-xs text-muted-foreground underline hover:no-underline">
                 Privacidad
               </Link>

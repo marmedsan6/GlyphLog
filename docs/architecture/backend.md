@@ -76,6 +76,7 @@ graph LR
 - **Login social**: Google verifica el `id_token` con las claves públicas del proveedor (`GOOGLE_JWKS_URL`, por defecto `https://www.googleapis.com/oauth2/v3/certs`), con caché según `Cache-Control` (ADR-006, ADR-019).
 - **Tokens de dispositivo**: prefijo `dt_`, se guardan como SHA-256 en `device_tokens.token_hash` y caducan a los 90 días, renovados con el uso. Hay dos ámbitos: `companion` para la extensión y `assistant` para el MCP (ADR-011).
 - **Permisos por ruta**: `authenticate` acepta JWT o token de dispositivo; `authenticate_assistant` acepta JWT o token de asistente y rechaza la extensión; `authenticate_jwt` exige sesión web.
+- **Sesión web**: el JWT lleva `sid`, la familia de `auth_sessions` de la que sale, y cada petición comprueba con `authenticate_session` que siga abierta, así que cerrarla la invalida al momento. Los tokens sin `sid`, anteriores al despliegue, se aceptan hasta que caducan (ADR-033, ADR-034).
 
 ---
 
@@ -88,6 +89,9 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/auth/register` | Registro local | No |
 | `POST` | `/auth/login` | Login local (JWT) | No |
 | `POST` | `/auth/google` | Login/registro con Google OAuth | No |
+| `POST` | `/auth/recover` | Cambiar la contraseña con el código de recuperación, sin sesión (ADR-034) | No |
+| `GET` | `/auth/sessions` | Sesiones web abiertas (ADR-034) | JWT |
+| `DELETE` | `/auth/sessions/{session_id}` | Cerrar una sesión a distancia (ADR-034) | JWT |
 | `GET` | `/devices/` | Listar dispositivos y tokens | JWT |
 | `POST` | `/devices/pair` | Generar código de emparejamiento | JWT |
 | `POST` | `/devices/activate` | Activar el dispositivo y obtener el token | No |
@@ -108,6 +112,10 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `PATCH` | `/users/me` | Actualizar perfil | JWT |
 | `POST` | `/users/me/avatar` | Subir avatar | JWT |
 | `DELETE` | `/users/me/avatar` | Eliminar avatar | JWT |
+| `PUT` | `/users/me/password` | Cambiar la contraseña; cierra las demás sesiones y revoca los tokens de dispositivo (ADR-034) | JWT |
+| `POST` | `/users/me/recovery-code` | Generar un código de recuperación nuevo; pide la contraseña actual | JWT |
+| `GET` | `/users/me/export` | Descargar los datos de la cuenta en JSON | JWT |
+| `DELETE` | `/users/me` | Borrar la cuenta con sus datos, portadas y avatar (ADR-034) | JWT |
 | `GET` | `/stats/overview` | Estadísticas de la colección | JWT o dispositivo |
 | `GET` | `/home/me` | Resumen personal del inicio | JWT o dispositivo |
 | `GET` | `/home/for-you` | Recomendaciones del inicio | JWT o dispositivo |

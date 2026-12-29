@@ -40,18 +40,117 @@ pub(crate) async fn insert_account(
     hash: Option<&str>,
     provider: &str,
     provider_id: Option<&str>,
+    recovery_code: Option<&[u8]>,
 ) -> Result<Account, sqlx::Error> {
     sqlx::query_as(
-        "INSERT INTO users (id, email, hashed_password, provider, provider_id)
-         VALUES ($1, $2, $3, $4, $5) RETURNING id, email, hashed_password, provider",
+        "INSERT INTO users (id, email, hashed_password, provider, provider_id, recovery_code_hash)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, email, hashed_password, provider",
     )
     .bind(Uuid::new_v4())
     .bind(email)
     .bind(hash)
     .bind(provider)
     .bind(provider_id)
+    .bind(recovery_code)
     .fetch_one(pool)
     .await
+}
+
+/// Bloquea la fila de la persona para cambiar sus credenciales, sus sesiones o borrarla.
+///
+/// Abrir o renovar una sesión toma `FOR KEY SHARE` sobre esta misma fila, así que
+/// espera a que esto termine. Sin ese orden, una renovación simultánea podría dejar
+/// viva una sesión que se acaba de mandar cerrar.
+pub(crate) async fn lock_user(db: &mut PgConnection, user: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR UPDATE")
+        .bind(user)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+pub(crate) async fn password_hash(
+    pool: &PgPool,
+    user: Uuid,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT hashed_password FROM users WHERE id = $1")
+        .bind(user)
+        .fetch_optional(pool)
+        .await
+        .map(Option::flatten)
+}
+
+pub(crate) async fn user_by_recovery_code(
+    pool: &PgPool,
+    email: &str,
+    code: &[u8],
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT id FROM users
+         WHERE email = $1 AND recovery_code_hash = $2 AND hashed_password IS NOT NULL",
+    )
+    .bind(email)
+    .bind(code)
+    .fetch_optional(pool)
+    .await
+}
+
+/// Canjea el código por la contraseña nueva. `false` si ese código ya no es el vigente.
+pub(crate) async fn redeem_recovery_code(
+    db: &mut PgConnection,
+    user: Uuid,
+    used: &[u8],
+    password: &str,
+    next: &[u8],
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now()
+         WHERE id = $1 AND recovery_code_hash = $2",
+    )
+    .bind(user)
+    .bind(used)
+    .bind(password)
+    .bind(next)
+    .execute(db)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
+/// `current` es el hash ya comprobado: si otra petición lo cambió antes, no se toca nada.
+pub(crate) async fn replace_password(
+    db: &mut PgConnection,
+    user: Uuid,
+    current: &str,
+    password: &str,
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE users SET hashed_password = $3, updated_at = now()
+         WHERE id = $1 AND hashed_password = $2",
+    )
+    .bind(user)
+    .bind(current)
+    .bind(password)
+    .execute(db)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
+pub(crate) async fn set_recovery_code(
+    pool: &PgPool,
+    user: Uuid,
+    current_password: &str,
+    code: &[u8],
+) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query(
+        "UPDATE users SET recovery_code_hash = $3, updated_at = now()
+         WHERE id = $1 AND hashed_password = $2",
+    )
+    .bind(user)
+    .bind(current_password)
+    .bind(code)
+    .execute(pool)
+    .await?;
+    Ok(updated.rows_affected() == 1)
 }
 
 #[derive(sqlx::FromRow)]
@@ -68,6 +167,23 @@ pub(crate) async fn user_exists(db: &mut PgConnection, user_id: Uuid) -> Result<
         .bind(user_id)
         .fetch_one(db)
         .await
+}
+
+/// La persona existe y, si el token dice de qué sesión salió, esa sesión sigue abierta.
+pub(crate) async fn session_open(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    session: Option<Uuid>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT $2::uuid IS NULL OR EXISTS (
+             SELECT 1 FROM auth_sessions
+             WHERE family_id = $2 AND user_id = $1 AND revoked_at IS NULL)",
+    )
+    .bind(user_id)
+    .bind(session)
+    .fetch_one(db)
+    .await
 }
 
 pub(crate) async fn active_device(

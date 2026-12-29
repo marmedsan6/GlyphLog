@@ -17,6 +17,9 @@ const LoginPage = lazy(async () => ({
 const RegisterPage = lazy(async () => ({
   default: (await import('@/pages/register/register.page')).RegisterPage,
 }))
+const RecoverPage = lazy(async () => ({
+  default: (await import('@/pages/recover/recover.page')).RecoverPage,
+}))
 const PrivacyPage = lazy(async () => ({
   default: (await import('@/pages/privacy/privacy.page')).PrivacyPage,
 }))
@@ -79,6 +82,7 @@ const router = createBrowserRouter([
   { element: <HomeFrame />, children: [{ path: '/', element: <HomePage /> }] },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
+  { path: '/recover', element: <RecoverPage /> },
   { path: '/privacy', element: <PrivacyPage /> },
   // TEMPORAL: preview de avatares para elegir estilo DiceBear. Eliminar al decidir.
   ...(import.meta.env.DEV

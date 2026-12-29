@@ -10,6 +10,8 @@ pub(crate) struct Profile {
     pub(crate) username: Option<String>,
     pub(crate) avatar_filename: Option<String>,
     pub(crate) bio: Option<String>,
+    pub(crate) has_password: bool,
+    pub(crate) has_recovery_code: bool,
 }
 
 pub(crate) async fn find(
@@ -18,9 +20,9 @@ pub(crate) async fn find(
     lock: bool,
 ) -> Result<Option<Profile>, sqlx::Error> {
     let sql = if lock {
-        "SELECT id, email, username, avatar_filename, bio FROM users WHERE id = $1 FOR UPDATE"
+        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, recovery_code_hash IS NOT NULL AS has_recovery_code FROM users WHERE id = $1 FOR UPDATE"
     } else {
-        "SELECT id, email, username, avatar_filename, bio FROM users WHERE id = $1"
+        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, recovery_code_hash IS NOT NULL AS has_recovery_code FROM users WHERE id = $1"
     };
     sqlx::query_as(sql).bind(id).fetch_optional(db).await
 }
@@ -44,7 +46,9 @@ pub(crate) async fn update(
     sqlx::query_as(
         "UPDATE users SET username = COALESCE($2, username), bio = $3,
                           updated_at = now()
-         WHERE id = $1 RETURNING id, email, username, avatar_filename, bio",
+         WHERE id = $1 RETURNING id, email, username, avatar_filename, bio,
+                   hashed_password IS NOT NULL AS has_password,
+                   recovery_code_hash IS NOT NULL AS has_recovery_code",
     )
     .bind(id)
     .bind(username)
@@ -60,7 +64,9 @@ pub(crate) async fn update_avatar(
 ) -> Result<Profile, sqlx::Error> {
     sqlx::query_as(
         "UPDATE users SET avatar_filename = $2, updated_at = now()
-         WHERE id = $1 RETURNING id, email, username, avatar_filename, bio",
+         WHERE id = $1 RETURNING id, email, username, avatar_filename, bio,
+                   hashed_password IS NOT NULL AS has_password,
+                   recovery_code_hash IS NOT NULL AS has_recovery_code",
     )
     .bind(id)
     .bind(filename)

@@ -14,6 +14,9 @@ import { useToast } from '@/hooks/use-toast'
 import { env } from '@/lib/env'
 import { validateAvatarFile } from '@/utils/avatar-validation'
 import { getApiErrorMessage } from '@/utils/api-errors'
+import { AccountDataCard } from './account-data-card'
+import { SecurityCard } from './security-card'
+import { SessionsCard } from './sessions-card'
 import { SimklCard } from './simkl-card'
 
 export function ProfilePage() {
@@ -348,6 +351,12 @@ export function ProfilePage() {
       <SimklCard />
 
       <DeviceManager />
+
+      {profile.has_password && <SecurityCard hasRecoveryCode={profile.has_recovery_code} />}
+
+      <SessionsCard />
+
+      <AccountDataCard />
     </div>
   )
 }

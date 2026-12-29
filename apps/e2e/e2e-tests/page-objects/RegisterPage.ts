@@ -44,6 +44,11 @@ export class RegisterPage extends BasePage {
     return this.page.locator('.text-destructive').first();
   }
 
+  /** Se enseña una sola vez, justo después de crear la cuenta (ADR-034). */
+  get recoveryCode() {
+    return this.page.getByTestId('recovery-code');
+  }
+
   get themeToggle() {
     return this.page.getByRole('button', { name: 'Cambiar tema' });
   }
@@ -76,6 +81,11 @@ export class RegisterPage extends BasePage {
     await this.fillPassword(password);
     await this.fillConfirmPassword(password);
     await this.submit();
+  }
+
+  async confirmRecoveryCode() {
+    await this.page.getByLabel('Lo he guardado').click();
+    await this.page.getByRole('button', { name: 'Entrar en GlyphLog' }).click();
   }
 
   async clickLoginLink() {
