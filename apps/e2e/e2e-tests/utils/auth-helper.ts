@@ -21,6 +21,7 @@ export interface TestUser {
   email: string;
   password: string;
   token: string;
+  recoveryCode: string;
 }
 
 /**
@@ -44,8 +45,8 @@ export async function registerTestUser(page: Page): Promise<TestUser> {
     throw new Error(`Failed to register test user: ${response.status()} ${body}`);
   }
 
-  const { access_token } = await response.json();
-  return { email, password, token: access_token };
+  const { access_token, recovery_code } = await response.json();
+  return { email, password, token: access_token, recoveryCode: recovery_code };
 }
 
 export async function createTestUserAndLogin(page: Page): Promise<TestUser> {
