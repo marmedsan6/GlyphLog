@@ -261,7 +261,7 @@ impl ExternalSearchService {
     }
 }
 
-fn setting(name: &str, default: &str) -> String {
+pub(crate) fn setting(name: &str, default: &str) -> String {
     env::var(name).unwrap_or_else(|_| default.into())
 }
 

@@ -31,6 +31,10 @@ use utoipa_axum::{
 };
 use uuid::Uuid;
 
+use crate::simkl_service::{
+    Simkl, SimklAuthorizeResponse, SimklCallback, SimklImport, SimklImportResult, SimklPreview,
+    SimklSettings, SimklStatus,
+};
 use crate::{
     account_input::{Activation, AssistantTokenRequest, Credentials, device_uuid, google_token},
     account_service::{AccountService, RegisterResponse, TokenResponse},
@@ -69,6 +73,8 @@ use crate::{
 
 #[derive(Clone)]
 struct AppState {
+    simkl: Option<Arc<Simkl>>,
+    simkl_limit: Arc<rate_limit::RateLimiter>,
     pool: PgPool,
     jwt: JwtVerifier,
     account: Arc<AccountService>,
@@ -123,6 +129,8 @@ fn router_with_discover(
         )
         .layer(cors)
         .with_state(AppState {
+            simkl: Simkl::from_env().map(Arc::new),
+            simkl_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             pool,
             jwt,
             account: Arc::new(account),
@@ -144,6 +152,11 @@ fn api_routes() -> OpenApiRouter<AppState> {
 
     OpenApiRouter::with_openapi(Api::openapi())
         .routes(routes!(health))
+        .routes(routes!(simkl_status, simkl_configure, simkl_disconnect))
+        .routes(routes!(simkl_authorize))
+        .routes(routes!(simkl_callback))
+        .routes(routes!(simkl_preview))
+        .routes(routes!(simkl_import))
         .routes(routes!(register))
         .routes(routes!(login))
         .routes(routes!(google))
@@ -1231,7 +1244,206 @@ fn private_json<T: Serialize>(body: T) -> Response {
     ([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response()
 }
 
-async fn glyphai_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiError> {
+#[utoipa::path(
+    get, path = "/api/v1/integrations/simkl", tag = "simkl",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, body = SimklStatus),
+        (status = 401, body = ErrorBody),
+    )
+)]
+async fn simkl_status(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<SimklStatus>, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    crate::simkl_service::status(&state.pool, user, state.simkl.is_some())
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    patch, path = "/api/v1/integrations/simkl", tag = "simkl",
+    security(("bearer" = [])),
+    request_body = SimklSettings,
+    responses(
+        (status = 200, body = SimklStatus),
+        (status = 401, body = ErrorBody),
+        (status = 400, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 502, body = ErrorBody),
+        (status = 503, body = ErrorBody),
+    )
+)]
+async fn simkl_configure(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<SimklStatus>, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
+        "La conexión con Simkl no está configurada.",
+    ))?;
+
+    let input = serde_json::from_value(strict_json(&headers, &body)?)
+        .map_err(|_| ApiError::BadRequest("Petición de Simkl no válida."))?;
+    service.configure(&state.pool, user, input).await.map(Json)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/integrations/simkl", tag = "simkl",
+    security(("bearer" = [])),
+    responses(
+        (status = 204),
+        (status = 401, body = ErrorBody),
+        (status = 400, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 502, body = ErrorBody),
+        (status = 503, body = ErrorBody),
+    )
+)]
+async fn simkl_disconnect(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
+        "La conexión con Simkl no está configurada.",
+    ))?;
+
+    service
+        .disconnect(&state.pool, user)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/integrations/simkl/authorize", tag = "simkl",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, body = SimklAuthorizeResponse),
+        (status = 401, body = ErrorBody),
+        (status = 400, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 502, body = ErrorBody),
+        (status = 503, body = ErrorBody),
+        (status = 429, body = ErrorBody),
+    )
+)]
+async fn simkl_authorize(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+) -> Result<Json<SimklAuthorizeResponse>, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
+        "La conexión con Simkl no está configurada.",
+    ))?;
+    state
+        .simkl_limit
+        .check(rate_limit::Route::Simkl, client_host(peer, client))?;
+
+    service.authorize(&state.pool, user).await.map(Json)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/integrations/simkl/callback", tag = "simkl",
+    security(("bearer" = [])),
+    request_body = SimklCallback,
+    responses(
+        (status = 200, body = SimklStatus),
+        (status = 401, body = ErrorBody),
+        (status = 400, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 502, body = ErrorBody),
+        (status = 503, body = ErrorBody),
+        (status = 429, body = ErrorBody),
+    )
+)]
+async fn simkl_callback(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<SimklStatus>, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
+        "La conexión con Simkl no está configurada.",
+    ))?;
+    state
+        .simkl_limit
+        .check(rate_limit::Route::Simkl, client_host(peer, client))?;
+    let input = serde_json::from_value(strict_json(&headers, &body)?)
+        .map_err(|_| ApiError::BadRequest("Petición de Simkl no válida."))?;
+    service.callback(&state.pool, user, input).await.map(Json)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/integrations/simkl/preview", tag = "simkl",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, body = SimklPreview),
+        (status = 401, body = ErrorBody),
+        (status = 400, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 502, body = ErrorBody),
+        (status = 503, body = ErrorBody),
+        (status = 429, body = ErrorBody),
+    )
+)]
+async fn simkl_preview(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+) -> Result<Json<SimklPreview>, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
+        "La conexión con Simkl no está configurada.",
+    ))?;
+    state
+        .simkl_limit
+        .check(rate_limit::Route::Simkl, client_host(peer, client))?;
+
+    service.preview(&state.pool, user).await.map(Json)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/integrations/simkl/import", tag = "simkl",
+    security(("bearer" = [])),
+    request_body = SimklImport,
+    responses(
+        (status = 200, body = SimklImportResult),
+        (status = 401, body = ErrorBody),
+        (status = 400, body = ErrorBody),
+        (status = 409, body = ErrorBody),
+        (status = 502, body = ErrorBody),
+        (status = 503, body = ErrorBody),
+        (status = 429, body = ErrorBody),
+    )
+)]
+async fn simkl_import(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<SimklImportResult>, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
+        "La conexión con Simkl no está configurada.",
+    ))?;
+    state
+        .simkl_limit
+        .check(rate_limit::Route::Simkl, client_host(peer, client))?;
+    let input = serde_json::from_value(strict_json(&headers, &body)?)
+        .map_err(|_| ApiError::BadRequest("Petición de Simkl no válida."))?;
+    service.import(&state.pool, user, input).await.map(Json)
+}
+
+async fn web_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiError> {
     let token = bearer_token(headers)?;
     authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await
 }
@@ -1257,7 +1469,7 @@ async fn glyphai_chat(
     body: Bytes,
 ) -> Result<Response, ApiError> {
     let body = strict_json(&headers, &body)?;
-    let user = glyphai_user(&state, &headers).await?;
+    let user = web_user(&state, &headers).await?;
     ai_quota::check_budget(&state.pool).await?;
     let request = glyphai_input::ChatRequest::parse(&body)?;
     let body = glyphai_service::chat(state.pool, state.chat_llm, user, request).await?;
@@ -1291,7 +1503,7 @@ async fn glyphai_list(
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> Result<Json<conversation_service::Page>, ApiError> {
-    let user = glyphai_user(&state, &headers).await?;
+    let user = web_user(&state, &headers).await?;
     let (page, limit) = glyphai_input::pagination(&query_params(uri.query())?)?;
     conversation_service::list(&state.pool, user, page, limit)
         .await
@@ -1317,7 +1529,7 @@ async fn glyphai_detail(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<Json<conversation_service::Detail>, ApiError> {
-    let user = glyphai_user(&state, &headers).await?;
+    let user = web_user(&state, &headers).await?;
     conversation_service::detail(&state.pool, user, device_uuid(&id)?)
         .await
         .map(Json)
@@ -1342,7 +1554,7 @@ async fn glyphai_delete(
     Path(id): Path<String>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
-    let user = glyphai_user(&state, &headers).await?;
+    let user = web_user(&state, &headers).await?;
     conversation_service::delete(&state.pool, user, device_uuid(&id)?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1403,7 +1615,7 @@ async fn decide_proposal(
     save: bool,
 ) -> Result<Json<Proposal>, ApiError> {
     // Solo la sesión web: un token de asistente (MCP) no puede confirmar por el usuario.
-    let user = glyphai_user(state, headers).await?;
+    let user = web_user(state, headers).await?;
     let (conversation, proposal) = (device_uuid(conversation)?, device_uuid(proposal)?);
     glyphai_proposals::decide(&state.pool, user, conversation, proposal, save)
         .await
@@ -1433,7 +1645,7 @@ async fn glyphai_recommendations(
     body: Bytes,
 ) -> Result<Json<glyphai_service::WithConversation<recommendation_service::Response>>, ApiError> {
     let body = strict_json(&headers, &body)?;
-    let user = glyphai_user(&state, &headers).await?;
+    let user = web_user(&state, &headers).await?;
     ai_quota::check_budget(&state.pool).await?;
     let llm = completion_client(&state).await?;
     let body = recommendation_service::body_object(&body)?;
@@ -1468,7 +1680,7 @@ async fn glyphai_youtube(
     body: Bytes,
 ) -> Result<Json<glyphai_service::WithConversation<youtube_service::Response>>, ApiError> {
     let body = strict_json(&headers, &body)?;
-    let user = glyphai_user(&state, &headers).await?;
+    let user = web_user(&state, &headers).await?;
     ai_quota::check_budget(&state.pool).await?;
     let client = YoutubeClient::from_env()?;
     let llm = JsonLlm::bedrock_default_chain().await;

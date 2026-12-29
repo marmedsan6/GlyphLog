@@ -85,6 +85,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let pool = pool_options.connect(&database_url).await?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("GlyphLog Rust escucha en {}", listener.local_addr()?);
+    tokio::spawn(glyphlog_api_rust::run_simkl(pool.clone()));
     let app = router_with_account_config(pool, &secret, algorithm, origins, account);
     let app = with_proxy_headers(app, &env::var("FORWARDED_ALLOW_IPS").unwrap_or_default());
     axum::serve(

@@ -11,7 +11,9 @@ use crate::{
     progress::ProgressUnit,
 };
 
-#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    serde::Deserialize, utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq,
+)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "entry_status", rename_all = "snake_case")]
 pub(crate) enum EntryStatus {
@@ -31,7 +33,9 @@ pub(crate) enum EntryType {
     Game,
 }
 
-#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    serde::Deserialize, utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq,
+)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub(crate) enum ReleaseStatus {

@@ -1386,6 +1386,7 @@ dependencies = [
  "percent-encoding",
  "proptest",
  "regex",
+ "ring",
  "reqwest",
  "roxmltree",
  "rust_decimal",

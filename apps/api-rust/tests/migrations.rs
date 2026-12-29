@@ -287,6 +287,8 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4]);
+        success(command(url, "--migrate-revert").output().unwrap());
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3]);
         // La 0003 solo guarda caché: se baja sin condiciones y deja la 0002 al descubierto.
         success(command(url, "--migrate-revert").output().unwrap());

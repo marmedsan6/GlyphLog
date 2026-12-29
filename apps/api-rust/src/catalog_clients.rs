@@ -50,7 +50,7 @@ pub(crate) struct SearchResult {
     #[schema(value_type = crate::openapi::CatalogSource)]
     source: &'static str,
     #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?$")]
-    progress_total: Option<String>,
+    pub(crate) progress_total: Option<String>,
     #[schema(required)]
     pub(crate) slug: Option<String>,
     pub(crate) genres: Vec<String>,
@@ -122,6 +122,41 @@ impl AniListClient {
             None => (ANILIST_COMBINED, json!({"search": query})),
         };
         let request = json!({"query": document, "variables": variables});
+        parse_anilist(&self.request(http, request).await?, kind)
+    }
+
+    pub(crate) async fn anime_batch(
+        &self,
+        http: &Client,
+        ids: &[i64],
+        mal: bool,
+    ) -> Vec<(Option<i64>, SearchResult)> {
+        let filter = if mal { "idMal_in" } else { "id_in" };
+        let query = format!(
+            "query ($ids: [Int]) {{ Page(perPage: 50) {{ media(type: ANIME, {filter}: $ids) {{ id idMal status title {{ english romaji }} season seasonYear episodes genres coverImage {{ large }} }} }} }}"
+        );
+        let Some(body) = self
+            .request(http, json!({"query":query,"variables":{"ids":ids}}))
+            .await
+        else {
+            return vec![];
+        };
+        let Some(media) = body["data"]["Page"]["media"].as_array() else {
+            return vec![];
+        };
+        media
+            .iter()
+            .filter_map(|row| {
+                let item = parse_anilist(
+                    &json!({"data":{"Page":{"media":[row]}}}),
+                    Some(EntryType::Anime),
+                )?
+                .pop()?;
+                Some((row["idMal"].as_i64(), item))
+            })
+            .collect()
+    }
+    async fn request(&self, http: &Client, request: Value) -> Option<Value> {
         for attempt in 0..3 {
             let backoff = 0.5 * f64::from(1 << attempt);
             let delay = match http
@@ -134,7 +169,7 @@ impl AniListClient {
                 Ok(response) if response.status() == StatusCode::OK => {
                     let body = response.json::<Value>().await;
                     match body {
-                        Ok(body) => return parse_anilist(&body, kind),
+                        Ok(body) => return Some(body),
                         Err(error) if error.is_timeout() && attempt < 2 => backoff,
                         Err(_) => return None,
                     }
