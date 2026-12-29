@@ -22,9 +22,10 @@ test.describe('Historial y reset de progreso', () => {
     const detailPage = new EntryDetailPage(page);
     await detailPage.navigate(entry.id);
 
-    // ASSERT — no hay timeline (has_history=false)
+    // ASSERT — sin historial no hay pestaña (has_history=false)
     await expect(detailPage.title).toHaveText(entry.title);
-    await expect(detailPage.progressTimelineCard).toHaveCount(0);
+    await expect(detailPage.tab('Datos')).toBeVisible();
+    await expect(detailPage.tab('Historial')).toHaveCount(0);
   });
 
   test('should show timeline events after updating progress', async ({ page }) => {
@@ -40,7 +41,8 @@ test.describe('Historial y reset de progreso', () => {
     const detailPage = new EntryDetailPage(page);
     await detailPage.navigate(entry.id);
 
-    // ASSERT — el timeline aparece con al menos un evento
+    // ASSERT — el timeline aparece en su pestaña con al menos un evento
+    await detailPage.tab('Historial').click();
     await expect(detailPage.progressTimelineCard).toBeVisible();
     await expect(detailPage.timelineEvents.first()).toBeVisible();
   });

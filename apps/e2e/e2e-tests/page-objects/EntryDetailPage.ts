@@ -75,7 +75,12 @@ export class EntryDetailPage extends AppLayout {
     return this.deleteDialog.getByRole('button', { name: 'Cancelar' });
   }
 
-  // Historial de progreso (ProgressTimeline)
+  /** Pestaña de la ficha, por su nombre visible. */
+  tab(name: string) {
+    return this.page.getByRole('tab', { name, exact: true });
+  }
+
+  // Historial de progreso (ProgressTimeline), en su pestaña
   get progressTimelineCard() {
     return this.page.getByTestId('progress-timeline-card');
   }

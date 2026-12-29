@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { useEntry } from '@/hooks/useEntry'
@@ -139,50 +139,72 @@ function EntryDetail({ entryId }: { entryId: string }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <Button variant="outline" className="h-11" onClick={() => navigate('/collection')}>
-          <ArrowLeft className="mr-2 h-4 w-4" />
+      <div className="flex items-center justify-between gap-2">
+        <Button
+          variant="outline"
+          className="h-11 px-3 sm:px-4"
+          onClick={() => navigate('/collection')}
+        >
+          <ArrowLeft aria-hidden="true" />
           Volver
         </Button>
 
         {!isEditing && (
-          <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-            <AlertDialogTrigger asChild>
-              <Button variant="destructive" className="h-11" data-testid="delete-button">
-                <Trash2 className="mr-2 h-4 w-4" />
-                Eliminar
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>¿Eliminar entrada?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  Esta acción no se puede deshacer. Se eliminará permanentemente
-                  <span className="font-medium text-foreground"> {entry.title}</span>.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-
-              {deleteError && (
-                <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                  {deleteError}
-                </div>
-              )}
-
-              <AlertDialogFooter>
-                <AlertDialogCancel onClick={() => setDeleteError(null)}>Cancelar</AlertDialogCancel>
-                <AlertDialogAction
-                  onClick={(event) => {
-                    event.preventDefault()
-                    void handleDelete()
-                  }}
-                  disabled={isDeleting}
-                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          <div className="flex gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11 px-3 sm:px-4"
+              onClick={() => setIsEditing(true)}
+              data-testid="edit-button"
+            >
+              <Pencil aria-hidden="true" className="hidden sm:block" />
+              Corregir datos
+            </Button>
+            <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+              <AlertDialogTrigger asChild>
+                <Button
+                  variant="destructive"
+                  className="h-11 px-3 sm:px-4"
+                  data-testid="delete-button"
                 >
-                  {isDeleting ? 'Eliminando...' : 'Eliminar'}
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                  <Trash2 aria-hidden="true" className="hidden sm:block" />
+                  Eliminar
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>¿Eliminar entrada?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Esta acción no se puede deshacer. Se eliminará permanentemente
+                    <span className="font-medium text-foreground"> {entry.title}</span>.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+
+                {deleteError && (
+                  <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                    {deleteError}
+                  </div>
+                )}
+
+                <AlertDialogFooter>
+                  <AlertDialogCancel onClick={() => setDeleteError(null)}>
+                    Cancelar
+                  </AlertDialogCancel>
+                  <AlertDialogAction
+                    onClick={(event) => {
+                      event.preventDefault()
+                      void handleDelete()
+                    }}
+                    disabled={isDeleting}
+                    className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  >
+                    {isDeleting ? 'Eliminando...' : 'Eliminar'}
+                  </AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          </div>
         )}
       </div>
 
@@ -194,7 +216,7 @@ function EntryDetail({ entryId }: { entryId: string }) {
           isSubmitting={isUpdating}
         />
       ) : (
-        <EntryDetailView entry={entry} saver={saver} onCorrect={() => setIsEditing(true)} />
+        <EntryDetailView entry={entry} saver={saver} />
       )}
 
       <ResetProgressModal

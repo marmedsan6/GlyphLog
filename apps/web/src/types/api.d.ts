@@ -340,6 +340,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/entries/{entry_id}/catalog-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["link_entry"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/entries/{entry_id}/cover": {
         parameters: {
             query?: never;
@@ -350,6 +366,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["upload_cover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entries/{entry_id}/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["entry_details"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -599,6 +631,8 @@ export interface components {
             code?: components["schemas"]["PauseCode"];
             detail: string;
         };
+        /** @enum {string} */
+        Airing: "finished" | "releasing" | "upcoming" | "cancelled" | "hiatus";
         AnalysisMetadata: {
             /** @description Instante UTC en formato ISO 8601 sin sufijo de zona. */
             analyzed_at: string;
@@ -641,6 +675,13 @@ export interface components {
             /** @description Longitud tras eliminar los espacios de los extremos. */
             device_name: string;
         };
+        /** @description De dónde sale un bloque, para enlazar y nombrar a la fuente. */
+        Attribution: {
+            /** Format: date-time */
+            fetched_at: string;
+            source: components["schemas"]["DetailSource"];
+            source_url: string;
+        };
         AvatarUpload: {
             /**
              * Format: binary
@@ -650,6 +691,11 @@ export interface components {
         };
         AvatarUploadResponse: {
             avatar_url: string;
+        };
+        /** @description Obra del catálogo que la persona ha elegido para su entrada. */
+        CatalogLink: {
+            /** @description Id de AniList para anime y manga, o de IGDB para juegos. */
+            external_id: string;
         };
         /** @enum {string} */
         CatalogSource: "AniList" | "IGDB";
@@ -725,6 +771,11 @@ export interface components {
             cover_image: string;
         };
         DecimalInput: components["schemas"]["Nonnegative"] | string;
+        /**
+         * @description Fuente de un bloque de la ficha.
+         * @enum {string}
+         */
+        DetailSource: "anilist" | "igdb" | "simkl" | "steam";
         DeviceListResponse: {
             devices: components["schemas"]["DeviceResponse"][];
         };
@@ -806,6 +857,19 @@ export interface components {
             /** @description Solo se envía al fallar la comprobación de expected_updated_at. */
             code?: string;
             detail: string;
+        };
+        EntryDetails: {
+            episodes: null | components["schemas"]["Episodes"];
+            overview: null | components["schemas"]["Overview"];
+            /** @description Páginas de la obra en otras webs. */
+            pages: components["schemas"]["Link"][];
+            people: null | components["schemas"]["People"];
+            playtime: null | components["schemas"]["Playtime"];
+            ratings: components["schemas"]["ExternalRating"][];
+            related: null | components["schemas"]["Related"];
+            /** @description Fuentes que no han respondido y de las que no hay nada guardado. */
+            unavailable: components["schemas"]["DetailSource"][];
+            watch: null | components["schemas"]["Watch"];
         };
         /**
          * @description Campos de texto de EntryCreate::parse. La temporada solo se admite para anime.
@@ -917,8 +981,35 @@ export interface components {
             /** Format: int32 */
             year?: number | null;
         };
+        Episodes: {
+            /**
+             * Format: int32
+             * @description Emitidos hasta ahora. `null` si el catálogo no lo dice.
+             */
+            aired: number | null;
+            attribution: components["schemas"]["Attribution"];
+            /** Format: date-time */
+            next_airs_at: string | null;
+            /** Format: int32 */
+            next_number: number | null;
+            /** Format: int32 */
+            total: number | null;
+        };
         ErrorBody: {
             detail: string;
+        };
+        ExternalRating: {
+            attribution: components["schemas"]["Attribution"];
+            provider: components["schemas"]["RatingProvider"];
+            /**
+             * Format: int32
+             * @description Máximo de la escala original: 10 o 100.
+             */
+            scale: number;
+            /** Format: double */
+            value: number;
+            /** Format: int64 */
+            votes: number | null;
         };
         ExternalSearchResponse: {
             results: components["schemas"]["ExternalSearchResult"][];
@@ -1087,6 +1178,10 @@ export interface components {
             game: string[];
             manga: string[];
         };
+        Link: {
+            name: string;
+            url: string;
+        };
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -1107,6 +1202,36 @@ export interface components {
         Nonnegative: number;
         /** @enum {string} */
         Opinion: "positive" | "mixed" | "negative";
+        Overview: {
+            airing: null | components["schemas"]["Airing"];
+            attribution: components["schemas"]["Attribution"];
+            banner_image: string | null;
+            directors: string[];
+            /** @description Formato de AniList en minúsculas (`tv`, `movie`, `one_shot`). */
+            format: string | null;
+            game_modes: string[];
+            genres: string[];
+            /**
+             * Format: int32
+             * @description Duración de un episodio.
+             */
+            minutes: number | null;
+            /** @description Obra de la que parte, con el valor de AniList en minúsculas (`manga`, `light_novel`). */
+            origin: string | null;
+            platforms: string[];
+            publishers: string[];
+            /** @description Estudio de animación o desarrollador. */
+            studios: string[];
+            /** @description En inglés: ninguna fuente la da en español. */
+            synopsis: string | null;
+            /**
+             * Format: int32
+             * @description Episodios o capítulos según el catálogo. Puede no coincidir con el de la entrada.
+             */
+            total: number | null;
+            /** Format: int32 */
+            volumes: number | null;
+        };
         Pace: {
             weeks: components["schemas"]["WeekPace"][];
         };
@@ -1173,6 +1298,28 @@ export interface components {
         };
         /** @enum {string} */
         PauseCode: "glyphai_paused";
+        People: {
+            attribution: components["schemas"]["Attribution"];
+            items: components["schemas"]["Person"][];
+        };
+        Person: {
+            name: string;
+            /** @description Personaje al que pone voz o papel en la obra, como lo escribe el catálogo. */
+            role: string;
+        };
+        /** @description Horas, con decimales, según lo a fondo que se juegue. */
+        PlayHours: {
+            /** Format: double */
+            complete: number | null;
+            /** Format: double */
+            extras: number | null;
+            /** Format: double */
+            story: number | null;
+        };
+        Playtime: {
+            attribution: components["schemas"]["Attribution"];
+            hours: components["schemas"]["PlayHours"];
+        };
         ProgressEventResponse: components["schemas"]["HistoryEvent"] & {
             /** Format: double */
             delta: number | null;
@@ -1232,6 +1379,11 @@ export interface components {
         };
         /** @enum {string} */
         ProposalStatus: "pending" | "saved" | "discarded";
+        /**
+         * @description Quién puntúa. Simkl reenvía las notas de IMDb y MyAnimeList; IGDB separa crítica y usuarios.
+         * @enum {string}
+         */
+        RatingProvider: "anilist" | "simkl" | "imdb" | "my_anime_list" | "igdb_critics" | "igdb_users" | "steam";
         Recommendation: {
             cover_image_url: string | null;
             external_url: string | null;
@@ -1259,6 +1411,29 @@ export interface components {
         RegisterResponse: components["schemas"]["TokenResponse"] & {
             user: components["schemas"]["UserResponse"];
         };
+        Related: {
+            attribution: components["schemas"]["Attribution"];
+            items: components["schemas"]["RelatedItem"][];
+        };
+        /** @description Obra relacionada, con lo necesario para añadirla y la entrada propia si ya la tienes. */
+        RelatedItem: {
+            cover_image: string | null;
+            /** Format: uuid */
+            entry_id: string | null;
+            entry_status: null | components["schemas"]["EntryStatus"];
+            external_id: string;
+            external_source: components["schemas"]["ExternalSource"];
+            /** Format: int32 */
+            progress_total: number | null;
+            relation: components["schemas"]["Relation"];
+            season: null | components["schemas"]["AnimeSeason"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year: number | null;
+        };
+        /** @enum {string} */
+        Relation: "source" | "prequel" | "sequel" | "parent" | "side_story" | "spin_off" | "adaptation" | "alternative" | "summary" | "compilation" | "expansion" | "dlc" | "remake" | "remaster" | "series" | "other";
         /** @enum {string} */
         ReleaseStatus: "finished" | "ongoing";
         /**
@@ -1341,6 +1516,11 @@ export interface components {
             total_progress: {
                 [key: string]: number;
             };
+        };
+        Watch: {
+            attribution: components["schemas"]["Attribution"];
+            links: components["schemas"]["Link"][];
+            trailer_url: string | null;
         };
         WeekPace: {
             /** Format: double */
@@ -3013,6 +3193,77 @@ export interface operations {
             };
         };
     };
+    link_entry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogLink"];
+            };
+        };
+        responses: {
+            /** @description Entrada vinculada. Solo se completan los datos que estaban vacíos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La entrada no existe o el catálogo no tiene esa obra */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description El catálogo no responde */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     upload_cover: {
         parameters: {
             query?: never;
@@ -3044,6 +3295,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    entry_details: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Bloques de catálogo disponibles. Los que no aporta ninguna fuente van vacíos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryDetails"];
                 };
             };
             /** @description Credenciales no válidas o ausentes */

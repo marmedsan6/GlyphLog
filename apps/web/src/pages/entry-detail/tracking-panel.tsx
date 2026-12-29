@@ -1,26 +1,27 @@
-import { useEffect, useRef } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import type { EntrySaver } from '@/lib/entry-saver'
 import { STATUS_LABELS } from '@/utils/entry-labels'
 import { ENTRY_STATUSES } from '@/utils/library-params'
 import type { EntryResponse } from '@/types'
 import { TrackingNotes } from './tracking-notes'
-import { TrackingProgress } from './tracking-progress'
+import { NextStepButton, TrackingProgress } from './tracking-progress'
 import { TrackingRating } from './tracking-rating'
 
 interface TrackingPanelProps {
   entry: EntryResponse
   saver: EntrySaver
+  onRate: () => void
+  // En el móvil el siguiente episodio ya está fuera, encima de las pestañas.
+  showNext: boolean
+  offer: ReactNode
 }
 
 // Tu seguimiento: todo se cambia en el sitio y se guarda solo.
-export function TrackingPanel({ entry, saver }: TrackingPanelProps) {
-  const navigate = useNavigate()
+export function TrackingPanel({ entry, saver, onRate, showNext, offer }: TrackingPanelProps) {
   const location = useLocation()
   const ratingRef = useRef<HTMLDivElement>(null)
-  // El aviso de «¿Qué nota le pones?» trae aquí.
-  const onRate = () => navigate(`/entries/${entry.id}#nota`)
 
   useEffect(() => {
     if (location.hash !== '#nota') return
@@ -56,9 +57,10 @@ export function TrackingPanel({ entry, saver }: TrackingPanelProps) {
           ))}
         </div>
       </div>
-      {/* En el móvil el siguiente episodio queda arriba. */}
-      <div className="order-first md:order-none">
+      <div className="order-first space-y-2 md:order-none">
         <TrackingProgress entry={entry} saver={saver} onRate={onRate} />
+        {showNext && <NextStepButton entry={entry} saver={saver} onRate={onRate} />}
+        {offer}
       </div>
       <TrackingRating
         ref={ratingRef}

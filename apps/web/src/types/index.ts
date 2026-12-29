@@ -42,6 +42,12 @@ export type ExternalSearchResult = components['schemas']['ExternalSearchResult']
 export type ExternalSearchResponse = components['schemas']['ExternalSearchResponse']
 export type GamePlaytimeResponse = components['schemas']['GamePlaytimeResponse']
 
+export type EntryDetails = components['schemas']['EntryDetails']
+export type Attribution = components['schemas']['Attribution']
+export type DetailSource = components['schemas']['DetailSource']
+export type ExternalRating = components['schemas']['ExternalRating']
+export type RelatedItem = components['schemas']['RelatedItem']
+
 export type User = components['schemas']['UserResponse']
 
 export type UserProfileResponse = components['schemas']['UserProfileResponse']

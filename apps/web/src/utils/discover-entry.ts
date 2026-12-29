@@ -1,4 +1,4 @@
-import type { EntryCreate } from '@/types'
+import type { EntryCreate, RelatedItem } from '@/types'
 import type { DiscoverAnimeItem, DiscoverGameItem, DiscoverMangaItem } from '@/types/discover'
 
 // La API rechaza con 422 un año fuera de 1950–2100 o una URL de portada de más de
@@ -55,5 +55,19 @@ export function gameToEntry(item: DiscoverGameItem): EntryCreate {
     ...optionalCover(item.cover_url),
     external_source: 'igdb',
     external_id: String(item.id),
+  }
+}
+
+export function relatedToEntry(item: RelatedItem): EntryCreate {
+  return {
+    title: item.title,
+    type: item.type,
+    status: 'plan_to_watch',
+    ...optionalYear(item.year),
+    ...optionalCover(item.cover_image),
+    ...optionalTotal(item.progress_total),
+    ...(item.season ? { season: item.season } : {}),
+    external_source: item.external_source,
+    external_id: item.external_id,
   }
 }

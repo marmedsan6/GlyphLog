@@ -7,6 +7,7 @@ import { EntryDetailPage } from './entry-detail.page'
 import * as entryService from '@/services/entry.service'
 import { createTestQueryClient } from '@/test/create-test-query-client'
 import { Toaster } from '@/components/ui/toaster'
+import { emptyDetails } from '@/test/entry-details'
 import type { EntryResponse } from '@/types'
 
 vi.mock('@/services/entry.service')
@@ -74,6 +75,7 @@ describe('EntryDetailPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockGetEntry.mockResolvedValue(makeEntry())
+    vi.mocked(entryService.getEntryDetails).mockResolvedValue(emptyDetails())
   })
 
   async function loadPage(overrides: Partial<EntryResponse> = {}) {
@@ -92,7 +94,7 @@ describe('EntryDetailPage', () => {
     expect(screen.getByLabelText('Progreso')).toHaveValue('17')
     expect(screen.getByLabelText('Tu nota')).toHaveValue('9,5')
     expect(screen.getByLabelText('Notas privadas')).toHaveValue('Notas de prueba')
-    expect(screen.getByText('1999')).toBeInTheDocument()
+    expect(screen.getByText('Anime · Viendo · 1999')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument()
   })
 
@@ -231,21 +233,21 @@ describe('EntryDetailPage', () => {
   })
 
   it('shows the season of an anime with its year', async () => {
-    renderPage('/entries/entry-1', { season: 'fall', year: 2026 })
+    renderPage('/entries/entry-1?tab=datos', { season: 'fall', year: 2026 })
 
     const label = await screen.findByText('Temporada')
     expect(label.parentElement).toHaveTextContent('Otoño 2026')
   })
 
   it('shows a dash when an anime has no season', async () => {
-    renderPage('/entries/entry-1', { season: null })
+    renderPage('/entries/entry-1?tab=datos', { season: null })
 
     const label = await screen.findByText('Temporada')
     expect(label.parentElement).toHaveTextContent('—')
   })
 
   it('does not show the season block for a manga', async () => {
-    renderPage('/entries/entry-1', { type: 'manga', title: 'Berserk' })
+    renderPage('/entries/entry-1?tab=datos', { type: 'manga', title: 'Berserk' })
 
     await screen.findByRole('heading', { level: 1, name: 'Berserk' })
     expect(screen.queryByText('Temporada')).not.toBeInTheDocument()
