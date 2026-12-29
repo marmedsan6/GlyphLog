@@ -11,7 +11,7 @@ test.describe('Recuperar la cuenta', () => {
     // ARRANGE — el código se copia a mano: en minúsculas y con espacios
     const user = await registerTestUser(page);
     await page.context().clearCookies();
-    const typedByHand = user.recoveryCode.toLowerCase().replaceAll('-', ' ');
+    const typedByHand = user.recoveryCode.toLowerCase().replace(/-/g, ' ');
     const recoverPage = new RecoverPage(page);
 
     // ACT — se llega desde el acceso
