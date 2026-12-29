@@ -1,5 +1,5 @@
 import { Suspense, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Bot, ChevronDown, Compass, House, Library, LogOut, Menu, Plus, User } from 'lucide-react'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { PageSkeleton } from '@/components/shared/page-skeleton'
@@ -156,6 +156,8 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
 
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
+  const { pathname } = useLocation()
+  const isLibrary = pathname === '/collection' || pathname.startsWith('/entries/')
 
   return (
     <div className="min-h-screen bg-background">
@@ -218,7 +220,7 @@ export function AppLayout() {
 
       {/* Widget de chat flotante: visible en todas las páginas protegidas
           salvo que el servidor no tenga modelo (VITE_ENABLE_GLYPHAI=false). */}
-      {env.glyphaiEnabled && <ChatWidget />}
+      {env.glyphaiEnabled && <ChatWidget hiddenOnMobile={isLibrary} />}
     </div>
   )
 }

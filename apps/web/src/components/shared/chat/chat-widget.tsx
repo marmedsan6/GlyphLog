@@ -1,12 +1,18 @@
 import { lazy, Suspense, useState } from 'react'
 import { Bot, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 const ChatWidgetPanel = lazy(async () => ({
   default: (await import('./chat-widget-panel')).ChatWidgetPanel,
 }))
 
-export function ChatWidget() {
+interface ChatWidgetProps {
+  // En el móvil el botón taparía las acciones de la página; GlyphAI sigue en el menú.
+  hiddenOnMobile?: boolean
+}
+
+export function ChatWidget({ hiddenOnMobile = false }: ChatWidgetProps) {
   const [hasOpened, setHasOpened] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
 
@@ -20,13 +26,14 @@ export function ChatWidget() {
       <Button
         onClick={toggle}
         size="icon"
-        className={
+        className={cn(
+          'fixed right-6 z-50 h-12 w-12 rounded-full shadow-lg',
           // En dev, el botón de TanStack Query DevTools ocupa bottom-right:
           // subimos el chat para que no se solapen.
-          import.meta.env.DEV
-            ? 'fixed bottom-20 right-6 z-50 h-12 w-12 rounded-full shadow-lg'
-            : 'fixed bottom-6 right-6 z-50 h-12 w-12 rounded-full shadow-lg'
-        }
+          import.meta.env.DEV ? 'bottom-20' : 'bottom-6',
+          // Abierto sigue a la vista: es también el botón de cerrar.
+          hiddenOnMobile && !isOpen && 'max-sm:hidden'
+        )}
         aria-label={isOpen ? 'Cerrar chat GlyphAI' : 'Abrir chat GlyphAI'}
         aria-expanded={isOpen}
       >
