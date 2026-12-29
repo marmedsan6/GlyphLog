@@ -294,11 +294,11 @@ impl IgdbClient {
         if self.client_id.is_empty() || self.client_secret.is_empty() {
             return Some(Vec::new());
         }
-        // Se conserva la consulta Apicalypse literal de FastAPI.
         let body = format!(
-            "fields name,slug,first_release_date,genres.name,cover.image_id; search \"{query}\"; limit 5; where version_parent = null;"
+            "fields name,slug,first_release_date,genres.name,cover.image_id,total_rating_count; search \"{query}\"; limit 5; where version_parent = null;"
         );
-        let data = self.query(http, &self.games_url, body).await?;
+        let mut data = self.query(http, &self.games_url, body).await?;
+        prefer_known_homonyms(&mut data);
         data.iter().map(parse_igdb).collect()
     }
 
@@ -347,6 +347,22 @@ impl IgdbClient {
             return None;
         }
         response.json().await.ok()
+    }
+}
+
+/// IGDB puede listar un juego de aficionados antes que el original del mismo nombre. Entre
+/// títulos iguales va primero el más valorado; el resto del orden no cambia.
+fn prefer_known_homonyms(games: &mut [Value]) {
+    let votes = |game: &Value| game["total_rating_count"].as_u64().unwrap_or(0);
+    let title = |game: &Value| game["name"].as_str().map(normalize_title);
+    for first in 0..games.len() {
+        for other in first + 1..games.len() {
+            if title(&games[first]) == title(&games[other])
+                && votes(&games[other]) > votes(&games[first])
+            {
+                games.swap(first, other);
+            }
+        }
     }
 }
 
@@ -573,6 +589,22 @@ mod tests {
         assert_eq!(results[0].season, None);
         assert_eq!(results[1].season, None);
         assert_eq!(results[1].external_id, None);
+    }
+
+    #[test]
+    fn the_best_known_of_several_homonyms_goes_first() {
+        let mut games = vec![
+            json!({"id": 1, "name": "Hollow Knight"}),
+            json!({"id": 2, "name": "Hollow Knight: Silksong", "total_rating_count": 900}),
+            json!({"id": 3, "name": "Hollow Knight", "total_rating_count": 2}),
+            json!({"id": 4, "name": "Hollow Knight", "total_rating_count": 1500}),
+        ];
+        prefer_known_homonyms(&mut games);
+        let ids: Vec<_> = games
+            .iter()
+            .map(|game| game["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(ids, [4, 2, 3, 1]);
     }
 
     #[tokio::test]
