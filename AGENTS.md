@@ -9,7 +9,7 @@ Aplicación web personal de Mario para registrar y seguir animes, mangas y video
 | Ruta | Qué es |
 |---|---|
 | `apps/api-rust` | **Backend activo**: Rust, Axum, SQLx. Todo endpoint nuevo va aquí |
-| `apps/api` | Backend anterior (FastAPI). Sigue siendo el dueño del esquema: los modelos y las migraciones de Alembic se hacen aquí |
+| `apps/api` | Backend anterior, sin uso. Se borra en la próxima PR. No escribas código nuevo ahí; el esquema es de `apps/api-rust/migrations` |
 | `apps/web` | Frontend: React 18, Vite, TypeScript, Tailwind, shadcn/ui |
 | `apps/mcp`, `apps/cli`, `packages/api-client` | Servidor MCP, CLI `glyphlog` y cliente HTTP que comparten |
 | `apps/extension` | Extensión de navegador (WXT) |
@@ -34,9 +34,7 @@ El estado del código manda sobre los documentos: si uno lo contradice, dilo.
 
 ## Código
 
-**Backend (Rust).** Las rutas (`http.rs`) validan y delegan en `*_service.rs`, que tiene la lógica de negocio. El SQL va en `*_repository.rs` (única excepción: `ai_quota.rs`). Los errores HTTP dicen qué falló y, si se puede, por qué.
-
-**Backend (Python, `apps/api`).** Mismo reparto: router → service → repository. Type hints en todas las funciones y schemas Pydantic en toda entrada y salida. Los modelos SQLAlchemy solo definen el esquema. Las migraciones son de Alembic y reversibles.
+**Backend (Rust, `apps/api-rust`).** Las rutas (`http.rs`) validan y delegan en `*_service.rs`, que tiene la lógica de negocio. El SQL va en `*_repository.rs` (única excepción: `ai_quota.rs`). Los errores HTTP dicen qué falló y, si se puede, por qué. Cada ruta se registra con `routes!` en `http.rs`: de ahí salen el contrato y `tests/openapi.rs`. Tras cambiar el contrato, `pnpm --filter web generate-types` regenera `apps/web/openapi.json` y `api.d.ts` (ADR-028). Una migración nueva es `apps/api-rust/migrations/NNNN_nombre.up.sql` con su `.down.sql`; se aplica con `glyphlog-api-rust --migrate` y el servidor no migra al arrancar (ADR-027).
 
 **Frontend (`apps/web/src/`).**
 - `components/ui/` es shadcn: no se modifica directamente. Lo del dominio va en `components/shared/`.
@@ -54,11 +52,10 @@ El estado del código manda sobre los documentos: si uno lo contradice, dilo.
 | Web | `pnpm --filter web lint`, `pnpm --filter web typecheck` |
 | Tests de la web | `NODE_OPTIONS=--no-experimental-webstorage pnpm --filter web test` (Node 26 rompe jsdom sin esa opción) |
 | Backend Rust | `cd apps/api-rust && cargo test --quiet`, o en Docker `bash scripts/migration/cargo.sh test --locked --manifest-path apps/api-rust/Cargo.toml` |
-| Backend Python | `cd apps/api && uv run ruff check app/` y `uv run pytest` (necesita PostgreSQL en `localhost:5432`) |
 | MCP y CLI | `pnpm --filter ./apps/mcp typecheck`, `pnpm --filter ./apps/mcp test`, `pnpm --filter ./apps/cli test` |
 | Stack local | `docker compose build && docker compose run --rm migrations && docker compose up -d` |
 
-Prioridad al escribir tests: lógica de negocio, luego hooks, componentes y E2E. En el backend: services, repositories y routers. No hacen falta tests de componentes sin lógica, del código generado ni de constantes.
+Prioridad al escribir tests: lógica de negocio, luego hooks, componentes y E2E. En el backend: services, repositories y `http.rs`. No hacen falta tests de componentes sin lógica, del código generado ni de constantes.
 
 ## Producción (`pod02`)
 
@@ -80,7 +77,7 @@ Explica las decisiones técnicas para que Mario aprenda del código:
 
 1. **El porqué.** Antes de un cambio arquitectónico o un patrón nuevo, explica las alternativas evaluadas (por ejemplo, Zustand o Context, Decimal o Float) y por qué eliges una.
 2. **El flujo.** Explica de forma concisa cómo viajan los datos por las capas (ruta → service → repository → BD).
-3. **La calidad.** Explica cómo se usan en la industria los tests y los informes de calidad (Vitest, pytest, `cargo test`, SonarQube) para reducir riesgos en producción.
+3. **La calidad.** Explica cómo se usan en la industria los tests y los informes de calidad (Vitest, `cargo test`, SonarQube) para reducir riesgos en producción.
 
 ## Herramientas
 

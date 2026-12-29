@@ -4,9 +4,9 @@
 
 | Herramienta | Rol |
 |---|---|
-| PostgreSQL | Motor de base de datos relacional |
-| SQLAlchemy 2.x | ORM para definir modelos y ejecutar queries en Python |
-| Alembic | Gestión de migraciones incrementales del esquema |
+| PostgreSQL 15 | Motor de base de datos relacional, con enums nativos y `pg_trgm` |
+| SQLx 0.8 | Acceso tipado desde Rust, sin ORM ni modelos generados |
+| Migraciones SQL de sqlx | Cambios de esquema embebidos en el binario (ADR-027) |
 
 ---
 
@@ -40,6 +40,10 @@ erDiagram
         progress_unit progress_unit "NULL"
         DECIMAL progress_total "NULL"
         DECIMAL current_progress "NULL"
+        JSON genres "NULL"
+        VARCHAR season "NULL"
+        VARCHAR external_source "NULL"
+        VARCHAR external_id "NULL"
         TIMESTAMP created_at
         TIMESTAMP updated_at
     }
@@ -70,6 +74,7 @@ erDiagram
         UUID conversation_id FK
         VARCHAR role
         TEXT content
+        JSON metadata "NULL"
         TIMESTAMP created_at
     }
 
@@ -78,11 +83,32 @@ erDiagram
         UUID user_id FK
         VARCHAR device_name
         VARCHAR token_hash UK
+        VARCHAR scope
+        VARCHAR pairing_code UK "NULL"
+        TIMESTAMP pairing_expires_at "NULL"
         TIMESTAMP last_used_at "NULL"
         TIMESTAMP expires_at
-        BOOLEAN revoked
+        BOOLEAN is_revoked
         TIMESTAMP created_at
         TIMESTAMP updated_at
+    }
+
+    ai_usage {
+        UUID id PK
+        UUID user_id FK
+        VARCHAR kind
+        TIMESTAMP created_at
+    }
+
+    ai_calls {
+        UUID id PK
+        UUID user_id FK "NULL"
+        VARCHAR kind
+        VARCHAR model
+        BIGINT input_tokens
+        BIGINT output_tokens
+        NUMERIC cost_usd
+        TIMESTAMP created_at
     }
 
     users ||--o{ entries : "tiene"
@@ -90,6 +116,8 @@ erDiagram
     users ||--o{ conversations : "chats"
     conversations ||--o{ chat_messages : "mensajes"
     users ||--o{ device_tokens : "empareja"
+    users ||--o{ ai_usage : "cuota"
+    users ||--o{ ai_calls : "gasto"
 ```
 
 ---
@@ -102,8 +130,8 @@ Almacena las cuentas de usuario. Admite registro/login local y login social (Goo
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
-| `id` | `UUID` | PK, default `uuid4()` | Identificador único del usuario |
-| `email` | `VARCHAR(255)` | NOT NULL, UNIQUE, INDEX | Dirección de email, usada como identificador de login |
+| `id` | `UUID` | PK | Identificador único del usuario |
+| `email` | `VARCHAR(255)` | NOT NULL, UNIQUE INDEX | Dirección de email, usada como identificador de login |
 | `hashed_password` | `VARCHAR(255)` | NULL | Contraseña hasheada con bcrypt (NULL para usuarios OAuth) |
 | `provider` | `VARCHAR(20)` | NOT NULL, default `'local'` | Proveedor de identidad: `'local'`, `'google'`, etc. |
 | `provider_id` | `VARCHAR(255)` | NULL | ID único en el proveedor OAuth (`sub` de Google) |
@@ -115,11 +143,11 @@ Almacena las cuentas de usuario. Admite registro/login local y login social (Goo
 
 ### `entries`
 
-Almacena cada ítem registrado en la colección de un usuario (anime, manga o videojuego), con su configuración de progreso.
+Almacena cada ítem registrado en la colección de un usuario (anime, manga o videojuego), con su configuración de progreso y el enlace al catálogo externo.
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
-| `id` | `UUID` | PK, default `uuid4()` | Identificador único |
+| `id` | `UUID` | PK | Identificador único |
 | `user_id` | `UUID` | NOT NULL, FK → `users.id` ON DELETE CASCADE | Usuario propietario |
 | `title` | `VARCHAR(500)` | NOT NULL | Título del anime, manga o videojuego |
 | `type` | `entry_type` (enum) | NOT NULL | `anime`, `manga` o `game` |
@@ -130,7 +158,11 @@ Almacena cada ítem registrado en la colección de un usuario (anime, manga o vi
 | `cover_image` | `VARCHAR(500)` | NULL | Ruta relativa de la portada |
 | `progress_unit` | `progress_unit` (enum) | NULL | Unidad de progreso (derivada del tipo, ADR-009) |
 | `progress_total` | `NUMERIC(10,2)` | NULL, CHECK `>= 0` | Total objetivo de progreso |
-| `current_progress` | `NUMERIC(10,2)` | NULL, CHECK `>= 0` | Progreso actual |
+| `current_progress` | `NUMERIC(10,2)` | NULL, CHECK `>= 0` y `<= progress_total` | Progreso actual |
+| `genres` | `JSON` | NULL | Géneros que devuelve el catálogo |
+| `season` | `VARCHAR(6)` | NULL, solo `anime`, CHECK `winter`, `spring`, `summer` o `fall` | Temporada de emisión |
+| `external_source` | `VARCHAR(10)` | NULL, CHECK `anilist` o `igdb`, en pareja con `external_id` | Catálogo de origen |
+| `external_id` | `VARCHAR(32)` | NULL, en pareja con `external_source` | Identificador en el catálogo |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Fecha de creación |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Última modificación |
 
@@ -140,20 +172,20 @@ Historial inmutable de cambios de progreso (ADR-008). Cada evento documenta el v
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
-| `id` | `UUID` | PK, default `uuid4()` | Identificador único |
+| `id` | `UUID` | PK | Identificador único |
 | `entry_id` | `UUID` | NOT NULL, FK → `entries.id` ON DELETE CASCADE | Entrada asociada |
 | `previous_value` | `NUMERIC(10,2)` | NULL | Valor previo al evento |
 | `current_value` | `NUMERIC(10,2)` | NOT NULL | Valor posterior al evento |
 | `unit` | `progress_unit` (enum) | NOT NULL | Unidad del evento |
 | `recorded_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Momento del evento |
-| `note` | `TEXT` | NULL | Nota opcional (motivo de reset) |
-| `source` | `VARCHAR(50)` | NOT NULL, default `'web'` | Origen: `web`, `browser_extension`, `import`, etc. |
+| `note` | `TEXT` | NULL | Nota opcional (motivo del reset) |
+| `source` | `VARCHAR(50)` | NOT NULL | Origen: `web`, `browser_extension`, `assistant` o `glyphai` |
 | `event_type` | `progress_event_type` (enum) | NOT NULL | `update` o `reset` |
 | `user_id` | `UUID` | NULL, FK → `users.id` ON DELETE SET NULL | Usuario que registró el evento |
 
 ### `conversations` y `chat_messages`
 
-Persistencia de conversaciones de GlyphAI (issue #45). El mensaje `system` no se persiste: se reconstruye en cada request con el contexto RAG.
+Persistencia de conversaciones de GlyphAI (issue #45). El mensaje `system` no se persiste: se reconstruye en cada petición con el contexto RAG.
 
 | Tabla | Columna | Tipo | Descripción |
 |---|---|---|---|
@@ -162,12 +194,13 @@ Persistencia de conversaciones de GlyphAI (issue #45). El mensaje `system` no se
 | | `title` | `VARCHAR(255)` | Título auto-generado |
 | `chat_messages` | `id` | `UUID` PK | Identificador del mensaje |
 | | `conversation_id` | `UUID` FK → `conversations.id` | Hilo asociado |
-| | `role` | `VARCHAR` | `user` o `assistant` |
+| | `role` | `VARCHAR(10)` | `user` o `assistant` |
 | | `content` | `TEXT` | Contenido del mensaje |
+| | `metadata` | `JSON` | Datos del mensaje, como las propuestas pendientes (ADR-023) |
 
 ### `device_tokens`
 
-Tokens de acceso limitado para dispositivos externos (extensión Chrome, ADR-011). El token se almacena hasheado (SHA-256) y solo se muestra en texto plano una vez durante la activación.
+Tokens de acceso limitado para dispositivos externos (extensión Chrome y MCP, ADR-011). El token se almacena hasheado (SHA-256) y solo se muestra en texto plano una vez durante la activación.
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
@@ -175,9 +208,30 @@ Tokens de acceso limitado para dispositivos externos (extensión Chrome, ADR-011
 | `user_id` | `UUID` | FK → `users.id` ON DELETE CASCADE | Propietario |
 | `device_name` | `VARCHAR(50)` | NOT NULL | Nombre descriptivo |
 | `token_hash` | `VARCHAR(64)` | NOT NULL, UNIQUE | SHA-256 del token (nunca el token plano) |
+| `scope` | `VARCHAR(20)` | NOT NULL, default `'companion'` | `companion` (extensión) o `assistant` (MCP) |
+| `pairing_code` | `VARCHAR(10)` | NULL, UNIQUE parcial | Código temporal del emparejamiento |
+| `pairing_expires_at` | `TIMESTAMPTZ` | NULL | Caducidad del código de emparejamiento |
 | `last_used_at` | `TIMESTAMPTZ` | NULL | Último uso |
-| `expires_at` | `TIMESTAMPTZ` | NOT NULL | Expiración (90 días, renovable con uso) |
-| `revoked` | `BOOLEAN` | NOT NULL | Si fue revocado manualmente |
+| `expires_at` | `TIMESTAMPTZ` | NOT NULL | Expiración (90 días, renovable con el uso) |
+| `is_revoked` | `BOOLEAN` | NOT NULL | Si fue revocado manualmente |
+| `created_at`, `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Alta y última modificación |
+
+### `ai_usage` y `ai_calls`
+
+Control del gasto de GlyphAI (ADR-025).
+
+| Tabla | Columna | Tipo | Descripción |
+|---|---|---|---|
+| `ai_usage` | `id` | `UUID` PK | Identificador del consumo |
+| | `user_id` | `UUID` FK → `users.id` ON DELETE CASCADE | Usuario que consume |
+| | `kind` | `VARCHAR(30)` | Tipo de llamada |
+| | `created_at` | `TIMESTAMPTZ` | Momento del consumo |
+| `ai_calls` | `id` | `UUID` PK | Identificador de la llamada |
+| | `user_id` | `UUID` FK → `users.id` ON DELETE SET NULL | Usuario (NULL si la cuenta desaparece) |
+| | `kind` | `VARCHAR(30)` | Tipo de llamada |
+| | `model` | `VARCHAR` | Modelo empleado |
+| | `input_tokens`, `output_tokens` | `BIGINT` | Tokens consumidos |
+| | `cost_usd` | `NUMERIC` | Coste calculado de la llamada |
 
 ---
 
@@ -226,42 +280,50 @@ Tokens de acceso limitado para dispositivos externos (extensión Chrome, ADR-011
 | `users` | `ix_users_email` | `email` | UNIQUE INDEX | Lookup en login |
 | `users` | `ix_users_provider_provider_id` | `provider`, `provider_id` | UNIQUE PARTIAL INDEX | Unicidad de cuentas OAuth (`provider_id IS NOT NULL`) |
 | `users` | `ix_users_username_lower` | `lower(username)` | UNIQUE INDEX | Unicidad case-insensitive del username |
-| `entries` | `uq_entries_user_title_type` | `user_id`, `title`, `type` | UNIQUE CONSTRAINT | Evita duplicados del mismo tipo |
+| `entries` | `uq_entries_user_title_type` | `user_id`, `title`, `type` | UNIQUE INDEX | Evita duplicados del mismo tipo |
+| `entries` | `ix_entries_title_trigram` | `title` | GIN (`pg_trgm`) | Búsqueda por similitud de título |
 | `entries` | `ix_entries_user_id_created_at` | `user_id`, `created_at` | COMPOSITE INDEX | Listados paginados ordenados por fecha |
-| `entries` | `ix_entries_user_id` | `user_id` | INDEX | Búsquedas por usuario |
-| `progress_events` | `ix_progress_events_entry_id_recorded_at` | `entry_id`, `recorded_at` | COMPOSITE INDEX | Historial ordenado y detección rápida de historial |
+| `entries` | `ix_entries_user_type_created` | `user_id`, `type`, `created_at` | COMPOSITE INDEX | Listados filtrados por tipo |
+| `entries` | `ix_entries_user_title_lower` | `user_id`, `lower(title)` | COMPOSITE INDEX | Búsqueda y orden por título |
+| `entries` | `ix_entries_user_rating` | `user_id`, `rating` | PARTIAL INDEX | Orden por nota (`rating IS NOT NULL`) |
+| `entries` | `ix_entries_user_id` | `user_id` | INDEX | Acceso por usuario |
+| `progress_events` | `ix_progress_events_entry_id_recorded_at` | `entry_id`, `recorded_at` | COMPOSITE INDEX | Historial ordenado |
+| `device_tokens` | `device_tokens_token_hash_key` | `token_hash` | UNIQUE | Un token por dispositivo |
+| `device_tokens` | `ix_device_tokens_pairing_code` | `pairing_code` | UNIQUE PARTIAL INDEX | Un código de emparejamiento vivo |
+| `device_tokens` | `ix_device_tokens_user_id` | `user_id` | INDEX | Listado de dispositivos |
+| `conversations` | `ix_conversations_user_id` | `user_id` | INDEX | Listado de conversaciones |
+| `chat_messages` | `ix_chat_messages_conversation_id` | `conversation_id` | INDEX | Mensajes del hilo |
+| `ai_usage` | `ix_ai_usage_user_id_created_at` | `user_id`, `created_at` | COMPOSITE INDEX | Cuotas por ventana |
+| `ai_calls` | `ix_ai_calls_created_at` | `created_at` | INDEX | Gasto por periodo |
 
 ---
 
-## Estrategia de migraciones con Alembic
+## Migraciones
 
-Alembic gestiona los cambios de esquema de forma incremental. Cada cambio genera un archivo de migración versionado que puede aplicarse hacia adelante (`upgrade`) o deshacerse (`downgrade`).
+Las migraciones son archivos SQL en `apps/api-rust/migrations/`, con un `.up.sql` y un `.down.sql` por versión (`0001_baseline`, `0002_…`). `sqlx::migrate!()` las embebe en el binario, así que la imagen que despliega el esquema es la misma que ejecuta la API (ADR-027).
 
 ### Comandos principales
 
 ```bash
-# Desde apps/api/
+# Aplica las migraciones pendientes; no arranca el servidor ni migra al arrancar
+cargo run --manifest-path apps/api-rust/Cargo.toml -- --migrate
 
-# Generar una nueva migración automáticamente comparando modelos con el esquema actual
-alembic revision --autogenerate -m "descripcion_corta_del_cambio"
+# Deshace la última migración aplicada; se niega con la foto inicial
+cargo run --manifest-path apps/api-rust/Cargo.toml -- --migrate-revert
 
-# Aplicar todas las migraciones pendientes
-alembic upgrade head
-
-# Deshacer la última migración
-alembic downgrade -1
-
-# Ver el historial de migraciones
-alembic history --verbose
-
-# Ver la revisión actual aplicada en la BD
-alembic current
+# En el stack local, con la imagen ya construida
+docker compose build && docker compose run --rm migrations && docker compose up -d
 ```
+
+Una base creada con Alembic se adopta si está en la revisión `f8c4e6a1b3d5`: se compara el catálogo con la referencia de la foto inicial, se registra el checksum sin ejecutarla y se conserva `alembic_version`. Cualquier otro estado aborta con el nombre del objeto que falta o sobra.
 
 ### Convención de nombres
 
-El mensaje de revisión debe ser descriptivo y en `snake_case`: `add_status_column_to_entries`. Alembic genera el nombre del archivo con formato `<timestamp>_<mensaje>.py`.
+`NNNN_nombre_en_snake_case`: `0002_add_status_column_to_entries`. El `.down.sql` revierte exactamente lo que aplica el `.up.sql`.
 
-### Regla importante
+### Reglas
 
-Nunca modificar manualmente una migración ya aplicada en producción. Si se necesita corregir un error, generar una nueva migración que aplique la corrección.
+- Nunca modificar una migración ya aplicada en producción. Si hay que corregir algo, se añade una nueva.
+- El servidor no migra al arrancar: el despliegue lanza `--migrate` antes de sustituir la API, y un fallo deja la versión anterior en marcha.
+- La reversión de un despliegue es, si el esquema cambió, `--migrate-revert` con la imagen nueva y después la imagen anterior de Rust.
+- `apps/api-rust/tests/migrations.rs` crea bases desechables y comprueba la subida desde cero, la adopción de Alembic, el rechazo de un catálogo divergente y la negativa a deshacer la foto inicial.

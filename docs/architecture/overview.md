@@ -6,7 +6,7 @@ GlyphLog sigue una arquitectura **cliente-servidor desacoplada**. El frontend es
 
 Además de la SPA y la API, el monorepo incluye una **extensión de Chrome** (`apps/extension`, GlyphLog Companion) que consume la API autenticándose con device tokens.
 
-Para el desarrollo local, **Docker Compose** levanta PostgreSQL; frontend y backend corren directamente en el host con sus servidores de desarrollo nativos.
+Para el desarrollo local, **Docker Compose** levanta PostgreSQL, la API y Vite; la web también puede correr en el host con `pnpm --filter web dev`.
 
 ---
 
@@ -21,18 +21,18 @@ graph TD
 
     subgraph Monorepo["Monorepo — Turborepo"]
         Web["apps/web\nReact 18 + Vite + TypeScript"]
-        API["apps/api\nFastAPI + Python 3.11+"]
+        API["apps/api-rust\nRust + Axum + SQLx"]
     end
 
     subgraph Infraestructura
-        DB[("PostgreSQL")]
+        DB[("PostgreSQL 15")]
         Docker["Docker Compose\n(desarrollo local)"]
     end
 
     Browser -->|HTTP / JSON| API
     Extension -->|device token| API
     Web -->|build| Browser
-    API -->|SQLAlchemy ORM| DB
+    API -->|SQLx| DB
     Docker -->|provisiona| DB
     Turborepo -->|orquesta| Web
     Turborepo -->|orquesta| API
@@ -45,10 +45,10 @@ graph TD
 | Decisión | Alternativa considerada | Razón |
 |---|---|---|
 | SPA (React + Vite) | SSR con Next.js | App personal sin requisitos de SEO; despliegue estático simple. |
-| FastAPI | Django REST Framework, Express | Ecosistema Python, tipado con Pydantic, OpenAPI automático, asíncrono. |
-| PostgreSQL | SQLite, MySQL | Robustez relacional, enums y UUID, disponibilidad gratuita en Oracle Cloud. |
+| Rust + Axum + SQLx | FastAPI + SQLAlchemy, Express | Binario único sin runtime Python, SQL explícito en los repositorios y contrato OpenAPI generado desde el código (ADR-019, ADR-028). |
+| PostgreSQL | SQLite, MySQL | Robustez relacional, enums y UUID, y la misma base de datos en desarrollo y producción. |
 | Turborepo | Nx, scripts manuales | Cacheo de tareas, pipelines declarativos, DX sin complejidad. |
-| Docker Compose (solo dev) | Docker en producción | Simplifica el entorno local. Producción usa VM + Nginx + Cloudflare. |
+| Docker Compose (local y producción) | VM con servicios instalados a mano | Un único archivo por entorno, reproducible; producción en el mini PC con nginx y Cloudflare Tunnel. |
 | Router → Service → Repository | Queries en router | Separación de responsabilidades y testeabilidad (ADR-001/ADR-008). |
 
 ---
@@ -59,7 +59,7 @@ graph TD
 sequenceDiagram
     actor Usuario
     participant SPA as React SPA
-    participant API as FastAPI
+    participant API as API Rust
     participant DB as PostgreSQL
 
     Note over Usuario, DB: Flujo: Login
@@ -85,7 +85,7 @@ sequenceDiagram
 ## Principios de diseño
 
 - **Separación de responsabilidades**: el frontend no contiene lógica de negocio; el backend no genera HTML.
-- **Contrato explícito**: la API define tipos estrictos con Pydantic; el frontend los refleja con TypeScript (tipos OpenAPI regenerados).
+- **Contrato explícito**: la API define tipos estrictos con Serde y los publica como OpenAPI; el frontend los refleja con TypeScript (tipos OpenAPI regenerados).
 - **Sin over-engineering**: no se añaden abstracciones hasta que el problema concreto las justifica.
 - **Desplegable independientemente**: frontend y backend pueden desplegarse y escalarse por separado.
-- **Entorno reproducible**: cualquier desarrollador puede levantar el proyecto con `docker compose up` + `pnpm dev`.
+- **Entorno reproducible**: cualquier desarrollador levanta el proyecto con `docker compose build && docker compose run --rm migrations && docker compose up -d`.

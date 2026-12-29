@@ -14,8 +14,8 @@
 | [ADR-002](#adr-002) | Turborepo como gestor de monorepo                                       | Aceptada                | junio 2025  |
 | [ADR-003](#adr-003) | shadcn/ui como sistema de componentes                                   | Aceptada                | junio 2025  |
 | [ADR-004](#adr-004) | JWT en sessionStorage                                                   | Aceptada                | junio 2025  |
-| [ADR-005](#adr-005) | PyJWT en lugar de python-jose                                           | Aceptada                | junio 2025  |
-| [ADR-006](#adr-006) | Google OAuth con google-auth + SDK directo en frontend                  | Aceptada                | julio 2026  |
+| [ADR-005](#adr-005) | PyJWT en lugar de python-jose                                           | Sustituida por ADR-019  | junio 2025  |
+| [ADR-006](#adr-006) | Google OAuth con google-auth + SDK directo en frontend                  | Sustituida en el backend por ADR-019 | julio 2026  |
 | [ADR-007](#adr-007) | Reicon para theme toggle + View Transitions API para transición de tema | Aceptada                | julio 2026  |
 | [ADR-008](#adr-008) | Seguimiento de progreso con unidades fijas y eventos inmutables         | Aceptada                | julio 2026  |
 | [ADR-009](#adr-009) | Unidades de progreso fijas y únicas por tipo de entrada                 | Aceptada                | julio 2026  |
@@ -192,7 +192,7 @@ Migrar a: access token en memoria + refresh token en `httpOnly` cookie gestionad
 ### PyJWT en lugar de python-jose
 
 **Fecha:** junio 2025
-**Estado:** Aceptada
+**Estado:** Sustituida por ADR-019
 
 #### Contexto
 
@@ -225,7 +225,7 @@ Usar **PyJWT** para la firma y verificación de tokens JWT.
 ### Google OAuth con `google-auth` (backend) y SDK directo en frontend
 
 **Fecha:** julio 2026
-**Estado:** Aceptada
+**Estado:** Sustituida en el backend por ADR-019
 
 #### Contexto
 
