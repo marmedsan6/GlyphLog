@@ -3,7 +3,7 @@ import { AppLayout } from './AppLayout';
 
 /**
  * Página de detalle de entrada /entries/:id (requiere autenticación).
- * Permite ver, editar y eliminar la entrada, y actualizar el progreso.
+ * Permite cambiar el seguimiento en el sitio, corregir los datos y eliminar la entrada.
  */
 export class EntryDetailPage extends AppLayout {
   constructor(page: Page) {
@@ -25,37 +25,41 @@ export class EntryDetailPage extends AppLayout {
     return this.page.getByTestId('delete-button');
   }
 
-  get updateProgressButton() {
-    return this.page.getByTestId('update-progress-button');
+  // Panel «Tu seguimiento»: todo se cambia en el sitio.
+  get tracking() {
+    return this.page.getByRole('region', { name: 'Tu seguimiento' });
   }
 
-  get progressValue() {
-    // El valor de progreso en modo lectura vive en el card de detalle.
-    // El modal de actualización también muestra el progreso, así que acotamos.
-    return this.page.locator('p.text-sm.font-medium', {
-      hasText: /\d+ \/ \d+ (episodios|capítulos|horas)/,
-    }).first();
+  get progressInput() {
+    return this.tracking.getByLabel('Progreso', { exact: true });
+  }
+
+  get increaseProgressButton() {
+    return this.tracking.getByRole('button', { name: 'Sumar progreso' });
+  }
+
+  get progressError() {
+    return this.tracking.getByRole('alert');
+  }
+
+  statusButton(label: string) {
+    return this.tracking.getByRole('button', { name: label, exact: true });
+  }
+
+  get ratingInput() {
+    return this.tracking.getByLabel('Tu nota', { exact: true });
+  }
+
+  get notesInput() {
+    return this.tracking.getByLabel('Notas privadas');
+  }
+
+  get undoButton() {
+    return this.page.getByRole('button', { name: 'Deshacer', exact: true });
   }
 
   get backButton() {
     return this.page.getByRole('button', { name: 'Volver' });
-  }
-
-  // Modal de actualización de progreso (UpdateProgressModal)
-  get updateProgressDialog() {
-    return this.page.getByRole('alertdialog', { name: 'Actualizar progreso' });
-  }
-
-  get progressValueInput() {
-    return this.updateProgressDialog.locator('#progress-value');
-  }
-
-  get saveProgressButton() {
-    return this.updateProgressDialog.getByRole('button', { name: 'Guardar progreso' });
-  }
-
-  get completeEntryPrompt() {
-    return this.updateProgressDialog.getByText('¿Completar entrada?');
   }
 
   // Diálogo de confirmación de eliminación
@@ -97,9 +101,9 @@ export class EntryDetailPage extends AppLayout {
     return this.resetProgressDialog.locator('#reset-reason');
   }
 
-  // Formulario de edición
+  // Formulario «Corregir datos»
   get editFormTitle() {
-    return this.page.getByRole('heading', { name: 'Editar entrada' });
+    return this.page.getByText('Corregir datos', { exact: true });
   }
 
   get titleInput() {
@@ -132,8 +136,9 @@ export class EntryDetailPage extends AppLayout {
     await this.saveChangesButton.click();
   }
 
-  async openUpdateProgress() {
-    await this.updateProgressButton.click();
+  async setProgress(value: string) {
+    await this.progressInput.fill(value);
+    await this.progressInput.press('Enter');
   }
 
   async openDeleteDialog() {

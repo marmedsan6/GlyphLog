@@ -72,13 +72,13 @@ export async function createEntryViaApi(
 
 /**
  * Crea N entradas vía API de forma secuencial y devuelve sus metadatos.
- * Útil para tests de paginación (límite por página = 15).
+ * Útil para probar las cargas por tandas de la colección.
  */
 export async function createEntriesViaApi(
   page: Page,
   token: string,
   count: number,
-  options: { type?: EntryType; titlePrefix?: string } = {}
+  options: { type?: EntryType; status?: EntryStatus; titlePrefix?: string } = {}
 ): Promise<CreatedEntry[]> {
   const type = options.type ?? 'anime';
   const prefix = options.titlePrefix ?? 'E2E Entry';
@@ -90,6 +90,7 @@ export async function createEntriesViaApi(
       await createEntryViaApi(page, token, {
         title: `${prefix} ${String(i).padStart(2, '0')}`,
         type,
+        status: options.status,
       })
     );
   }
@@ -120,6 +121,24 @@ export async function updateProgressViaApi(
     const body = await response.text();
     throw new Error(`Failed to update progress: ${response.status()} ${body}`);
   }
+}
+
+/** Lee una entrada vía API, para comprobar lo que de verdad se ha guardado. */
+export async function getEntryViaApi(
+  page: Page,
+  token: string,
+  entryId: string
+): Promise<{ status: EntryStatus; current_progress: number | null; notes: string | null }> {
+  const response = await page.request.get(`${API_BASE_URL}/entries/${entryId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!response.ok()) {
+    const body = await response.text();
+    throw new Error(`Failed to read entry: ${response.status()} ${body}`);
+  }
+
+  return response.json();
 }
 
 /**

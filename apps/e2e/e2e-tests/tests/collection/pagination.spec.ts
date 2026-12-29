@@ -4,37 +4,72 @@ import { createTestUserAndLogin } from '../../utils/auth-helper';
 import { createEntriesViaApi } from '../../utils/helpers';
 
 /**
- * Acceptance tests para la paginación de colección (RF-11).
- * Contrato: HUs del GitHub Project #2 — issue #8 (listar entradas) que exige
- * paginación cuando hay más de 15 entradas. Límite por página = 15 (useEntries).
+ * La colección carga por tandas: 6 en «Sigue por aquí» y 30 por sección plegable.
  */
 
-test.describe('Paginación de colección', () => {
-  test('should paginate when collection exceeds 15 entries', async ({ page }) => {
-    // ARRANGE — 16 entradas (2 páginas: 15 + 1)
+test.describe('Cargas de la colección', () => {
+  test('should show six entries in progress and the rest on demand', async ({ page }) => {
+    // ARRANGE
     const { token } = await createTestUserAndLogin(page);
-    await createEntriesViaApi(page, token, 16, { titlePrefix: 'E2E Page' });
+    await createEntriesViaApi(page, token, 8, { titlePrefix: 'E2E Curso' });
+
+    const collectionPage = new CollectionPage(page);
+    // Un enlace antiguo con página no debe romper nada.
+    await page.goto('/collection?page=2');
+
+    await expect(collectionPage.entryCount).toHaveText(/8 entradas/);
+    await expect(collectionPage.entryCards).toHaveCount(6);
+
+    // ACT
+    await collectionPage.showRemainingButton.click();
+
+    // ASSERT
+    await expect(collectionPage.entryCards).toHaveCount(8);
+    await expect(collectionPage.showRemainingButton).toHaveCount(0);
+  });
+
+  test('should load more in a long section and remember it folded', async ({ page }) => {
+    // ARRANGE — una sección con más de una tanda
+    const { token } = await createTestUserAndLogin(page);
+    await createEntriesViaApi(page, token, 31, { titlePrefix: 'E2E Fin', status: 'completed' });
+
+    const collectionPage = new CollectionPage(page);
+    await collectionPage.navigate();
+    await expect(collectionPage.entryCards).toHaveCount(30);
+
+    // ACT
+    await collectionPage.showMoreButton.click();
+    await expect(collectionPage.entryCards).toHaveCount(31);
+
+    // ACT — plegar y recargar
+    await collectionPage.sectionToggle('Completado').click();
+    await expect(collectionPage.entryCards).toHaveCount(0);
+    await page.reload();
+
+    // ASSERT
+    await expect(collectionPage.sectionToggle('Completado')).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    );
+    await expect(collectionPage.entryCards).toHaveCount(0);
+  });
+
+  test('should change the status of several entries at once', async ({ page }) => {
+    // ARRANGE
+    const { token } = await createTestUserAndLogin(page);
+    await createEntriesViaApi(page, token, 3, { titlePrefix: 'E2E Lote' });
 
     const collectionPage = new CollectionPage(page);
     await collectionPage.navigate();
 
-    // ASSERT — contador y paginación visibles
-    await expect(collectionPage.entryCount).toHaveText(/16 entradas/);
-    await expect(collectionPage.pagination).toBeVisible();
-    await expect(collectionPage.entryCards).toHaveCount(15);
+    // ACT
+    await page.getByRole('button', { name: 'Seleccionar' }).click();
+    await page.getByRole('checkbox', { name: 'E2E Lote 01' }).click();
+    await page.getByRole('checkbox', { name: 'E2E Lote 02' }).click();
+    await page.getByLabel('Cambiar el estado de las seleccionadas').selectOption('on_hold');
 
-    // ACT — ir a la página 2
-    await collectionPage.nextPageButton.click();
-
-    // ASSERT — solo 1 entrada en la página 2 y URL actualizada
-    await expect(page).toHaveURL(/page=2/);
-    await expect(collectionPage.entryCards).toHaveCount(1);
-
-    // ACT — volver a la página anterior
-    await collectionPage.previousPageButton.click();
-
-    // ASSERT — de nuevo 15 entradas en la página 1
-    await expect(page).toHaveURL(/page=1/);
-    await expect(collectionPage.entryCards).toHaveCount(15);
+    // ASSERT
+    await expect(collectionPage.sectionToggle('Pausado')).toHaveText(/2$/);
+    await expect(collectionPage.entryCards).toHaveCount(3);
   });
 });
