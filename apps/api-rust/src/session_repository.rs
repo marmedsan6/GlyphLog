@@ -123,7 +123,7 @@ pub(crate) async fn revoke_family(
     Ok(())
 }
 
-/// Borra las sesiones caducadas o revocadas hace más de un mes.
+/// Borra las sesiones caducadas o revocadas antes de la fecha que le pasen.
 ///
 /// Sin esto la tabla crece para siempre: cada renovación deja una fila rotada.
 pub(crate) async fn purge(pool: &PgPool, older_than: DateTime<Utc>) -> Result<u64, sqlx::Error> {

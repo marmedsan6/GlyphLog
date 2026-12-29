@@ -110,8 +110,11 @@ impl SessionService {
         if row.revoked_at.is_some() {
             return Err(expired_session());
         }
+        // Caducar no es robar: la señal de robo es `rotated_at` y la mira
+        // `replay`. Aquí solo se rechaza, porque cada fila guarda la caducidad
+        // que tenía al crearse: una pestaña congelada con un token viejo no
+        // debe tumbar la sesión buena de la misma familia.
         if row.expires_at <= now {
-            session_repository::revoke_family(pool, row.family_id, now).await?;
             return Err(expired_session());
         }
         if let Some(rotated_at) = row.rotated_at {

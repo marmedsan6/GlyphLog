@@ -9,7 +9,7 @@ import type { LoginRequest, LoginResponse, RegisterRequest, RegisterResponse } f
 const authClient = axios.create({ baseURL: env.apiUrl, withCredentials: true })
 
 /** Lo que se espera como mucho la renovación del token al arrancar. */
-const REFRESH_TIMEOUT_MS = 8000
+const REFRESH_TIMEOUT_MS = 5000
 
 export async function registerUser(data: RegisterRequest): Promise<RegisterResponse> {
   const response = await apiClient.post<RegisterResponse>('/auth/register', data)

@@ -43,6 +43,9 @@ services:
       - SECRET_KEY=your-super-secret-key-that-is-at-least-32-chars-long-for-dev
       - ALGORITHM=HS256
       - ACCESS_TOKEN_EXPIRE_MINUTES=60
+      # Este stack se sirve por http (también desde el móvil, por la IP de la
+      # red local): con `Secure` el navegador descarta la cookie de sesión.
+      - REFRESH_COOKIE_SECURE=false
       - ALLOWED_ORIGINS=["http://localhost:5173", "http://127.0.0.1:5173"]
       - RATE_LIMIT_REGISTER=100/minute
       - RATE_LIMIT_LOGIN=100/minute

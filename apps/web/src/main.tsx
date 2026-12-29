@@ -17,17 +17,20 @@ if (!rootElement) {
 // pierde. Antes de pintar se pregunta por la cookie de refresco `HttpOnly`: si
 // sigue valiendo, se entra sin pasar por la pantalla de acceso. Es una petición
 // corta; si falla (no había sesión o no hay red), la app arranca como invitada.
-async function bootstrap(): Promise<void> {
+//
+// El contenedor llega ya comprobado: el estrechamiento de `rootElement` no
+// viaja al cuerpo de una función.
+async function bootstrap(root: HTMLElement): Promise<void> {
   const token = await restoreSession()
   if (token) {
     useAuthStore.getState().login(token)
   }
 
-  createRoot(rootElement).render(
+  createRoot(root).render(
     <StrictMode>
       <App />
     </StrictMode>
   )
 }
 
-void bootstrap()
+void bootstrap(rootElement)

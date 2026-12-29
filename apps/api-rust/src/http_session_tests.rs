@@ -149,12 +149,53 @@ async fn renovar_devuelve_otro_token_y_otra_cookie() {
         renewed, cookie,
         "el token de refresco debe cambiar en cada uso"
     );
+    assert_eq!(
+        response
+            .headers()
+            .get(axum::http::header::CACHE_CONTROL)
+            .and_then(|value| value.to_str().ok()),
+        Some("no-store"),
+        "una respuesta con token no se cachea"
+    );
 
     let body: Value = response.json().await.unwrap();
     let access = body["access_token"].as_str().unwrap();
     // El token de acceso sirve de verdad contra una ruta protegida.
     let (status, _) = api.get("/api/v1/users/me", access).await;
     assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn un_token_caducado_no_tumba_la_sesion_buena_de_su_familia() {
+    use sha2::{Digest, Sha256};
+
+    let api = Api::start().await;
+    let (cookie, _) = register(&api, &format!("{}@example.com", uuid::Uuid::new_v4())).await;
+    let renewed = refresh(&api, &cookie).await;
+    assert_eq!(renewed.status(), StatusCode::OK);
+
+    // El token que se presentó queda atrás, rotado, y se le pone la caducidad en
+    // el pasado: es lo que le pasa a la pestaña que lleva días congelada.
+    let presented = cookie.trim_start_matches("glyphlog_refresh=");
+    let hash = Sha256::digest(presented.as_bytes()).to_vec();
+    sqlx::query(
+        "UPDATE auth_sessions SET expires_at = now() - interval '1 day' WHERE token_hash = $1",
+    )
+    .bind(&hash)
+    .execute(&api.db)
+    .await
+    .unwrap();
+
+    // Caducar no es robar: dice que no, pero no cierra la sesión de nadie.
+    assert_eq!(
+        refresh(&api, &cookie).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        refresh(&api, &refresh_cookie(&renewed)).await.status(),
+        StatusCode::OK,
+        "la sesión buena de la familia debe seguir viva"
+    );
 }
 
 #[tokio::test]

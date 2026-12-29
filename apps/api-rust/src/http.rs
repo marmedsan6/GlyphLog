@@ -333,6 +333,9 @@ async fn google(
 // en desarrollo sobre http.
 
 const REFRESH_COOKIE: &str = "glyphlog_refresh";
+
+/// Las respuestas de sesión llevan un token en el cuerpo: no se cachean.
+const NO_STORE: &str = "no-store";
 const REFRESH_PATH: &str = "/api/v1/auth";
 
 #[utoipa::path(
@@ -357,6 +360,7 @@ async fn refresh_token(
         .await?;
     let access = state.account.issue_token(user_id)?;
     let mut cookies = HeaderMap::new();
+    cookies.append(header::CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
     cookies.append(header::SET_COOKIE, refresh_cookie(&state, &token)?);
     Ok((cookies, Json(access)))
 }
@@ -378,6 +382,7 @@ async fn logout(
         state.sessions.end(&state.pool, &presented).await?;
     }
     let mut cookies = HeaderMap::new();
+    cookies.append(header::CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
     cookies.append(header::SET_COOKIE, cleared_cookie(&state)?);
     Ok((cookies, StatusCode::NO_CONTENT))
 }
@@ -392,6 +397,9 @@ async fn open_session(
         .start(&state.pool, user_id, user_agent(headers))
         .await?;
     let mut cookies = HeaderMap::new();
+    // La respuesta lleva un token en el cuerpo y una cookie de sesión: que no
+    // la guarde ninguna caché por el camino.
+    cookies.append(header::CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
     cookies.append(header::SET_COOKIE, refresh_cookie(state, &token)?);
     Ok(cookies)
 }
