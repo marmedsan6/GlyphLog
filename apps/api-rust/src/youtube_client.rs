@@ -257,3 +257,7 @@ fn timeout(key: &str, default_ms: u64) -> Result<Duration, ApiError> {
             }
         })
 }
+
+#[cfg(test)]
+#[path = "youtube_client_tests.rs"]
+mod tests;

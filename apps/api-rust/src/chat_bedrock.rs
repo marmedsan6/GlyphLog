@@ -265,3 +265,7 @@ impl Turn {
 fn text(value: &Value) -> Result<&str, LlmError> {
     value.as_str().ok_or(LlmError::MissingField)
 }
+
+#[cfg(test)]
+#[path = "chat_bedrock_tests.rs"]
+pub(crate) mod tests;

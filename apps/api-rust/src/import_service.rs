@@ -265,3 +265,7 @@ List content:
 {content}"
     )
 }
+
+#[cfg(test)]
+#[path = "import_service_tests.rs"]
+mod tests;

@@ -292,4 +292,30 @@ mod tests {
             assert_eq!(normalize_email(invalid), None);
         }
     }
+
+    #[test]
+    fn credentials_are_validated_and_the_email_is_lowercased() {
+        let parse = |email: &str, password: &str| {
+            Credentials::parse(
+                serde_json::json!({"email": email, "password": password}),
+                true,
+            )
+        };
+        let ok = parse("Test@Example.COM", &"a".repeat(8)).ok().unwrap();
+        assert_eq!(ok.email, "test@example.com");
+        assert!(parse("a@example.com", &"ñ".repeat(128)).is_ok());
+
+        for (email, password, expected) in [
+            ("sin-arroba", "contraseña-segura".to_owned(), "email"),
+            ("a@b", "contraseña-segura".to_owned(), "email"),
+            ("a@example.com", "a".repeat(7), "8 caracteres"),
+            ("a@example.com", "a".repeat(129), "128 caracteres"),
+            ("a@example.com", " ".repeat(10), "espacios"),
+        ] {
+            let Err(ApiError::Invalid(detail)) = parse(email, &password) else {
+                panic!("debe rechazar {email} / {} caracteres", password.len());
+            };
+            assert!(detail.contains(expected), "{detail}");
+        }
+    }
 }

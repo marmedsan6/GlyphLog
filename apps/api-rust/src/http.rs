@@ -1048,3 +1048,7 @@ mod discover_tests;
 #[cfg(test)]
 #[path = "home_http_tests.rs"]
 mod home_tests;
+
+#[cfg(test)]
+#[path = "http_api_tests.rs"]
+mod api_tests;

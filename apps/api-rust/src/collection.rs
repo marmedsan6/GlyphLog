@@ -991,4 +991,29 @@ mod tests {
         assert_eq!(ExternalSource::AniList.as_str(), "anilist");
         assert_eq!(ExternalSource::Igdb.as_str(), "igdb");
     }
+
+    #[test]
+    fn each_type_accepts_its_unit_and_only_hours_admit_decimals() {
+        for (kind, unit, total) in [
+            ("anime", "episodes", "12"),
+            ("manga", "chapters", "12"),
+            ("game", "hours", "12.5"),
+            ("game", "hours", ""),
+        ] {
+            let fields = [
+                ("title", "Obra"),
+                ("type", kind),
+                ("status", "watching"),
+                ("progress_unit", unit),
+                ("progress_total", total),
+            ];
+            let fields = fields
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect();
+            let entry = EntryCreate::parse(fields)
+                .unwrap_or_else(|error| panic!("{kind} {unit} {total}: {error:?}"));
+            assert_eq!(unit_label(entry.progress_unit), unit);
+        }
+    }
 }

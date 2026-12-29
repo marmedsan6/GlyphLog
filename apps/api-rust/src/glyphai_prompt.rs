@@ -115,4 +115,28 @@ mod tests {
         assert_eq!(context.matches('😀').count(), 11_900);
         assert!(!context.contains("Sin terminar"));
     }
+
+    #[test]
+    fn context_describes_each_entry_without_inventing_missing_fields() {
+        assert!(build(Vec::new()).contains("(El usuario aún no tiene entradas registradas.)"));
+
+        let mut full = entry("Frieren".into(), EntryStatus::Completed, 9);
+        full.genres = Some(vec!["Fantasy".into(), "Drama".into()].into());
+        full.year = Some(2023);
+        full.current_progress = Some(Decimal::from(5));
+        full.progress_total = Some(Decimal::from(28));
+        full.notes = Some("Obra maestra".into());
+        let mut bare = entry("Monster".into(), EntryStatus::OnHold, 0);
+        bare.rating = None;
+        let prompt = build(vec![bare, full]);
+        assert!(
+            prompt.contains(
+                "TU COLECCIÓN (2 entradas):\n\
+                 Frieren [anime] — completed, géneros: Fantasy, Drama, rating 9/10, año 2023, \
+                 progreso 5/28, notas: Obra maestra\n\
+                 Monster [anime] — on_hold\n\n"
+            ),
+            "{prompt}"
+        );
+    }
 }

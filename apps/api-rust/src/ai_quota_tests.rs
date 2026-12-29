@@ -1,7 +1,6 @@
 use super::*;
 
-// Estas pruebas comparten el gasto del mes en la misma base de datos.
-static DATABASE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+use crate::support_tests::SPEND as DATABASE;
 
 #[test]
 fn tells_how_many_seconds_to_wait() {

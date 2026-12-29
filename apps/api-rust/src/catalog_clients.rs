@@ -602,4 +602,151 @@ mod tests {
         assert!(serialized[0]["season"].is_null());
         assert_eq!(serialized[0]["source"], "IGDB");
     }
+
+    /// AniList que responde con los estados indicados, en orden, y repite el último.
+    async fn anilist_status(
+        responses: Vec<(u16, Option<&'static str>)>,
+    ) -> (AniListClient, Arc<StdMutex<usize>>) {
+        let hits = Arc::new(StdMutex::new(0));
+        let app = Router::new().route(
+            "/",
+            post({
+                let hits = hits.clone();
+                move || async move {
+                    let mut hits = hits.lock().unwrap();
+                    let (status, retry_after) = responses[(*hits).min(responses.len() - 1)];
+                    *hits += 1;
+                    let mut headers = axum::http::HeaderMap::new();
+                    if let Some(seconds) = retry_after {
+                        headers.insert("retry-after", seconds.parse().unwrap());
+                    }
+                    (
+                        axum::http::StatusCode::from_u16(status).unwrap(),
+                        headers,
+                        Json(json!({"data": {"Page": {"media": [{"title": {"romaji": "A"}}]}}})),
+                    )
+                }
+            }),
+        );
+        let url = serve(app).await;
+        (AniListClient { url }, hits)
+    }
+
+    #[tokio::test]
+    async fn anilist_retries_saturation_waiting_what_it_asks_and_then_gives_up() {
+        let (client, hits) = anilist_status(vec![(429, Some("1")), (200, None)]).await;
+        let start = Instant::now();
+        let results = client
+            .search(&Client::new(), "a", Some(EntryType::Anime))
+            .await;
+        assert_eq!(results.map(|results| results.len()), Some(1));
+        assert_eq!(*hits.lock().unwrap(), 2);
+        assert!(
+            start.elapsed() >= Duration::from_secs(1),
+            "respeta Retry-After"
+        );
+
+        for (status, attempts) in [(429, 3), (400, 1)] {
+            let (client, hits) = anilist_status(vec![(status, None)]).await;
+            let results = client
+                .search(&Client::new(), "a", Some(EntryType::Anime))
+                .await;
+            assert!(results.is_none(), "{status}");
+            assert_eq!(*hits.lock().unwrap(), attempts, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn anilist_errors_are_a_failure_and_not_an_empty_result() {
+        let (client, _) = anilist(json!({"errors": [{"message": "Too complex"}]})).await;
+        assert!(client.search(&Client::new(), "a", None).await.is_none());
+        let unreachable = AniListClient {
+            url: "http://127.0.0.1:9/".into(),
+        };
+        assert!(
+            unreachable
+                .search(&Client::new(), "a", None)
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn catalog_results_carry_title_year_cover_genres_and_total() {
+        let (client, _) = anilist(json!({"data": {
+            "anime": {"media": [{"title": {"english": "Frieren", "romaji": "Sousou no Frieren"},
+                "seasonYear": 2023, "episodes": 28, "genres": ["Drama"],
+                "coverImage": {"large": "https://s4.anilist.co/f.jpg"}}]},
+            "manga": {"media": [{"title": {"english": null, "romaji": "Berserk"},
+                "startDate": {"year": 1989}, "chapters": null}]}
+        }}))
+        .await;
+        let anilist = client.search(&Client::new(), "x", None).await.unwrap();
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post(|| async {
+                    Json(
+                        json!([{"name": "Hades", "slug": "hades", "first_release_date": 1600000000,
+                                 "genres": [{"name": "Indie"}], "cover": {"image_id": "abc"}}]),
+                    )
+                }),
+            );
+        let base = serve(app).await;
+        let igdb = IgdbClient::new(&base, format!("{base}/token"), "c".into(), "s".into())
+            .search(&Client::new(), "hades")
+            .await
+            .unwrap();
+        let results = serde_json::to_value([anilist, igdb].concat()).unwrap();
+        let fields = ["title", "year", "cover_image", "genres", "progress_total"];
+        let summary: Vec<Value> = results
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| fields.iter().map(|field| result[*field].clone()).collect())
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                json!([
+                    "Frieren",
+                    2023,
+                    "https://s4.anilist.co/f.jpg",
+                    ["Drama"],
+                    "28"
+                ]),
+                json!(["Berserk", 1989, null, [], null]),
+                json!([
+                    "Hades",
+                    2020,
+                    "https://images.igdb.com/igdb/image/upload/t_cover_big/abc.jpg",
+                    ["Indie"],
+                    null
+                ]),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn igdb_without_credentials_is_empty_and_its_errors_are_a_failure() {
+        let without = IgdbClient::new(
+            "http://127.0.0.1:9",
+            "http://127.0.0.1:9/token".into(),
+            String::new(),
+            String::new(),
+        );
+        let results = without.search(&Client::new(), "a").await;
+        assert_eq!(results.map(|results| results.len()), Some(0));
+        let unreachable = IgdbClient::new(
+            "http://127.0.0.1:9",
+            "http://127.0.0.1:9/token".into(),
+            "c".into(),
+            "s".into(),
+        );
+        assert!(unreachable.search(&Client::new(), "a").await.is_none());
+    }
 }

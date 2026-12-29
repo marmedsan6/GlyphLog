@@ -53,6 +53,8 @@ mod recommendation_service;
 mod season;
 mod stats_repository;
 mod stats_service;
+#[cfg(test)]
+mod support_tests;
 mod title_match;
 mod youtube_client;
 mod youtube_service;

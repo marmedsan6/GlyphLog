@@ -1,0 +1,520 @@
+//! GlyphAI: conversaciones, chat en streaming, herramientas y propuestas.
+
+use std::sync::Arc;
+
+use tokio::sync::OnceCell;
+
+use super::*;
+use crate::{
+    chat_bedrock::{
+        ToolCall,
+        tests::{says, scripted, uses},
+    },
+    conversation_repository, conversation_service,
+    entry_repository::EntryType,
+    error::ApiError,
+    external_search::{CatalogSettings, ExternalSearchService},
+    glyphai_input::ChatRequest,
+    glyphai_service, glyphai_tools,
+    support_tests::{SPEND, fake_llm},
+};
+
+const CONVERSATIONS: &str = "/api/v1/ai/conversations";
+
+fn conversation_path(id: impl std::fmt::Display) -> String {
+    format!("{CONVERSATIONS}/{id}")
+}
+
+async fn conversation(db: &PgPool, user: Uuid, title: &str, messages: &[&str]) -> Uuid {
+    let id = conversation_service::resolve(db, user, None, title)
+        .await
+        .unwrap();
+    for message in messages {
+        conversation_repository::add_message(db, id, "user", message, None)
+            .await
+            .unwrap();
+    }
+    id
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn conversations_are_private_ordered_by_activity_and_paginated() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let intruder = api.session().await;
+    let (status, empty) = api.get(CONVERSATIONS, &user.token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        empty,
+        json!({"conversations": [], "total": 0, "page": 1, "limit": 15, "total_pages": 0})
+    );
+
+    let first = conversation(&api.db, user.id, "Primera", &["hola"]).await;
+    let second = conversation(&api.db, user.id, "Segunda", &["buenas"]).await;
+    // Sin mensajes: no aparece en el listado.
+    conversation(&api.db, user.id, "Huérfana", &[]).await;
+    let titles = |page: &Value| -> Vec<String> {
+        page["conversations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let (_, page) = api.get(CONVERSATIONS, &user.token).await;
+    assert_eq!(titles(&page), ["Segunda", "Primera"]);
+    // Escribir en una conversación la pone la primera.
+    conversation_repository::add_message(&api.db, first, "assistant", "qué tal", None)
+        .await
+        .unwrap();
+    let (_, page) = api
+        .get(&format!("{CONVERSATIONS}?limit=1"), &user.token)
+        .await;
+    assert_eq!(titles(&page), ["Primera"]);
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["total_pages"], 2);
+    let (_, page) = api
+        .get(&format!("{CONVERSATIONS}?limit=1&page=2"), &user.token)
+        .await;
+    assert_eq!(titles(&page), ["Segunda"]);
+    for query in ["?page=0", "?limit=0", "?limit=51"] {
+        let (status, _) = api
+            .get(&format!("{CONVERSATIONS}{query}"), &user.token)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+    }
+
+    let (status, detail) = api.get(&conversation_path(first), &user.token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["messages"][0]["content"], "hola");
+    assert_eq!(detail["messages"][1]["role"], "assistant");
+
+    let not_found = (
+        StatusCode::NOT_FOUND,
+        json!({"detail": "Conversación no encontrada"}),
+    );
+    assert_eq!(
+        api.get(&conversation_path(first), &intruder.token).await,
+        not_found
+    );
+    assert_eq!(
+        api.delete(&conversation_path(first), &intruder.token).await,
+        not_found
+    );
+    let (_, page) = api.get(CONVERSATIONS, &intruder.token).await;
+    assert_eq!(page["total"], 0);
+
+    let (status, _) = api.delete(&conversation_path(first), &user.token).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        api.get(&conversation_path(first), &user.token).await,
+        not_found
+    );
+    let messages = |id: Uuid| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM chat_messages WHERE conversation_id = $1",
+        )
+        .bind(id)
+        .fetch_one(&api.db)
+    };
+    assert_eq!(messages(first).await.unwrap(), 0);
+    assert_eq!(messages(second).await.unwrap(), 1);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn ai_requests_are_validated_before_reaching_any_model() {
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let user = api.session().await;
+    let other = api.session().await;
+    let foreign = conversation(&api.db, other.id, "Ajena", &["secreto"]).await;
+    let hello = json!([{"role": "user", "content": "hola"}]);
+
+    for body in [
+        json!({"messages": []}),
+        json!({}),
+        json!({"messages": [{"role": "user", "content": "   "}]}),
+        json!({"messages": [{"role": "user", "content": ""}]}),
+        json!({"messages": [{"role": "root", "content": "hola"}]}),
+    ] {
+        let (status, response) = api.post("/api/v1/ai/chat", &user.token, body.clone()).await;
+        assert_eq!(
+            status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{body} {response}"
+        );
+    }
+    for id in [foreign.to_string(), SOME_ID.to_owned()] {
+        let (status, body) = api
+            .post(
+                "/api/v1/ai/chat",
+                &user.token,
+                json!({"messages": hello, "conversation_id": id}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    }
+
+    // Las recomendaciones del chat piden 5 entradas y alguna del tipo solicitado.
+    for n in 0..4 {
+        api.game(&user.token, &format!("Juego {n}")).await;
+    }
+    let recommend = |body: Value| api.post("/api/v1/ai/recommendations", &user.token, body);
+    let (status, body) = recommend(json!({"type": "game"})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["detail"].as_str().unwrap().contains("al menos 5"));
+    api.game(&user.token, "Juego 4").await;
+    let (status, body) = recommend(json!({"type": "manga"})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(body["detail"].as_str().unwrap().contains("tipo 'manga'"));
+    let (status, _) = recommend(json!({"type": "book"})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, _) = recommend(json!({"type": "game", "conversation_id": foreign})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Sin YOUTUBE_API_KEY en el entorno de pruebas.
+    for path in ["/api/v1/ai/youtube", "/api/v1/discover/youtube/analyze"] {
+        let (status, body) = api
+            .post(
+                path,
+                &user.token,
+                json!({"channel_urls": ["https://www.youtube.com/@canal"]}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path} {body}");
+        assert!(body["detail"].as_str().unwrap().contains("YOUTUBE_API_KEY"));
+    }
+
+    let (_, page) = api.get(CONVERSATIONS, &user.token).await;
+    assert_eq!(page["total"], 0, "un rechazo no deja conversaciones");
+}
+
+/// Ejecuta el chat y devuelve los eventos SSE.
+async fn chat(
+    db: &PgPool,
+    turns: Vec<Vec<Value>>,
+    user: Uuid,
+    body: Value,
+) -> (Vec<String>, Vec<Value>) {
+    let (client, model) = scripted(turns).await;
+    let client = Arc::new(OnceCell::new_with(Some(Ok(client))));
+    let request = ChatRequest::parse(&body).unwrap();
+    let stream = glyphai_service::chat(db.clone(), client, user, request)
+        .await
+        .unwrap_or_else(|error| panic!("{error:?}"));
+    let bytes = axum::body::to_bytes(stream, 1 << 20).await.unwrap();
+    let events = String::from_utf8(bytes.to_vec())
+        .unwrap()
+        .split_terminator("\n\n")
+        .map(|event| event.strip_prefix("data: ").unwrap().to_owned())
+        .collect();
+    let requests = model.requests.lock().unwrap().clone();
+    (events, requests)
+}
+
+/// El texto del asistente se guarda al terminar el stream.
+async fn stored_messages(db: &PgPool, id: Uuid, expected: usize) -> Vec<(String, String)> {
+    for _ in 0..100 {
+        let rows: Vec<(String, String)> = sqlx::query_as(
+            "SELECT role::text, content FROM chat_messages
+             WHERE conversation_id = $1 ORDER BY created_at",
+        )
+        .bind(id)
+        .fetch_all(db)
+        .await
+        .unwrap();
+        if rows.len() >= expected {
+            return rows;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("no llegaron {expected} mensajes");
+}
+
+fn conversation_id(events: &[String]) -> Uuid {
+    let first: Value = serde_json::from_str(&events[0]).unwrap();
+    first["conversation_id"].as_str().unwrap().parse().unwrap()
+}
+
+fn row(role: &str, content: &str) -> (String, String) {
+    (role.to_owned(), content.to_owned())
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_chat_streams_the_reply_and_persists_both_turns() {
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let user = api.session().await;
+    let other = api.session().await;
+    api.game(&user.token, "Mi juego propio").await;
+    api.game(&other.token, "Juego de otra persona").await;
+
+    let question = format!("¿Qué juego? {}", "x".repeat(80));
+    let (events, requests) = chat(
+        &api.db,
+        vec![says(&["Ho", "la"])],
+        user.id,
+        json!({"messages": [{"role": "user", "content": question}]}),
+    )
+    .await;
+    let id = conversation_id(&events);
+    assert_eq!(
+        events[1..],
+        [r#"{"delta": "Ho"}"#, r#"{"delta": "la"}"#, "[DONE]"]
+    );
+    // El prompt de sistema lleva la colección propia y ninguna ajena.
+    let system = requests[0]["system"].as_str().unwrap();
+    assert!(system.contains("Mi juego propio [game] — watching"));
+    assert!(!system.contains("Juego de otra persona"));
+    assert_eq!(
+        stored_messages(&api.db, id, 2).await,
+        [row("user", &question), row("assistant", "Hola")]
+    );
+    let (_, detail) = api.get(&conversation_path(id), &user.token).await;
+    assert_eq!(
+        detail["title"],
+        question.chars().take(60).collect::<String>()
+    );
+
+    // Reanudar añade a la misma conversación solo el último mensaje.
+    let (events, requests) = chat(
+        &api.db,
+        vec![says(&["Vale"])],
+        user.id,
+        json!({"conversation_id": id, "messages": [
+            {"role": "user", "content": question},
+            {"role": "assistant", "content": "Hola"},
+            {"role": "user", "content": "Sigue"},
+        ]}),
+    )
+    .await;
+    assert_eq!(conversation_id(&events), id);
+    assert_eq!(requests[0]["messages"].as_array().unwrap().len(), 3);
+    let stored = stored_messages(&api.db, id, 4).await;
+    assert_eq!(
+        stored[2..],
+        [row("user", "Sigue"), row("assistant", "Vale")]
+    );
+
+    // El título sale del primer turno del usuario aunque no sea el primer mensaje.
+    let (events, _) = chat(
+        &api.db,
+        vec![says(&["Claro"])],
+        user.id,
+        json!({"messages": [
+            {"role": "assistant", "content": "Hola, ¿qué buscas?"},
+            {"role": "user", "content": "Algo corto"},
+        ]}),
+    )
+    .await;
+    let (_, detail) = api
+        .get(&conversation_path(conversation_id(&events)), &user.token)
+        .await;
+    assert_eq!(detail["title"], "Algo corto");
+
+    // Sin turno de usuario, el título sale del primer mensaje.
+    let (events, _) = chat(
+        &api.db,
+        vec![says(&["Sí"])],
+        user.id,
+        json!({"messages": [{"role": "assistant", "content": "Solo asistente"}]}),
+    )
+    .await;
+    let (_, detail) = api
+        .get(&conversation_path(conversation_id(&events)), &user.token)
+        .await;
+    assert_eq!(detail["title"], "Solo asistente");
+
+    // Un fallo del proveedor a mitad del turno se avisa como evento.
+    let (events, _) = chat(
+        &api.db,
+        vec![],
+        other.id,
+        json!({"messages": [{"role": "user", "content": "hola"}]}),
+    )
+    .await;
+    assert_eq!(
+        events[1..],
+        [r#"{"error": "Error interno durante el streaming"}"#]
+    );
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn chat_tools_read_the_own_collection_and_only_propose_changes() {
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let user = api.session().await;
+    let other = api.session().await;
+    api.game(&user.token, "Zelda propia").await;
+    api.game(&other.token, "Zelda ajena").await;
+
+    let (events, requests) = chat(
+        &api.db,
+        vec![
+            uses("search_collection", json!({"query": "zelda"})),
+            uses(
+                "create_entry",
+                json!({"title": "Frieren", "type": "game", "status": "watching"}),
+            ),
+            says(&["Revísalo"]),
+        ],
+        user.id,
+        json!({"messages": [{"role": "user", "content": "Añade Frieren"}]}),
+    )
+    .await;
+    let id = conversation_id(&events);
+    let tool: Value = serde_json::from_str(&events[1]).unwrap();
+    let found = tool["tool"].as_str().unwrap();
+    assert!(found.contains("Zelda propia"), "{found}");
+    assert!(!found.contains("Zelda ajena"), "{found}");
+    assert_eq!(events.last().unwrap(), "[DONE]");
+    // El resultado de la herramienta vuelve al modelo.
+    assert_eq!(
+        requests[1]["messages"][2]["content"][0]["type"],
+        "tool_result"
+    );
+    let (_, list) = api
+        .get("/api/v1/entries/?search=Frieren", &user.token)
+        .await;
+    assert_eq!(list["total"], 0, "el chat no escribe en la colección");
+
+    let (_, detail) = api.get(&conversation_path(id), &user.token).await;
+    let proposal = detail["messages"][1]["metadata"]["proposals"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let save = format!("{}/proposals/{proposal}/save", conversation_path(id));
+    let (status, _) = api.post(&save, &other.token, json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = api.post(&save, &user.token, json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "saved");
+    let (status, _) = api.post(&save, &user.token, json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "no se aplica dos veces");
+    let (_, list) = api
+        .get("/api/v1/entries/?search=Frieren", &user.token)
+        .await;
+    assert_eq!(list["total"], 1);
+}
+
+async fn run_tool(db: &PgPool, user: Uuid, name: &str, input: Value) -> (String, bool) {
+    let call = ToolCall {
+        id: "t1".into(),
+        name: name.into(),
+        input,
+    };
+    let (result, proposal) = glyphai_tools::execute(db, user, call)
+        .await
+        .map_err(|error: ApiError| format!("{error:?}"))
+        .unwrap();
+    (
+        result["content"].as_str().unwrap().to_owned(),
+        proposal.is_some(),
+    )
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn chat_tools_explain_why_a_change_cannot_be_proposed() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let other = api.session().await;
+    api.game(&user.token, "Repetido").await;
+    let foreign = api.game(&other.token, "Ajeno").await;
+
+    for (name, input, reason) in [
+        (
+            "create_entry",
+            json!({"title": "Repetido", "type": "game", "status": "watching"}),
+            "Ya tienes esta entrada",
+        ),
+        (
+            "create_entry",
+            json!({"title": "Nueva", "type": "book", "status": "watching"}),
+            "not a valid EntryType",
+        ),
+        (
+            "update_entry",
+            json!({"entry_id": foreign, "rating": 1}),
+            "Entrada no encontrada",
+        ),
+        (
+            "update_entry",
+            json!({"entry_id": "Ajeno", "rating": 1}),
+            "no hay ninguna entrada",
+        ),
+        (
+            "update_entry",
+            json!({"rating": 1}),
+            "entry_id: Field required",
+        ),
+    ] {
+        let (content, proposed) = run_tool(&api.db, user.id, name, input).await;
+        assert!(content.contains(reason), "{content}");
+        assert!(!proposed);
+    }
+    let (content, proposed) = run_tool(
+        &api.db,
+        user.id,
+        "create_entry",
+        json!({"title": "Nueva", "type": "game", "status": "watching", "rating": 9}),
+    )
+    .await;
+    assert!(
+        content.starts_with("Propuesta preparada, sin guardar: Nueva [game]"),
+        "{content}"
+    );
+    assert!(proposed);
+    let (content, _) = run_tool(&api.db, user.id, "search_collection", json!({})).await;
+    assert!(content.contains("Repetido") && !content.contains("Ajeno"));
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn chat_recommendations_are_saved_in_the_conversation() {
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let user = api.session().await;
+    for n in 0..5 {
+        api.game(&user.token, &format!("Juego {n}")).await;
+    }
+    let llm = fake_llm(|_| {
+        json!([{"title": "Portal", "type": "game", "match_percentage": 95, "reason": "Puzles"}])
+            .to_string()
+    })
+    .await;
+    let catalog = ExternalSearchService::new(CatalogSettings {
+        anilist_url: "http://127.0.0.1:9/".into(),
+        igdb_base_url: "http://127.0.0.1:9".into(),
+        twitch_token_url: "http://127.0.0.1:9/token".into(),
+        igdb_client_id: String::new(),
+        igdb_client_secret: String::new(),
+    });
+
+    let response =
+        glyphai_service::recommendations(&api.db, &llm, &catalog, user.id, None, EntryType::Game)
+            .await
+            .unwrap_or_else(|error| panic!("{error:?}"));
+    let id = serde_json::to_value(&response).unwrap()["conversation_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (_, detail) = api.get(&conversation_path(&id), &user.token).await;
+    assert_eq!(detail["title"], "Recomiéndame game");
+    assert_eq!(detail["messages"][0]["content"], "Recomiéndame game");
+    assert!(
+        detail["messages"][1]["content"]
+            .as_str()
+            .unwrap()
+            .contains("- Portal (95% match): Puzles")
+    );
+    assert_eq!(
+        detail["messages"][1]["metadata"]["recommendations"][0]["title"],
+        "Portal"
+    );
+}
