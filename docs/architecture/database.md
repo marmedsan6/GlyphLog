@@ -179,6 +179,38 @@ Caché de catálogo compartida por todos los usuarios (ADR-030). Guarda lo que c
 
 La restricción de clave primaria es `works_pkey` (`source`, `external_id`) y el CHECK, `ck_works_source`. La fila no tiene usuario: `entries` sigue guardando sus propios campos de catálogo.
 
+### `simkl_authorizations`, `simkl_connections` y `simkl_synced_entries`
+
+Conexión opcional con Simkl (ADR-031). La primera guarda el intento de permiso en curso; las otras dos, el permiso concedido y lo último que se envió a Simkl.
+
+| Tabla | Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|---|
+| `simkl_authorizations` | `user_id` | `UUID` | PK, FK → `users.id` ON DELETE CASCADE | Persona que está conectando; un intento a la vez |
+| | `state_hash` | `BYTEA` | NOT NULL | SHA-256 del `state` de OAuth: el `state` no se guarda en claro |
+| | `verifier` | `BYTEA` | NOT NULL | `code_verifier` de PKCE, cifrado con AES-256-GCM |
+| | `expires_at` | `TIMESTAMPTZ` | NOT NULL, default `now() + interval '10 minutes'` | Caducidad del intento |
+| `simkl_connections` | `user_id` | `UUID` | PK, FK → `users.id` ON DELETE CASCADE | Cuenta conectada; una por persona |
+| | `grant_id` | `UUID` | NOT NULL, UNIQUE | Permiso vigente; cambia al volver a conectar |
+| | `tokens` | `BYTEA` | NOT NULL | Acceso y refresco cifrados con AES-256-GCM, con el `user_id` como dato asociado |
+| | `expires_at` | `TIMESTAMPTZ` | NOT NULL | Caducidad del token de acceso; se renueva a falta de un día |
+| | `connected_at` | `TIMESTAMPTZ` | NOT NULL, default `clock_timestamp()` | Última conexión |
+| | `can_write` | `BOOLEAN` | NOT NULL | Si el permiso incluye `media:write` |
+| | `send_changes` | `BOOLEAN` | NOT NULL, default `false` | Si se envían a Simkl los cambios de la biblioteca |
+| | `needs_reconnect` | `BOOLEAN` | NOT NULL, default `false` | Simkl rechazó el permiso: hay que volver a conectar |
+| | `activities` | `JSONB` | NULL | Última respuesta de `activities`, para pedir solo lo que cambió |
+| | `last_import_at` | `TIMESTAMPTZ` | NULL | Última importación confirmada |
+| | `preview` | `JSONB` | NULL | Revisión pendiente de confirmar, tal como se enseñó |
+| | `preview_at` | `TIMESTAMPTZ` | NULL | Cuándo se generó la revisión; caduca a la hora |
+| `simkl_synced_entries` | `entry_id` | `UUID` | PK, FK → `entries.id` ON DELETE CASCADE | Entrada tal como la conoce Simkl |
+| | `user_id` | `UUID` | NOT NULL, FK → `simkl_connections` ON DELETE CASCADE | Conexión a la que pertenece |
+| | `external_id` | `TEXT` | NOT NULL | Identificador de AniList que se envió |
+| | `status` | `entry_status` (enum) | NOT NULL | Estado enviado |
+| | `progress` | `INTEGER` | NULL | Episodios enviados |
+| | `rating` | `DOUBLE PRECISION` | NULL | Nota enviada |
+| | `unsent` | `BOOLEAN` | NOT NULL, default `false` | Simkl no reconoció la obra o rechazó el cambio; no se repite, pero se avisa en la página de Simkl |
+
+Ninguna de las tres guarda tokens en claro: `simkl_authorizations.verifier` y `simkl_connections.tokens` solo se abren con `SIMKL_TOKEN_KEY`. Borrar la cuenta se lleva por delante las tres.
+
 ### `progress_events`
 
 Historial inmutable de cambios de progreso (ADR-008). Cada evento documenta el valor previo y el posterior.
@@ -301,6 +333,7 @@ Control del gasto de GlyphAI (ADR-025).
 | `entries` | `ix_entries_user_rating` | `user_id`, `rating` | PARTIAL INDEX | Orden por nota (`rating IS NOT NULL`) |
 | `entries` | `ix_entries_user_id` | `user_id` | INDEX | Acceso por usuario |
 | `entries` | `ix_entries_external_ref` | `external_source`, `external_id` | PARTIAL INDEX | Propagar el total del catálogo a las entradas de la obra (`external_id IS NOT NULL`, ADR-030) |
+| `simkl_synced_entries` | `ix_simkl_synced_user` | `user_id` | INDEX | Recorrer lo enviado de una conexión (ADR-031) |
 | `progress_events` | `ix_progress_events_entry_id_recorded_at` | `entry_id`, `recorded_at` | COMPOSITE INDEX | Historial ordenado |
 | `device_tokens` | `device_tokens_token_hash_key` | `token_hash` | UNIQUE | Un token por dispositivo |
 | `device_tokens` | `ix_device_tokens_pairing_code` | `pairing_code` | UNIQUE PARTIAL INDEX | Un código de emparejamiento vivo |

@@ -53,6 +53,9 @@ mod proxy_headers;
 mod rate_limit;
 mod recommendation_service;
 mod season;
+mod simkl_repository;
+mod simkl_service;
+pub use simkl_service::run_simkl;
 mod stats_repository;
 mod stats_service;
 #[cfg(test)]

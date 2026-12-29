@@ -15,6 +15,7 @@ pub(crate) enum Route {
     Register,
     Login,
     Google,
+    Simkl,
 }
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -64,7 +65,7 @@ impl RateLimiter {
 
     fn check_at(&self, route: Route, client: &ClientHost, now: Instant) -> Result<(), ApiError> {
         let limits = match route {
-            Route::Register => &self.register,
+            Route::Register | Route::Simkl => &self.register,
             Route::Login | Route::Google => &self.login,
         };
         let mut windows = self.windows.lock().map_err(|_| ApiError::Internal)?;

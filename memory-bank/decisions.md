@@ -36,6 +36,7 @@
 | [ADR-028](#adr-028) | OpenAPI generado desde Rust con utoipa                               | Aceptada                | diciembre 2026 |
 | [ADR-029](#adr-029) | Estado de publicación y progreso de la biblioteca | Aceptada | diciembre 2026 |
 | [ADR-030](#adr-030) | Ficha de entrada con datos de catálogo compartidos | Aceptada | diciembre 2026 |
+| [ADR-031](#adr-031) | Conexión opcional con Simkl | Aceptada | diciembre 2026 |
 
 ---
 
@@ -1455,3 +1456,49 @@ Descartadas: hacer la media entre plataformas, que inventa una nota que ninguna
 fuente da; extraer datos de webs sin API, que se rompe con cualquier cambio de
 maquetación; y guardar la caché en memoria, que se pierde en cada despliegue y
 no se comparte entre usuarios.
+
+## ADR-031
+
+### Conexión opcional con Simkl
+
+**Estado:** aceptado, diciembre de 2026.
+
+Quien tiene cuenta en Simkl puede conectar la suya desde `/profile/simkl` para
+traerse su lista de anime a GlyphLog y, si quiere, enviar allí sus cambios. Es
+opcional en los dos sentidos: sin `SIMKL_TOKEN_KEY` la API arranca igual y la
+integración queda desactivada, y una cuenta sin conectar no nota que existe. El
+permiso se pide con OAuth V2 y PKCE, porque la V1 se retira. El `state` se guarda
+hasheado y el `code_verifier` cifrado en `simkl_authorizations`, con diez minutos
+de vida, y el `state` se consume al canjearlo: un código solo sirve una vez. Los
+tokens viven cifrados con AES-256-GCM en `simkl_connections.tokens`, con el UUID
+de la persona como dato asociado, así que la fila de una cuenta no abre con otra
+ni aunque alguien copie la tabla.
+
+Traer la lista nunca es a ciegas. La vista previa separa lo que se crearía, lo que
+entra en conflicto y lo que se queda fuera, y no escribe nada; la importación solo
+aplica lo que la persona confirma. En los choques manda GlyphLog: un anime que ya
+existe no cambia de estado, de episodios ni de nota salvo que se marque a mano, y
+entonces se toma lo que diga Simkl. Lo revisado se guarda en
+`simkl_connections.preview` durante una hora para importar justo lo que se vio; si
+entre medias cambia una entrada de GlyphLog, se respeta la entrada. Las siguientes
+veces solo se piden los cambios: se guarda la respuesta de `activities` y se
+consulta con `date_from`, así que no se vuelve a descargar la lista entera. Como la
+primera, siempre la pide la persona; no hay temporizador que pregunte a Simkl por
+su cuenta.
+
+El envío va por otro camino. `run_simkl` arranca con el servidor y cada 30 segundos
+compara la biblioteca con lo último que se envió, guardado en la base local
+(`simkl_synced_entries`); la diferencia es lo que viaja. Por eso ningún camino de
+escritura (web, extensión, MCP, GlyphAI) necesita saber que Simkl existe: basta con
+guardar la entrada como siempre. Al activar el envío se marca lo que ya había como
+sincronizado, así que conectar no sube de golpe una biblioteca entera.
+
+Borrar o reiniciar en GlyphLog no borra historial en Simkl: allí se perderían las
+fechas de cada episodio. Tampoco lo borra volver a ver una obra completada. Una
+corrección a la baja solo desmarca los episodios concretos. De momento solo se
+sincroniza anime: GlyphLog no tiene series ni películas.
+
+Descartadas: un disparador o una cola en cada escritura, que mete a Simkl en todos
+los caminos de guardado y en sus transacciones; copiar los borrados, que destruye
+historial ajeno sin vuelta atrás; y sincronizar en temporizador contra Simkl, que
+gasta cuota y trae cambios que nadie ha pedido.

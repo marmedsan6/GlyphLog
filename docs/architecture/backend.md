@@ -38,6 +38,7 @@ apps/api-rust/
 │   ├── rate_limit.rs        # Cuotas por IP y ruta
 │   ├── migrations.rs        # --migrate y --migrate-revert (ADR-027)
 │   ├── purge.rs             # --purge-source: retira una fuente y lo que vino de ella (ADR-030)
+│   ├── simkl_*.rs           # Conexión opcional con Simkl: OAuth, cifrado, traer lista y enviar cambios (ADR-031)
 │   └── *_clients.rs, llm.rs, chat_bedrock.rs, google_auth.rs, …  # Integraciones externas
 ├── migrations/              # NNNN_nombre.up.sql y .down.sql, en orden
 └── tests/                   # migrations.rs y openapi.rs
@@ -118,6 +119,13 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/discover/youtube/analyze` | Análisis de canales de YouTube | JWT |
 | `POST` | `/import/parse` | Parsear listas externas (MAL/AniList/texto) | JWT |
 | `POST` | `/import/execute` | Ejecutar importación | JWT |
+| `GET` | `/integrations/simkl` | Estado de la conexión con Simkl (ADR-031) | JWT |
+| `PATCH` | `/integrations/simkl` | Activar o desactivar el envío de cambios a Simkl | JWT |
+| `DELETE` | `/integrations/simkl` | Desconectar Simkl y revocar el permiso | JWT |
+| `POST` | `/integrations/simkl/authorize` | Dirección de Simkl para dar permiso (OAuth con PKCE) | JWT |
+| `POST` | `/integrations/simkl/callback` | Canjear el código de la vuelta de Simkl | JWT |
+| `POST` | `/integrations/simkl/preview` | Vista previa de lo que se traería de Simkl | JWT |
+| `POST` | `/integrations/simkl/import` | Importar lo confirmado en la vista previa | JWT |
 | `POST` | `/recommendations/generate` | Recomendaciones con LLM | JWT |
 | `POST` | `/ai/chat` | Chat GlyphAI (SSE) | JWT |
 | `GET` | `/ai/conversations` | Listar conversaciones | JWT |
@@ -148,7 +156,11 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `FORWARDED_ALLOW_IPS` | Proxies de confianza para leer `X-Forwarded-For`; vacío desactiva la confianza | `172.28.0.0/16` |
 | `PGTZ` | Zona de la sesión SQLx; sin ella la sesión va en UTC | `Europe/Madrid` |
 | `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | Credenciales de IGDB para catálogo y tiempo de juego | `...` |
-| `SIMKL_CLIENT_ID` | Client ID de Simkl para las notas de IMDb y MyAnimeList (ADR-030); vacío deja a Simkl fuera de la ficha | `...` |
+| `SIMKL_CLIENT_ID` | Client ID de Simkl para las notas de IMDb y MyAnimeList (ADR-030) y para la conexión con la cuenta (ADR-031); vacío deja a Simkl fuera de la ficha y de las integraciones | `...` |
+| `SIMKL_CLIENT_SECRET` | Secreto de la aplicación de Simkl; vacío usa el cliente público, con el `client_id` en el cuerpo de la petición | `...` |
+| `SIMKL_REDIRECT_URI` | Dirección de vuelta registrada en Simkl; debe coincidir carácter a carácter | `https://glyphlog.qzz.io/profile/simkl` |
+| `SIMKL_TOKEN_KEY` | Clave de los tokens de Simkl: 32 bytes en hexadecimal. Vacía o mal formada, la integración queda desactivada | `openssl rand -hex 32` |
+| `SIMKL_AUTHORIZE_URL` | Override opcional de la página de permiso de Simkl | `https://simkl.com/oauth2/authorize` |
 | `SIMKL_BASE_URL`, `STEAM_BASE_URL` | Overrides opcionales de los endpoints de Simkl y Steam | `https://api.simkl.com` |
 | `YOUTUBE_API_KEY` | API key de YouTube para descubrimiento | `...` |
 | `AI_COMPLETION_PROVIDER` | Proveedor LLM: `bedrock` (por defecto) u `openai` | `openai` / `bedrock` |
@@ -166,7 +178,7 @@ Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/ap
 |---|---|---|
 | AniList | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de anime y manga (GraphQL) y temporada |
 | IGDB | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de videojuegos, juegos esperados y tiempo de juego (ADR-026) |
-| Simkl | `work_clients.rs` | Notas de IMDb, MyAnimeList y Simkl de una obra de anime; solo con `SIMKL_CLIENT_ID` (ADR-030) |
+| Simkl | `work_clients.rs`, `simkl_service.rs`, `simkl_import.rs`, `simkl_send.rs` | Notas de IMDb, MyAnimeList y Simkl de una obra de anime (ADR-030) y conexión opcional con la cuenta para traer la lista y enviar cambios (ADR-031); la primera solo necesita `SIMKL_CLIENT_ID` y la segunda, además, `SIMKL_TOKEN_KEY` |
 | Steam | `work_clients.rs` | Porcentaje de reseñas positivas de un juego, con el id que da IGDB (ADR-030) |
 | YouTube | `youtube_client.rs`, `youtube_transcript.rs` | Descubrimiento de vídeos y transcripciones |
 | Bedrock | `llm.rs`, `chat_bedrock.rs` | Generación JSON y chat por SSE |
@@ -174,3 +186,17 @@ Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/ap
 | Google | `google_auth.rs` | JWKS y validación del `id_token` |
 
 La caché de descubrimiento vive en memoria y usa las fronteras horarias de Madrid (ADR-021).
+
+---
+
+## Conexión con Simkl
+
+`simkl_service.rs` habla con Simkl en nombre de la persona. Es opcional: sin `SIMKL_TOKEN_KEY` el servicio no se construye y las rutas que lo necesitan responden `503`.
+
+- **Permiso.** `POST /integrations/simkl/authorize` devuelve la página de Simkl, con OAuth V2 y PKCE (`S256`); `SIMKL_AUTHORIZE_URL` solo cambia a qué host apunta. El `state` se guarda hasheado y el `code_verifier` cifrado en `simkl_authorizations`, con diez minutos de vida; la vuelta consume el `state`, así que un código solo sirve una vez.
+- **Tokens.** Se guardan cifrados con AES-256-GCM en `simkl_connections.tokens`, con el UUID de la persona como dato asociado: la fila de una cuenta no abre con otra. `SIMKL_CLIENT_SECRET` es opcional; sin él se usa el cliente público de Simkl.
+- **Renovación.** Antes de cada llamada se mira la caducidad; a falta de un día se renueva y se sigue. Un `401` de Simkl se reintenta una vez con el token nuevo; si el refresco se rechaza, la conexión queda en `needs_reconnect` y hay que volver a conectar. Sin `media:write`, la fila pasa a solo lectura y el envío se apaga.
+- **Traer la lista.** `preview` guarda la respuesta de `activities`, pide solo lo que cambió (`date_from`) y resuelve cada anime contra AniList por lotes de 50. Nada se escribe en la biblioteca hasta que la persona confirma: lo que se enseñó queda en `simkl_connections.preview` y la importación aplica exactamente eso, dentro de la hora siguiente.
+- **Enviar cambios.** `run_simkl` arranca con el servidor y recorre cada 30 s las conexiones con envío activo: compara cada anime con su fila de `simkl_synced_entries` y manda la diferencia en lotes de 50 (historial, estado, nota y las bajadas de episodio). Como la comparación es contra la base local, ningún otro camino de escritura necesita saber que Simkl existe.
+
+Las cuatro rutas que llaman a Simkl (`authorize`, `callback`, `preview` e `import`) comparten un límite propio de 20 peticiones por minuto e IP. Las siete solo aceptan la sesión web: ni la extensión ni el MCP llegan aquí.

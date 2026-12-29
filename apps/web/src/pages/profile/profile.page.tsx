@@ -14,6 +14,7 @@ import { useToast } from '@/hooks/use-toast'
 import { env } from '@/lib/env'
 import { validateAvatarFile } from '@/utils/avatar-validation'
 import { getApiErrorMessage } from '@/utils/api-errors'
+import { SimklCard } from './simkl-card'
 
 export function ProfilePage() {
   const navigate = useNavigate()
@@ -343,6 +344,8 @@ export function ProfilePage() {
           </CardContent>
         </Card>
       )}
+
+      <SimklCard />
 
       <DeviceManager />
     </div>

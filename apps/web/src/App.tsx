@@ -45,6 +45,9 @@ const ImportPage = lazy(() =>
 const ProfilePage = lazy(() =>
   import('@/pages/profile/profile.page').then((module) => ({ default: module.ProfilePage }))
 )
+const SimklPage = lazy(() =>
+  import('@/pages/simkl/simkl.page').then((module) => ({ default: module.SimklPage }))
+)
 const RecommendationsPage = lazy(() =>
   import('@/pages/recommendations/recommendations.page').then((module) => ({
     default: module.RecommendationsPage,
@@ -108,6 +111,8 @@ const router = createBrowserRouter([
           { path: '/glyphai/connect', element: <GlyphAIConnectPage /> },
           { path: '/discover/youtube', element: withGlyphAI(<YoutubeDiscoveryPage />) },
           { path: '/profile', element: <ProfilePage /> },
+          // Simkl devuelve aquí a la persona: la ruta está registrada en su panel.
+          { path: '/profile/simkl', element: <SimklPage /> },
         ],
       },
     ],

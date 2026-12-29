@@ -34,6 +34,10 @@ services:
       - ./apps/api/.env
     environment:
       - GLYPHLOG_RUST_BIND=0.0.0.0:8000
+      - SIMKL_CLIENT_SECRET=${SIMKL_CLIENT_SECRET:-}
+      - SIMKL_REDIRECT_URI=${SIMKL_REDIRECT_URI:-}
+      - SIMKL_TOKEN_KEY=${SIMKL_TOKEN_KEY:-}
+      - SIMKL_AUTHORIZE_URL=${SIMKL_AUTHORIZE_URL:-}
       - FORWARDED_ALLOW_IPS=*
       - DATABASE_URL=postgresql+asyncpg://glyphlog:glyphlog@postgres:5432/glyphlog
       - SECRET_KEY=your-super-secret-key-that-is-at-least-32-chars-long-for-dev
