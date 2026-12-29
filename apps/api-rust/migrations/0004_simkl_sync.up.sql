@@ -26,6 +26,8 @@ CREATE TABLE simkl_synced_entries (
     external_id text NOT NULL,
     status entry_status NOT NULL,
     progress integer,
-    rating double precision
+    rating double precision,
+    -- Simkl no reconoció la obra o rechazó el cambio: no se repite, pero la persona lo ve.
+    unsent boolean NOT NULL DEFAULT false
 );
 CREATE INDEX ix_simkl_synced_user ON simkl_synced_entries(user_id);

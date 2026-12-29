@@ -206,6 +206,13 @@ function SendChanges({ status }: { status: SimklStatus }) {
             </p>
           </div>
         </div>
+        {status.unsent > 0 && (
+          <p className="rounded-md border p-4">
+            {status.unsent === 1
+              ? 'Hay 1 anime cuyo último cambio no se ha copiado: Simkl no lo reconoce o lo ha rechazado.'
+              : `Hay ${status.unsent} anime cuyo último cambio no se ha copiado: Simkl no los reconoce o los ha rechazado.`}
+          </p>
+        )}
         {!status.can_write && (
           <div className="space-y-3 rounded-md border p-4">
             <p>

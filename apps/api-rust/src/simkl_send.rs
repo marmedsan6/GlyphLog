@@ -115,6 +115,15 @@ fn steps(e: &db::Pending) -> Vec<Step<'_>> {
     actions
 }
 
+/// Simkl responde 201 también a lo que no encuentra, y devuelve lo que se le envió.
+fn not_found(response: &Value, external_id: &str) -> bool {
+    ["shows", "anime", "episodes"]
+        .iter()
+        .filter_map(|kind| response["not_found"][kind].as_array())
+        .flatten()
+        .any(|item| number(&item["ids"]["anilist"]) == external_id.parse().ok())
+}
+
 impl Simkl {
     pub(super) async fn send_user(&self, pool: &PgPool, user: Uuid, grant: Uuid) -> Result<()> {
         let mut lock = pool.begin().await?;
@@ -139,8 +148,21 @@ impl Simkl {
         grant: Uuid,
         entries: &[db::Pending],
     ) -> Result<()> {
-        let actions: Vec<_> = entries.iter().flat_map(steps).collect();
+        let mut actions = Vec::new();
+        let mut settled = Vec::new();
+        for entry in entries {
+            let steps = steps(entry);
+            if steps.is_empty() {
+                // Un reinicio no se envía: se anota para no volver a compararlo en cada pasada.
+                settled.push((entry.id, entry.external_id.as_str(), entry.state, false));
+            }
+            actions.extend(steps);
+        }
+        if !settled.is_empty() {
+            db::checkpoint(pool, user, grant, &settled).await?;
+        }
         let mut failed = HashSet::new();
+        let mut unsent = HashSet::new();
         for path in [REMOVE, HISTORY, "add-to-list", "ratings", "ratings/remove"] {
             let mut groups = Vec::new();
             let batch: Vec<_> = actions
@@ -153,7 +175,16 @@ impl Simkl {
                     let body = json!({"shows":group.iter().map(|s|&s.payload).collect::<Vec<_>>()});
                     let result = self.sync(pool, user, grant, path, None, Some(&body)).await;
                     let permanent = match result {
-                        Ok(_) => false,
+                        Ok(response) => {
+                            // Desmarcar un episodio que Simkl no tiene ya es lo que se quería.
+                            if path != REMOVE && path != "ratings/remove" {
+                                let missing = group
+                                    .iter()
+                                    .filter(|s| not_found(&response, &s.entry.external_id));
+                                unsent.extend(missing.map(|s| s.entry.id));
+                            }
+                            false
+                        }
                         Err(ApiError::BadRequest(_)) if group.len() > 1 => {
                             let (left, right) = group.split_at(group.len() / 2);
                             groups.push(right);
@@ -162,6 +193,7 @@ impl Simkl {
                         }
                         Err(ApiError::BadRequest(_)) => {
                             failed.insert(group[0].entry.id);
+                            unsent.insert(group[0].entry.id);
                             true
                         }
                         Err(e) => return Err(e),
@@ -173,6 +205,7 @@ impl Simkl {
                                 s.entry.id,
                                 s.entry.external_id.as_str(),
                                 if permanent { s.entry.state } else { s.sent },
+                                unsent.contains(&s.entry.id),
                             )
                         })
                         .collect();

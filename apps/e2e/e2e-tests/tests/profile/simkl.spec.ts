@@ -16,6 +16,7 @@ const DISCONNECTED = {
   needs_reconnect: false,
   connected_at: null,
   last_import_at: null,
+  unsent: 0,
 };
 const CONNECTED = {
   ...DISCONNECTED,

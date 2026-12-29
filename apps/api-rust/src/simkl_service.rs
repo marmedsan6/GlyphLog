@@ -49,6 +49,8 @@ pub(crate) struct SimklStatus {
     connected_at: Option<DateTime<Utc>>,
     #[schema(required)]
     last_import_at: Option<DateTime<Utc>>,
+    /// Anime cuyo último cambio no se ha podido copiar a Simkl.
+    unsent: i64,
 }
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SimklAuthorizeResponse {
@@ -389,11 +391,7 @@ impl Simkl {
                 db::readonly(pool, user, grant).await?;
                 return Err(CONNECT);
             }
-            if body.is_some()
-                && code.is_client_error()
-                && !matches!(code.as_u16(), 403 | 408 | 429)
-                && v["error"] != "rate_limit"
-            {
+            if body.is_some() && matches!(code.as_u16(), 400 | 422) && v["error"] != "rate_limit" {
                 return Err(ApiError::BadRequest("Simkl rechazó el elemento."));
             }
             return Err(upstream());

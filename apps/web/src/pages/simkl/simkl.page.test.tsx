@@ -20,6 +20,7 @@ const connected: SimklStatus = {
   needs_reconnect: false,
   connected_at: '2026-12-29T10:00:00Z',
   last_import_at: null,
+  unsent: 0,
 }
 const disconnected: SimklStatus = {
   ...connected,
@@ -184,6 +185,13 @@ describe('ajustes', () => {
 
     expect(await screen.findByRole('checkbox', { name: /Enviar a Simkl/ })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Volver a conectar' })).toBeEnabled()
+  })
+
+  it('avisa de lo que Simkl no ha aceptado', async () => {
+    service.status.mockResolvedValue({ ...connected, send_changes: true, unsent: 2 })
+    renderPage()
+
+    expect(await screen.findByText(/Hay 2 anime cuyo último cambio/)).toBeInTheDocument()
   })
 
   it('pide confirmación antes de desconectar', async () => {

@@ -7,8 +7,9 @@ type Result<T> = std::result::Result<T, ApiError>;
 
 pub(crate) async fn status(pool: &PgPool, user: Uuid) -> Result<Option<SimklStatus>> {
     Ok(sqlx::query_as(
-        "SELECT true available, true connected, can_write, send_changes, needs_reconnect, connected_at, last_import_at
-          FROM simkl_connections
+        "SELECT true available, true connected, can_write, send_changes, needs_reconnect, connected_at, last_import_at,
+            (SELECT count(*) FROM simkl_synced_entries s WHERE s.user_id=c.user_id AND s.unsent) unsent
+          FROM simkl_connections c
           WHERE user_id=$1",
     )
     .bind(user)
@@ -340,13 +341,14 @@ pub(crate) async fn mark(
     id: Uuid,
     external: &str,
     s: SimklState,
+    unsent: bool,
 ) -> Result<()> {
     sqlx::query(
-        "INSERT INTO simkl_synced_entries SELECT id, user_id, $3, $4, $5, $6
+        "INSERT INTO simkl_synced_entries SELECT id, user_id, $3, $4, $5, $6, $7
           FROM entries
           WHERE id=$1 AND user_id=$2
           ON CONFLICT(entry_id)
-          DO UPDATE SET external_id=excluded.external_id, status=excluded.status, progress=excluded.progress, rating=excluded.rating",
+          DO UPDATE SET external_id=excluded.external_id, status=excluded.status, progress=excluded.progress, rating=excluded.rating, unsent=excluded.unsent",
     )
     .bind(id)
     .bind(user)
@@ -354,6 +356,7 @@ pub(crate) async fn mark(
     .bind(s.status)
     .bind(s.progress)
     .bind(s.rating)
+    .bind(unsent)
     .execute(db)
     .await?;
     Ok(())
@@ -400,12 +403,12 @@ pub(crate) async fn checkpoint(
     pool: &PgPool,
     user: Uuid,
     grant: Uuid,
-    batch: &[(Uuid, &str, SimklState)],
+    batch: &[(Uuid, &str, SimklState, bool)],
 ) -> Result<()> {
     let mut tx = pool.begin().await?;
     if locked_tokens(&mut tx, user, grant, true).await?.is_some() {
-        for &(id, external, state) in batch {
-            mark(&mut tx, user, id, external, state).await?;
+        for &(id, external, state, unsent) in batch {
+            mark(&mut tx, user, id, external, state, unsent).await?;
         }
     }
     tx.commit().await?;

@@ -124,7 +124,7 @@ fn differs(a: SimklState, b: SimklState) -> bool {
         || a.progress.unwrap_or_default() != b.progress.unwrap_or_default()
         || (b.rating.is_some() && a.rating != b.rating)
 }
-fn number(v: &Value) -> Option<i64> {
+pub(super) fn number(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_str()?.parse().ok())
 }
 fn positive(v: &Value) -> Option<i64> {
@@ -393,7 +393,7 @@ impl Simkl {
                 continue;
             };
             if enabled {
-                db::mark(&mut tx, user, id, &c.item.external_id, state).await?;
+                db::mark(&mut tx, user, id, &c.item.external_id, state, false).await?;
             }
         }
         db::finish(&mut tx, user, activities).await?;

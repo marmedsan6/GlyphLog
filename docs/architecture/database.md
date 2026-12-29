@@ -207,6 +207,7 @@ Conexión opcional con Simkl (ADR-031). La primera guarda el intento de permiso 
 | | `status` | `entry_status` (enum) | NOT NULL | Estado enviado |
 | | `progress` | `INTEGER` | NULL | Episodios enviados |
 | | `rating` | `DOUBLE PRECISION` | NULL | Nota enviada |
+| | `unsent` | `BOOLEAN` | NOT NULL, default `false` | Simkl no reconoció la obra o rechazó el cambio; no se repite, pero se avisa en la página de Simkl |
 
 Ninguna de las tres guarda tokens en claro: `simkl_authorizations.verifier` y `simkl_connections.tokens` solo se abren con `SIMKL_TOKEN_KEY`. Borrar la cuenta se lleva por delante las tres.
 

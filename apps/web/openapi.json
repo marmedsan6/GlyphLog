@@ -7674,7 +7674,8 @@
           "send_changes",
           "needs_reconnect",
           "connected_at",
-          "last_import_at"
+          "last_import_at",
+          "unsent"
         ],
         "properties": {
           "available": {
@@ -7705,6 +7706,11 @@
           },
           "send_changes": {
             "type": "boolean"
+          },
+          "unsent": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Anime cuyo último cambio no se ha podido copiar a Simkl."
           }
         }
       },

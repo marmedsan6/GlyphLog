@@ -13,6 +13,7 @@ struct Fake {
     reject: Option<&'static str>,
     failure: Option<StatusCode>,
     read_only: bool,
+    not_found: Value,
 }
 type Shared = Arc<Mutex<Fake>>;
 
@@ -59,7 +60,7 @@ async fn handle(State(fake): State<Shared>, uri: Uri, body: Bytes) -> (StatusCod
         "/anilist" => {
             json!({"data":{"Page":{"media":[{"id":4,"idMal":44,"title":{"english":"Cuatro"},"episodes":12,"season":"FALL","seasonYear":2020,"genres":["Drama"],"status":"FINISHED","coverImage":{"large":"https://example.invalid/a"}}]}}})
         }
-        _ => json!({"not_found":{"shows":[]}}),
+        _ => json!({"not_found":{"shows":f.not_found}}),
     };
     (StatusCode::OK, Json(value))
 }
@@ -429,4 +430,39 @@ async fn a_preview_without_news_is_already_applied() {
     f.lock().unwrap().calls.clear();
     s.preview(&p, u).await.unwrap();
     assert_eq!(f.lock().unwrap().calls.len(), 1);
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL desechable"]
+async fn what_simkl_does_not_know_is_counted_and_never_repeated() {
+    let (s, p, u, f) = fixture().await;
+    let grant = connect(&s, &p, u, &f).await;
+    let id = entry(&p, u, "7").await;
+    edit(&p, id, EntryStatus::Completed, 12, None).await;
+    s.configure(&p, u, SimklSettings { send_changes: true })
+        .await
+        .unwrap();
+    f.lock().unwrap().calls.clear();
+
+    // Reiniciar sin cambiar de estado no envía nada y tampoco queda pendiente.
+    edit(&p, id, EntryStatus::Completed, 0, None).await;
+    s.send_user(&p, u, grant).await.unwrap();
+    assert!(f.lock().unwrap().calls.is_empty());
+    assert!(db::pending(&p, u).await.unwrap().is_empty());
+
+    f.lock().unwrap().not_found = json!([{"ids":{"anilist":7},"to":"hold"}]);
+    edit(&p, id, EntryStatus::OnHold, 0, None).await;
+    s.send_user(&p, u, grant).await.unwrap();
+    s.send_user(&p, u, grant).await.unwrap();
+    assert_eq!(f.lock().unwrap().calls.len(), 1);
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 1);
+
+    // Un fallo de la ruta no es culpa del anime: se reintenta y el aviso desaparece al llegar.
+    f.lock().unwrap().not_found = json!([]);
+    f.lock().unwrap().failure = Some(StatusCode::NOT_FOUND);
+    edit(&p, id, EntryStatus::Dropped, 0, None).await;
+    assert!(s.send_user(&p, u, grant).await.is_err());
+    assert_eq!(db::pending(&p, u).await.unwrap().len(), 1);
+    s.send_user(&p, u, grant).await.unwrap();
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 0);
 }

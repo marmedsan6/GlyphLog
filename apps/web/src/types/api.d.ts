@@ -1582,6 +1582,11 @@ export interface components {
             last_import_at: string | null;
             needs_reconnect: boolean;
             send_changes: boolean;
+            /**
+             * Format: int64
+             * @description Anime cuyo último cambio no se ha podido copiar a Simkl.
+             */
+            unsent: number;
         };
         /** @enum {string} */
         SortField: "created_at" | "updated_at" | "title" | "rating";
