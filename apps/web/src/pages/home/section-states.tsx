@@ -1,5 +1,4 @@
 import { Button } from '@/components/ui/button'
-import { cn } from '@/lib/utils'
 
 interface SectionErrorProps {
   // «la temporada», «el manga», «los juegos»…
@@ -21,11 +20,8 @@ export function SectionError({ what, onRetry }: SectionErrorProps) {
   )
 }
 
-export function SkeletonBlock({ className }: { className?: string }) {
-  return (
-    <div aria-hidden="true" className={cn('animate-pulse rounded-[3px] bg-muted', className)} />
-  )
-}
+// El bloque de carga es el mismo en toda la web.
+export { Skeleton as SkeletonBlock } from '@/components/shared/skeleton'
 
 export function SectionLoading({ label, children }: { label: string; children: React.ReactNode }) {
   return (

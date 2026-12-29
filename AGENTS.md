@@ -40,6 +40,7 @@ El estado del código manda sobre los documentos: si uno lo contradice, dilo.
 - `components/ui/` es shadcn: no se modifica directamente. Lo del dominio va en `components/shared/`.
 - Las llamadas a la API van en `services/`; la lógica reutilizable, en `hooks/`; las funciones puras, en `utils/`.
 - Named exports para los componentes. Sin `any`: usa `unknown` y narrowing. `async/await` en lugar de `.then()`.
+- Antes de dar por buena una pantalla, repasa [docs/architecture/interfaz.md](docs/architecture/interfaz.md): las diez reglas de interfaz, con lo que ya se cumple y lo que queda pendiente.
 
 **Nombres.** Archivos TS en kebab-case, componentes en PascalCase, hooks `useX`, constantes en UPPER_SNAKE_CASE. Rutas de API en kebab-case (`/api/v1/home/for-you`). Tablas en snake_case plural y columnas en snake_case.
 

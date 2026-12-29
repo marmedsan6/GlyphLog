@@ -10,7 +10,17 @@ import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Checkbox } from '@/components/ui/checkbox'
 import type { ParsedEntry } from '@/services/import.service'
+import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
 import { AlertTriangle, Upload } from 'lucide-react'
+
+// Una línea con los datos de cada entrada del fichero: son lo normal, no excepciones.
+function entryMetadata(entry: ParsedEntry): string {
+  const parts: string[] = [getTypeLabel(entry.type), getStatusLabel(entry.type, entry.status)]
+  if (entry.rating) parts.push(`${entry.rating}/10`)
+  if (entry.year) parts.push(String(entry.year))
+  if (entry.progress_total) parts.push(`${entry.current_progress ?? 0} / ${entry.progress_total}`)
+  return parts.join(' · ')
+}
 
 interface ImportPreviewProps {
   entries: ParsedEntry[]
@@ -48,14 +58,18 @@ export function ImportPreview({ entries, warnings, onImport, onBack, isImporting
     onImport(entriesToImport)
   }
 
-  function getConfidenceBadge(confidence: number) {
-    if (confidence >= 0.9) {
-      return <Badge variant="default" className="bg-success text-success-foreground hover:bg-success/90">Alta: {Math.round(confidence * 100)}%</Badge>
-    }
+  // Acertar con la entrada es lo normal. Solo la confianza baja pide que mires, y por
+  // eso es la única que lleva insignia; el resto va como texto.
+  function getConfidence(confidence: number) {
+    const percent = Math.round(confidence * 100)
     if (confidence >= 0.7) {
-      return <Badge variant="secondary">Media: {Math.round(confidence * 100)}%</Badge>
+      return <span className="shrink-0 text-xs text-muted-foreground">Confianza: {percent}%</span>
     }
-    return <Badge variant="destructive">Baja: {Math.round(confidence * 100)}%</Badge>
+    return (
+      <Badge variant="destructive" className="shrink-0">
+        Confianza baja: {percent}%
+      </Badge>
+    )
   }
 
   const selectedCount = selectedEntries.size
@@ -119,19 +133,9 @@ export function ImportPreview({ entries, warnings, onImport, onBack, isImporting
                         <label htmlFor={`entry-${index}`} className="font-semibold cursor-pointer">
                           {entry.title}
                         </label>
-                        {getConfidenceBadge(entry.confidence)}
+                        {getConfidence(entry.confidence)}
                       </div>
-                      <div className="flex flex-wrap gap-2 text-sm">
-                        <Badge variant="outline">{entry.type}</Badge>
-                        <Badge variant="outline">{entry.status}</Badge>
-                        {entry.rating && <Badge variant="outline">⭐ {entry.rating}/10</Badge>}
-                        {entry.year && <Badge variant="outline">{entry.year}</Badge>}
-                        {entry.progress_total && (
-                          <Badge variant="outline">
-                            {entry.current_progress || 0} / {entry.progress_total}
-                          </Badge>
-                        )}
-                      </div>
+                      <p className="text-sm text-muted-foreground">{entryMetadata(entry)}</p>
                       {entry.notes && (
                         <p className="text-xs text-muted-foreground line-clamp-2">{entry.notes}</p>
                       )}

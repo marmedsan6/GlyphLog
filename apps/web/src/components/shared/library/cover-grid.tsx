@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonScreen } from '@/components/shared/skeleton'
 import { Button } from '@/components/ui/button'
 import type { EntryListItem } from '@/types'
 import { CoverCard } from './cover-card'
@@ -53,11 +54,10 @@ export function CoverGrid({
 
 export function CoverGridSkeleton({ items = 6 }: { items?: number }) {
   return (
-    <div role="status" className={COVER_GRID_CLASS}>
-      <span className="sr-only">Cargando entradas…</span>
+    <SkeletonScreen label="Cargando entradas…" className={COVER_GRID_CLASS}>
       {Array.from({ length: items }, (_, index) => (
-        <div key={index} className="aspect-[2/3] animate-pulse rounded-[3px] bg-muted" />
+        <Skeleton key={index} className="aspect-[2/3]" />
       ))}
-    </div>
+    </SkeletonScreen>
   )
 }

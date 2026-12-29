@@ -48,8 +48,7 @@ describe('RecommendationCard', () => {
     expect(screen.getByText('95% match')).toBeInTheDocument()
     expect(screen.getByText('Basado en tu amor por Fullmetal Alchemist')).toBeInTheDocument()
     expect(screen.getByText('2013')).toBeInTheDocument()
-    expect(screen.getByText('Action')).toBeInTheDocument()
-    expect(screen.getByText('Dark Fantasy')).toBeInTheDocument()
+    expect(screen.getByText('Action · Dark Fantasy')).toBeInTheDocument()
     expect(screen.getByText(/Similar a:/)).toBeInTheDocument()
     expect(screen.getByText(/Fullmetal Alchemist, Death Note/)).toBeInTheDocument()
   })
@@ -193,7 +192,7 @@ describe('RecommendationCard', () => {
     expect(screen.queryByRole('link', { name: /Ver en sitio externo/ })).not.toBeInTheDocument()
   })
 
-  it('géneros como badges', () => {
+  it('géneros en una línea de texto', () => {
     mockCreateEntry.mockReturnValue({
       mutate: vi.fn(),
       isPending: false,
@@ -202,9 +201,7 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation({ genres: ['Action', 'Fantasy', 'Drama'] })
     render(<RecommendationCard recommendation={recommendation} />)
 
-    expect(screen.getByText('Action')).toBeInTheDocument()
-    expect(screen.getByText('Fantasy')).toBeInTheDocument()
-    expect(screen.getByText('Drama')).toBeInTheDocument()
+    expect(screen.getByText('Action · Fantasy · Drama')).toBeInTheDocument()
   })
 
   it('"Similar a" solo si hay items', () => {

@@ -1,4 +1,3 @@
-import { Badge } from '@/components/ui/badge'
 import type { EntryType } from '@/types'
 
 const SHORT_TYPE_LABELS: Record<EntryType, string> = {
@@ -7,10 +6,13 @@ const SHORT_TYPE_LABELS: Record<EntryType, string> = {
   game: 'Juego',
 }
 
+// El tipo no es una excepción: es un dato normal de cada entrada, así que va como
+// etiqueta de texto. Las insignias de color se reservan para lo que se sale de lo
+// esperado (un fallo de sincronización, algo revocado, algo pendiente).
 export function TypeTag({ type }: { type: EntryType }) {
   return (
-    <Badge variant={type} className="rounded-[2px] px-1.5 py-0 text-[11px] font-semibold">
+    <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
       {SHORT_TYPE_LABELS[type]}
-    </Badge>
+    </span>
   )
 }

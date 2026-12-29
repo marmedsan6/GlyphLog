@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button'
 import { ToastAction } from '@/components/ui/toast'
 import { ErrorState } from '@/components/shared/error-state'
 import { BulkBar } from '@/components/shared/library/bulk-bar'
-import { ContinueCard } from '@/components/shared/library/continue-card'
+import { ContinueCard, ContinueCardSkeleton } from '@/components/shared/library/continue-card'
 import { CoverGrid, CoverGridSkeleton } from '@/components/shared/library/cover-grid'
 import { LibraryFilters } from '@/components/shared/library/library-filters'
 import { LibrarySection, SECTION_PAGE_SIZE } from '@/components/shared/library/library-section'
 import type { Selection } from '@/components/shared/library/selection'
+import { SkeletonScreen } from '@/components/shared/skeleton'
 import { useBulkActions, type BulkFailure, type SelectedEntry } from '@/hooks/useBulkActions'
 import { useCollapsedSections } from '@/hooks/useCollapsedSections'
 import { useSectionEntries } from '@/hooks/useEntries'
@@ -227,7 +228,22 @@ export function CollectionPage() {
   )
 
   function renderContent() {
-    if (base.isLoading) return <CoverGridSkeleton items={9} />
+    if (base.isLoading) {
+      // «Sigue por aquí» son filas bajas: el esqueleto tiene que tener ese alto, no el
+      // de una portada, o la lista pega un salto al cargar.
+      if (!isContinue) return <CoverGridSkeleton items={9} />
+      return (
+        <SkeletonScreen label="Cargando tus entradas en curso…">
+          <ul className={CONTINUE_GRID_CLASS}>
+            {Array.from({ length: CONTINUE_PREVIEW }, (_, index) => (
+              <li key={index} className="min-w-0">
+                <ContinueCardSkeleton />
+              </li>
+            ))}
+          </ul>
+        </SkeletonScreen>
+      )
+    }
     if (base.isError && !counts) {
       return (
         <ErrorState

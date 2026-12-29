@@ -4,7 +4,6 @@ import { Search, X, Loader2, Sparkles, AlertCircle } from 'lucide-react'
 import { useDebounce } from '@/hooks/useDebounce'
 import { useExternalSearch } from '@/hooks/useExternalSearch'
 import { useGetGamePlaytime } from '@/hooks/useGetGamePlaytime'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { bgOpacity, hoverBgOpacity } from '@/lib/tailwind-opacity'
@@ -245,19 +244,13 @@ export function ExternalSearchAutocomplete({
                           {item.title}
                         </p>
                         <div className="mt-0.5 flex items-center gap-2">
-                          <Badge
-                            variant="secondary"
-                            className={cn(
-                              'h-4.5 rounded-full px-1.5 py-0 text-[10px] font-medium leading-none text-accent-foreground',
-                              bgOpacity.accent[0.3]
-                            )}
-                          >
+                          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                             {item.type === 'game'
                               ? 'Videojuego'
                               : item.type === 'anime'
                                 ? 'Anime'
                                 : 'Manga'}
-                          </Badge>
+                          </span>
                           {item.year && (
                             <span className="text-[11px] text-muted-foreground">{item.year}</span>
                           )}
