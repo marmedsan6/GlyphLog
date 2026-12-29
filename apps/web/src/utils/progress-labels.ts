@@ -21,19 +21,3 @@ export function formatProgressValue(value: number | null | undefined, unit: Prog
   }
   return String(Math.round(value))
 }
-
-export function formatProgress(
-  current: number | null | undefined,
-  total: number | null | undefined,
-  unit: ProgressUnit | null | undefined
-): string {
-  if (current == null && total == null) {
-    return 'Sin progreso registrado'
-  }
-
-  const label = getProgressUnitLabel(unit)
-  const currentText = formatProgressValue(current, unit)
-  const totalText = formatProgressValue(total, unit)
-
-  return `${currentText} / ${totalText} ${label}`
-}

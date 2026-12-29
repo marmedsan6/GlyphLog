@@ -14,41 +14,45 @@ import {
 
 interface OptionalFieldsProps {
   disabledYear?: boolean
+  // «Corregir datos»: sin nota ni notas, que son seguimiento.
+  catalogOnly?: boolean
 }
 
-export function OptionalFields({ disabledYear = false }: OptionalFieldsProps) {
+export function OptionalFields({ disabledYear = false, catalogOnly = false }: OptionalFieldsProps) {
   const { control } = useFormContext<EntryFormValues>()
   // La temporada solo existe en anime: el selector desaparece con los demás tipos.
   const type = useWatch({ control, name: 'type' })
 
   return (
     <div className="mt-2 border-t border-border pt-4">
-      <p className="mb-3 text-sm text-muted-foreground">Campos opcionales</p>
+      {!catalogOnly && <p className="mb-3 text-sm text-muted-foreground">Campos opcionales</p>}
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <FormField
-            control={control}
-            name="rating"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel>
-                  Puntuación ({MIN_RATING} - {MAX_RATING})
-                </FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    step="0.1"
-                    min={MIN_RATING}
-                    max={MAX_RATING}
-                    placeholder="Ej: 8.5"
-                    {...field}
-                    value={field.value ?? ''}
-                  />
-                </FormControl>
-                <FormMessage />
-              </FormItem>
-            )}
-          />
+          {!catalogOnly && (
+            <FormField
+              control={control}
+              name="rating"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>
+                    Puntuación ({MIN_RATING} - {MAX_RATING})
+                  </FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      step="0.1"
+                      min={MIN_RATING}
+                      max={MAX_RATING}
+                      placeholder="Ej: 8.5"
+                      {...field}
+                      value={field.value ?? ''}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          )}
 
           <FormField
             control={control}
@@ -103,32 +107,34 @@ export function OptionalFields({ disabledYear = false }: OptionalFieldsProps) {
           )}
         </div>
 
-        <FormField
-          control={control}
-          name="notes"
-          render={({ field }) => (
-            <FormItem>
-              <div className="flex justify-between">
-                <FormLabel>Notas</FormLabel>
-                <span className="text-xs text-muted-foreground">
-                  {field.value?.length ?? 0}/{ENTRY_NOTES_MAX_LENGTH}
-                </span>
-              </div>
-              <FormControl>
-                <textarea
-                  id={field.name}
-                  rows={4}
-                  maxLength={ENTRY_NOTES_MAX_LENGTH}
-                  placeholder="Tus notas sobre esta entrada..."
-                  className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  {...field}
-                  value={field.value ?? ''}
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        {!catalogOnly && (
+          <FormField
+            control={control}
+            name="notes"
+            render={({ field }) => (
+              <FormItem>
+                <div className="flex justify-between">
+                  <FormLabel>Notas</FormLabel>
+                  <span className="text-xs text-muted-foreground">
+                    {field.value?.length ?? 0}/{ENTRY_NOTES_MAX_LENGTH}
+                  </span>
+                </div>
+                <FormControl>
+                  <textarea
+                    id={field.name}
+                    rows={4}
+                    maxLength={ENTRY_NOTES_MAX_LENGTH}
+                    placeholder="Tus notas sobre esta entrada..."
+                    className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    {...field}
+                    value={field.value ?? ''}
+                  />
+                </FormControl>
+                <FormMessage />
+              </FormItem>
+            )}
+          />
+        )}
       </div>
     </div>
   )

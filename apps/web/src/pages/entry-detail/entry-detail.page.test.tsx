@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { AxiosError, type AxiosResponse } from 'axios'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { EntryDetailPage } from './entry-detail.page'
 import * as entryService from '@/services/entry.service'
@@ -19,6 +20,8 @@ vi.mock('@/lib/env', () => ({
 
 const mockGetEntry = vi.mocked(entryService.getEntry)
 const mockUpdateEntry = vi.mocked(entryService.updateEntry)
+const mockCorrectEntry = vi.mocked(entryService.correctEntry)
+const mockResetProgress = vi.mocked(entryService.resetProgress)
 const mockDeleteEntry = vi.mocked(entryService.deleteEntry)
 
 function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
@@ -36,9 +39,10 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     season: null,
     external_source: null,
     external_id: null,
-    progress_unit: null,
-    progress_total: null,
-    current_progress: null,
+    progress_unit: 'episodes',
+    progress_total: 28,
+    current_progress: 17,
+    release_status: 'finished',
     has_history: false,
     created_at: '2024-01-01T00:00:00Z',
     updated_at: '2024-01-02T00:00:00Z',
@@ -72,125 +76,130 @@ describe('EntryDetailPage', () => {
     mockGetEntry.mockResolvedValue(makeEntry())
   })
 
-  it('renders entry details in read mode', async () => {
-    renderPage()
+  async function loadPage(overrides: Partial<EntryResponse> = {}) {
+    renderPage('/entries/entry-1', overrides)
+    await screen.findByRole('heading', { level: 1, name: overrides.title ?? 'One Piece' })
+  }
 
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
-    })
+  function sentBody() {
+    return mockUpdateEntry.mock.calls.map(([, body]) => body)
+  }
 
-    expect(screen.getByText('Anime · Viendo')).toBeInTheDocument()
-    expect(screen.getByText('9.5')).toBeInTheDocument()
+  it('shows the tracking ready to change, without an edit form', async () => {
+    await loadPage()
+
+    expect(screen.getByRole('button', { name: 'Viendo' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Progreso')).toHaveValue('17')
+    expect(screen.getByLabelText('Tu nota')).toHaveValue('9,5')
+    expect(screen.getByLabelText('Notas privadas')).toHaveValue('Notas de prueba')
     expect(screen.getByText('1999')).toBeInTheDocument()
-    expect(screen.getByText('Notas de prueba')).toBeInTheDocument()
-    expect(screen.getByTestId('edit-button')).toBeInTheDocument()
-    expect(screen.getByTestId('delete-button')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Editar' })).not.toBeInTheDocument()
   })
 
-  it('switches to edit mode when clicking edit button', async () => {
-    renderPage()
+  it('saves a status change at once and undoes it from the toast', async () => {
+    mockUpdateEntry.mockImplementation(async (_id, body) =>
+      makeEntry({ status: body.status ?? 'watching', updated_at: '2024-01-03T00:00:00Z' })
+    )
+    await loadPage()
 
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Pausado' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Deshacer' }))
+
+    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalledTimes(2))
+    expect(sentBody()[0]).toMatchObject({
+      status: 'on_hold',
+      expected_updated_at: '2024-01-02T00:00:00Z',
     })
-
-    act(() => {
-      screen.getByTestId('edit-button').click()
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('Editar entrada')).toBeInTheDocument()
-    })
-
-    expect(screen.getByLabelText('Título')).toHaveValue('One Piece')
-    expect(screen.getByLabelText(/Puntuación/)).toHaveValue(9.5)
-    expect(screen.getByLabelText('Año')).toHaveValue(1999)
-  })
-
-  it('returns to read mode when clicking cancel', async () => {
-    renderPage()
-
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
-    })
-
-    act(() => {
-      screen.getByTestId('edit-button').click()
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('Editar entrada')).toBeInTheDocument()
-    })
-
-    act(() => {
-      screen.getByRole('button', { name: 'Cancelar' }).click()
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
-    })
-  })
-
-  it('submits updated values and shows success toast', async () => {
-    mockUpdateEntry.mockResolvedValue(makeEntry({ title: 'One Piece updated' }))
-
-    renderPage()
-
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
-    })
-
-    act(() => {
-      screen.getByTestId('edit-button').click()
-    })
-
-    await waitFor(() => {
-      expect(screen.getByLabelText('Título')).toBeInTheDocument()
-    })
-
-    const titleInput = screen.getByLabelText('Título')
-    fireEvent.change(titleInput, { target: { value: 'One Piece updated' } })
-
-    fireEvent.submit(screen.getByRole('button', { name: 'Guardar cambios' }).closest('form')!)
-
-    await waitFor(() => {
-      expect(mockUpdateEntry).toHaveBeenCalled()
-    })
-
-    const [, firstCallArgs] = mockUpdateEntry.mock.calls[0]
-    expect(firstCallArgs).toMatchObject({
-      title: 'One Piece updated',
-      type: 'anime',
+    expect(sentBody()[1]).toMatchObject({
       status: 'watching',
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText('Entrada actualizada')).toBeInTheDocument()
+      expected_updated_at: '2024-01-03T00:00:00Z',
     })
   })
 
-  it('shows error toast when update fails', async () => {
-    mockUpdateEntry.mockRejectedValue(new Error('Update failed'))
+  it('sends only the new progress', async () => {
+    mockUpdateEntry.mockResolvedValue(makeEntry({ current_progress: 18 }))
+    await loadPage()
 
-    renderPage()
+    fireEvent.click(screen.getByRole('button', { name: 'Sumar progreso' }))
 
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
+    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
+    expect(sentBody()[0]).toEqual({
+      current_progress: 18,
+      expected_updated_at: '2024-01-02T00:00:00Z',
     })
+  })
 
-    act(() => {
-      screen.getByTestId('edit-button').click()
-    })
+  it('keeps the notes being written when leaving the page', async () => {
+    mockUpdateEntry.mockResolvedValue(makeEntry({ notes: 'A medias' }))
+    await loadPage()
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeInTheDocument()
-    })
+    fireEvent.change(screen.getByLabelText('Notas privadas'), { target: { value: 'A medias' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Volver' }))
 
+    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
+    expect(screen.getByTestId('collection-page')).toBeInTheDocument()
+    expect(sentBody()[0]).toMatchObject({ notes: 'A medias' })
+  })
+
+  async function openCorrection(overrides: Partial<EntryResponse> = {}) {
+    await loadPage(overrides)
+    fireEvent.click(screen.getByTestId('edit-button'))
+    await screen.findByText('Corregir datos', { selector: 'h3, div' })
+  }
+
+  function submitCorrection() {
     fireEvent.submit(screen.getByRole('button', { name: 'Guardar cambios' }).closest('form')!)
+  }
 
-    await waitFor(() => {
-      expect(screen.getByText('Error al guardar')).toBeInTheDocument()
+  it('corrects the data without touching the tracking', async () => {
+    mockCorrectEntry.mockResolvedValue(makeEntry({ title: 'One Piece updated' }))
+    await openCorrection()
+
+    expect(screen.queryByLabelText(/Puntuación/)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Notas privadas')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Título'), { target: { value: 'One Piece updated' } })
+    submitCorrection()
+
+    await waitFor(() => expect(mockCorrectEntry).toHaveBeenCalled())
+    expect(mockCorrectEntry.mock.calls[0][1]).toEqual({ title: 'One Piece updated' })
+    expect((await screen.findAllByText('Entrada actualizada')).length).toBeGreaterThan(0)
+  })
+
+  it('shows error toast when a correction fails', async () => {
+    mockCorrectEntry.mockRejectedValue(new Error('Update failed'))
+    await openCorrection()
+
+    fireEvent.change(screen.getByLabelText('Año'), { target: { value: '2000' } })
+    submitCorrection()
+
+    expect((await screen.findAllByText('Error al guardar')).length).toBeGreaterThan(0)
+  })
+
+  it('asks to restart the progress when the new type clashes with the history', async () => {
+    mockCorrectEntry
+      .mockRejectedValueOnce(
+        new AxiosError('conflicto', 'ERR', undefined, undefined, { status: 409 } as AxiosResponse)
+      )
+      .mockResolvedValue(makeEntry({ type: 'manga' }))
+    mockResetProgress.mockResolvedValue(makeEntry({ current_progress: 0 }))
+    vi.mocked(entryService.getProgressHistory).mockResolvedValue({
+      events: [],
+      has_more: false,
+      next_cursor: null,
     })
+    await openCorrection({ has_history: true })
+
+    // El select de tipo usa su propio id y su etiqueta no queda asociada.
+    fireEvent.change(document.getElementById('type')!, { target: { value: 'manga' } })
+    submitCorrection()
+    fireEvent.click(await screen.findByRole('button', { name: 'Reiniciar y guardar' }))
+
+    await waitFor(() => expect(mockCorrectEntry).toHaveBeenCalledTimes(2))
+    expect(mockResetProgress).toHaveBeenCalledWith(
+      'entry-1',
+      expect.objectContaining({ new_type: 'manga' })
+    )
   })
 
   it('opens delete confirmation dialog and redirects after delete', async () => {
@@ -198,9 +207,7 @@ describe('EntryDetailPage', () => {
 
     renderPage()
 
-    await waitFor(() => {
-      expect(screen.getByText('One Piece')).toBeInTheDocument()
-    })
+    await screen.findByRole('heading', { level: 1, name: 'One Piece' })
 
     act(() => {
       screen.getByTestId('delete-button').click()
@@ -240,60 +247,49 @@ describe('EntryDetailPage', () => {
   it('does not show the season block for a manga', async () => {
     renderPage('/entries/entry-1', { type: 'manga', title: 'Berserk' })
 
-    await screen.findByText('Berserk')
+    await screen.findByRole('heading', { level: 1, name: 'Berserk' })
     expect(screen.queryByText('Temporada')).not.toBeInTheDocument()
   })
 
-  async function openEditForm(overrides: Partial<EntryResponse>) {
-    mockUpdateEntry.mockResolvedValue(makeEntry(overrides))
-    renderPage('/entries/entry-1', overrides)
-    await screen.findByText(overrides.title ?? 'One Piece')
-    act(() => {
-      screen.getByTestId('edit-button').click()
-    })
-    await screen.findByText('Editar entrada')
-  }
-
-  function submitEditForm() {
-    fireEvent.submit(screen.getByRole('button', { name: 'Guardar cambios' }).closest('form')!)
-  }
-
   it('edits the season of an anime and sends it', async () => {
-    await openEditForm({ season: 'fall', year: 2026 })
+    mockCorrectEntry.mockResolvedValue(makeEntry())
+    await openCorrection({ season: 'fall', year: 2026 })
 
     const season = screen.getByLabelText('Temporada')
     expect(season).toHaveValue('fall')
     expect(screen.getByRole('option', { name: 'Sin temporada' })).toBeInTheDocument()
 
     fireEvent.change(season, { target: { value: 'spring' } })
-    submitEditForm()
+    submitCorrection()
 
-    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
-    expect(mockUpdateEntry.mock.calls[0][1]).toMatchObject({ season: 'spring' })
+    await waitFor(() => expect(mockCorrectEntry).toHaveBeenCalled())
+    expect(mockCorrectEntry.mock.calls[0][1]).toEqual({ season: 'spring' })
   })
 
   it('sends season null when «Sin temporada» is chosen', async () => {
-    await openEditForm({ season: 'fall' })
+    mockCorrectEntry.mockResolvedValue(makeEntry())
+    await openCorrection({ season: 'fall' })
 
     fireEvent.change(screen.getByLabelText('Temporada'), { target: { value: '' } })
-    submitEditForm()
+    submitCorrection()
 
-    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
-    expect(mockUpdateEntry.mock.calls[0][1]).toHaveProperty('season', null)
+    await waitFor(() => expect(mockCorrectEntry).toHaveBeenCalled())
+    expect(mockCorrectEntry.mock.calls[0][1]).toHaveProperty('season', null)
   })
 
-  it('hides the season selector and sends null after changing the type to manga', async () => {
-    await openEditForm({ season: 'fall' })
+  it('hides the season selector after changing the type to manga', async () => {
+    mockCorrectEntry.mockResolvedValue(makeEntry({ type: 'manga' }))
+    await openCorrection({ season: 'fall' })
 
-    // El select de tipo usa su propio id y su etiqueta no queda asociada.
     fireEvent.change(document.getElementById('type')!, { target: { value: 'manga' } })
 
     expect(screen.queryByLabelText('Temporada')).not.toBeInTheDocument()
 
-    submitEditForm()
+    submitCorrection()
 
-    await waitFor(() => expect(mockUpdateEntry).toHaveBeenCalled())
-    expect(mockUpdateEntry.mock.calls[0][1]).toMatchObject({ type: 'manga', season: null })
+    await waitFor(() => expect(mockCorrectEntry).toHaveBeenCalled())
+    expect(mockCorrectEntry.mock.calls[0][1]).toMatchObject({ type: 'manga' })
+    expect(mockCorrectEntry.mock.calls[0][1]).not.toHaveProperty('season')
   })
 
   it('renders error state when entry fails to load', async () => {

@@ -1,28 +1,35 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient } from '@tanstack/react-query'
-import { deleteEntry, resetProgress, updateEntry, updateProgress } from '@/services/entry.service'
+import { correctEntry, deleteEntry, resetProgress, updateEntry } from '@/services/entry.service'
 import { TestQueryProvider } from '@/test/query-client-provider'
-import type { EntryResponse, EntryUpdateFormData } from '@/types'
+import type { EntryResponse } from '@/types'
 import { HOME_ME_QUERY_KEY } from './useHome'
 import { useDeleteEntry } from './useDeleteEntry'
-import { useQuickProgress } from './useQuickProgress'
+import { useEntrySaver } from './useEntrySaver'
 import { useResetProgress } from './useResetProgress'
 import { useUpdateEntry } from './useUpdateEntry'
-import { useUpdateProgress } from './useUpdateProgress'
 
 vi.mock('@/services/entry.service')
 
 // «Sigues viendo», «Tu ritmo» y «En tu lista» salen de /home/me: cualquier cambio en una
 // entrada tiene que refrescarlo para que la portada no quede desfasada.
-const entry = { id: 'entry-1', type: 'anime' } as EntryResponse
+const entry = {
+  id: 'entry-1',
+  type: 'anime',
+  title: 'Frieren',
+  status: 'watching',
+  current_progress: 2,
+  rating: null,
+  updated_at: '2026-01-01T00:00:00Z',
+} as EntryResponse
 
 describe('cambios en una entrada refrescan /home/me', () => {
   let invalidate: MockInstance<QueryClient['invalidateQueries']>
 
   beforeEach(() => {
     invalidate = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
-    vi.mocked(updateProgress).mockResolvedValue(entry)
+    vi.mocked(correctEntry).mockResolvedValue(entry)
     vi.mocked(updateEntry).mockResolvedValue(entry)
     vi.mocked(resetProgress).mockResolvedValue(entry)
     vi.mocked(deleteEntry).mockResolvedValue(undefined)
@@ -43,29 +50,16 @@ describe('cambios en una entrada refrescan /home/me', () => {
     )
   }
 
-  it('al marcar progreso', async () => {
-    const { result } = renderHook(() => useUpdateProgress('entry-1'), {
-      wrapper: TestQueryProvider,
-    })
-    await expectHomeMeInvalidated(() =>
-      result.current.mutateAsync({ new_value: 3, note: null, mark_completed: false })
-    )
+  it('al guardar el seguimiento', async () => {
+    const { result } = renderHook(() => useEntrySaver(), { wrapper: TestQueryProvider })
+    await expectHomeMeInvalidated(async () => result.current.change(entry, { current_progress: 3 }))
   })
 
-  it('al marcar progreso rápido', async () => {
-    const { result } = renderHook(() => useQuickProgress(), { wrapper: TestQueryProvider })
-    await expectHomeMeInvalidated(() =>
-      result.current.mutateAsync({ entryId: 'entry-1', newValue: 3 })
-    )
-  })
-
-  it('al editar', async () => {
+  it('al corregir los datos', async () => {
     const { result } = renderHook(() => useUpdateEntry('entry-1'), {
       wrapper: TestQueryProvider,
     })
-    await expectHomeMeInvalidated(() =>
-      result.current.mutateAsync({ title: 'Otro' } as EntryUpdateFormData)
-    )
+    await expectHomeMeInvalidated(() => result.current.mutateAsync({ title: 'Otro' }))
   })
 
   it('al reiniciar el seguimiento', async () => {

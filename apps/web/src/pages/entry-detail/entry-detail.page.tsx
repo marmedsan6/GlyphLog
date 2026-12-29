@@ -1,20 +1,18 @@
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 import { useEntry } from '@/hooks/useEntry'
+import { useEntrySaver } from '@/hooks/useEntrySaver'
 import { useUpdateEntry } from '@/hooks/useUpdateEntry'
 import { useDeleteEntry } from '@/hooks/useDeleteEntry'
+import { useResetProgress } from '@/hooks/useResetProgress'
 import { getApiErrorMessage, isConflictError } from '@/utils/api-errors'
 import { ErrorState } from '@/components/shared/error-state'
 import { EntryDetailSkeleton } from './entry-detail-skeleton'
 import { EntryDetailView } from './entry-detail-view'
-import { EntryEditForm } from './entry-edit-form'
-import { type EntryFormValues } from '@/components/shared/entry-form'
-import { useResetProgress } from '@/hooks/useResetProgress'
-import { useUpdateProgress } from '@/hooks/useUpdateProgress'
-import { UpdateProgressModal } from '@/components/shared/update-progress-modal'
+import { EntryCorrectionForm } from './entry-correction-form'
 import {
   ResetProgressModal,
   type ResetProgressModalConfig,
@@ -30,72 +28,53 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog'
+import type { EntryCorrection } from '@/types'
 
 export function EntryDetailPage() {
   const { id } = useParams<{ id: string }>()
+  // La ficha se reutiliza al cambiar de entrada: la clave descarta lo escrito a medias.
+  return <EntryDetail key={id} entryId={id ?? ''} />
+}
+
+function EntryDetail({ entryId }: { entryId: string }) {
   const navigate = useNavigate()
   const { toast } = useToast()
   const [isEditing, setIsEditing] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
   const [resetModalOpen, setResetModalOpen] = useState(false)
-  const [updateProgressOpen, setUpdateProgressOpen] = useState(false)
-  const [pendingUpdate, setPendingUpdate] = useState<{
-    values: EntryFormValues
-    coverImage: File | null
-    keepCoverImage: boolean
-  } | null>(null)
+  const [pendingUpdate, setPendingUpdate] = useState<EntryCorrection | null>(null)
   const [resetModalConfig, setResetModalConfig] = useState<ResetProgressModalConfig>({
     type: 'anime',
     progress_total: null,
   })
 
-  const entryId = id ?? ''
-  const { data: entry, isLoading, isError, error, refetch } = useEntry(entryId)
+  const saver = useEntrySaver()
+  const { data, isLoading, isError, error, refetch } = useEntry(entryId)
+  const entry = data && saver.view(data)
   const { mutateAsync: updateEntryAsync, isPending: isUpdating } = useUpdateEntry(entryId)
   const { mutateAsync: deleteEntryAsync, isPending: isDeleting } = useDeleteEntry()
   const { mutateAsync: resetProgressAsync, isPending: isResetting } = useResetProgress(entryId)
-  const { mutateAsync: updateProgressAsync, isPending: isUpdatingProgress } =
-    useUpdateProgress(entryId)
 
-  async function executeUpdate(
-    values: EntryFormValues,
-    coverImage: File | null,
-    keepCoverImage: boolean
-  ) {
-    return updateEntryAsync({
-      title: values.title,
-      type: values.type,
-      status: values.status,
-      rating: values.rating || null,
-      year: values.year || null,
-      notes: values.notes || null,
-      progress_total: values.progress_total || null,
-      cover_image: coverImage ?? (keepCoverImage ? undefined : null),
-      // La API rechaza una temporada en manga o juegos y la borra al cambiar de tipo.
-      season: values.type === 'anime' ? values.season || null : null,
-    })
-  }
-
-  async function handleEditSubmit(
-    values: EntryFormValues,
-    coverImage: File | null,
-    keepCoverImage: boolean
-  ) {
+  async function handleCorrection(changes: EntryCorrection) {
+    if (!entry) return
+    if (Object.keys(changes).length === 0) {
+      setIsEditing(false)
+      return
+    }
     try {
-      await executeUpdate(values, coverImage, keepCoverImage)
+      // Sin pisarse con un guardado del seguimiento que aún esté en camino.
+      await saver.whenIdle(entryId)
+      await updateEntryAsync(changes)
       setIsEditing(false)
       toast({
         title: 'Entrada actualizada',
         description: 'Los cambios se han guardado correctamente.',
       })
     } catch (err) {
-      if (isConflictError(err)) {
-        setPendingUpdate({ values, coverImage, keepCoverImage })
-        setResetModalConfig({
-          type: values.type,
-          progress_total: values.progress_total ? parseFloat(values.progress_total) : null,
-        })
+      if (isConflictError(err) && changes.type && entry.has_history) {
+        setPendingUpdate(changes)
+        setResetModalConfig({ type: changes.type, progress_total: changes.progress_total })
         setResetModalOpen(true)
         return
       }
@@ -111,15 +90,13 @@ export function EntryDetailPage() {
   async function handleResetConfirm(reason: string | null) {
     if (!pendingUpdate) return
 
-    const { values, coverImage, keepCoverImage } = pendingUpdate
-
     await resetProgressAsync({
       reason,
-      new_type: values.type,
-      new_progress_total: values.progress_total ? parseFloat(values.progress_total) : null,
+      new_type: pendingUpdate.type,
+      new_progress_total: pendingUpdate.progress_total ?? null,
     })
 
-    await executeUpdate(values, coverImage, keepCoverImage)
+    await updateEntryAsync(pendingUpdate)
     setPendingUpdate(null)
     setIsEditing(false)
     toast({
@@ -128,36 +105,13 @@ export function EntryDetailPage() {
     })
   }
 
-  async function handleProgressUpdateConfirm(
-    newValue: number,
-    note: string | null,
-    markCompleted: boolean
-  ) {
-    try {
-      await updateProgressAsync({
-        new_value: newValue,
-        note,
-        mark_completed: markCompleted,
-      })
-      toast({
-        title: 'Progreso actualizado',
-        description: 'El progreso se ha guardado correctamente.',
-      })
-    } catch (err) {
-      toast({
-        variant: 'destructive',
-        title: 'Error al guardar progreso',
-        description: getApiErrorMessage(err),
-      })
-      throw err
-    }
-  }
-
   async function handleDelete(): Promise<void> {
     setDeleteError(null)
 
     try {
+      await saver.whenIdle(entryId)
       await deleteEntryAsync(entryId)
+      saver.forget(entryId)
       setDeleteDialogOpen(false)
       toast({
         title: 'Entrada eliminada',
@@ -186,70 +140,61 @@ export function EntryDetailPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-4">
-        <Button variant="outline" onClick={() => navigate('/collection')}>
+        <Button variant="outline" className="h-11" onClick={() => navigate('/collection')}>
           <ArrowLeft className="mr-2 h-4 w-4" />
           Volver
         </Button>
 
         {!isEditing && (
-          <div className="flex items-center gap-2">
-            <Button variant="outline" onClick={() => setIsEditing(true)} data-testid="edit-button">
-              <Pencil className="mr-2 h-4 w-4" />
-              Editar
-            </Button>
+          <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+            <AlertDialogTrigger asChild>
+              <Button variant="destructive" className="h-11" data-testid="delete-button">
+                <Trash2 className="mr-2 h-4 w-4" />
+                Eliminar
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>¿Eliminar entrada?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Esta acción no se puede deshacer. Se eliminará permanentemente
+                  <span className="font-medium text-foreground"> {entry.title}</span>.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
 
-            <AlertDialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-              <AlertDialogTrigger asChild>
-                <Button variant="destructive" data-testid="delete-button">
-                  <Trash2 className="mr-2 h-4 w-4" />
-                  Eliminar
-                </Button>
-              </AlertDialogTrigger>
-              <AlertDialogContent>
-                <AlertDialogHeader>
-                  <AlertDialogTitle>¿Eliminar entrada?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Esta acción no se puede deshacer. Se eliminará permanentemente
-                    <span className="font-medium text-foreground"> {entry.title}</span>.
-                  </AlertDialogDescription>
-                </AlertDialogHeader>
+              {deleteError && (
+                <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+                  {deleteError}
+                </div>
+              )}
 
-                {deleteError && (
-                  <div className="bg-destructive/10 rounded-md p-3 text-sm text-destructive">
-                    {deleteError}
-                  </div>
-                )}
-
-                <AlertDialogFooter>
-                  <AlertDialogCancel onClick={() => setDeleteError(null)}>
-                    Cancelar
-                  </AlertDialogCancel>
-                  <AlertDialogAction
-                    onClick={(event) => {
-                      event.preventDefault()
-                      void handleDelete()
-                    }}
-                    disabled={isDeleting}
-                    className="hover:bg-destructive/90 bg-destructive text-destructive-foreground"
-                  >
-                    {isDeleting ? 'Eliminando...' : 'Eliminar'}
-                  </AlertDialogAction>
-                </AlertDialogFooter>
-              </AlertDialogContent>
-            </AlertDialog>
-          </div>
+              <AlertDialogFooter>
+                <AlertDialogCancel onClick={() => setDeleteError(null)}>Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  onClick={(event) => {
+                    event.preventDefault()
+                    void handleDelete()
+                  }}
+                  disabled={isDeleting}
+                  className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                >
+                  {isDeleting ? 'Eliminando...' : 'Eliminar'}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         )}
       </div>
 
       {isEditing ? (
-        <EntryEditForm
+        <EntryCorrectionForm
           entry={entry}
-          onSubmit={handleEditSubmit}
+          onSubmit={handleCorrection}
           onCancel={() => setIsEditing(false)}
           isSubmitting={isUpdating}
         />
       ) : (
-        <EntryDetailView entry={entry} onUpdateProgressClick={() => setUpdateProgressOpen(true)} />
+        <EntryDetailView entry={entry} saver={saver} onCorrect={() => setIsEditing(true)} />
       )}
 
       <ResetProgressModal
@@ -258,16 +203,6 @@ export function EntryDetailPage() {
         config={resetModalConfig}
         onConfirm={handleResetConfirm}
         isLoading={isResetting || isUpdating}
-      />
-
-      <UpdateProgressModal
-        open={updateProgressOpen}
-        onOpenChange={setUpdateProgressOpen}
-        currentProgress={entry.current_progress ?? 0}
-        progressTotal={entry.progress_total}
-        progressUnit={entry.progress_unit}
-        onConfirm={handleProgressUpdateConfirm}
-        isLoading={isUpdatingProgress}
       />
     </div>
   )

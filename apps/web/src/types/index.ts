@@ -28,8 +28,12 @@ export type EntryResponse = components['schemas']['EntryResponse']
 // La respuesta HTTP completa conserva estos campos obligatorios en api.d.ts.
 type ListItem = components['schemas']['EntryListItem']
 type OptionalDetails = 'genres' | 'progress_unit' | 'progress_total' | 'current_progress'
-export type EntryListItem = Omit<ListItem, OptionalDetails> & Partial<Pick<ListItem, OptionalDetails>>
-export type PaginatedEntryResponse = Omit<components['schemas']['PaginatedEntryResponse'], 'entries'> & {
+export type EntryListItem = Omit<ListItem, OptionalDetails> &
+  Partial<Pick<ListItem, OptionalDetails>>
+export type PaginatedEntryResponse = Omit<
+  components['schemas']['PaginatedEntryResponse'],
+  'entries'
+> & {
   entries: EntryListItem[]
 }
 export type SortField = components['schemas']['SortField']
@@ -74,22 +78,14 @@ export type Entry = EntryResponse
 
 export type EntryUpdateBody = components['schemas']['EntryUpdate']
 
-// Datos del formulario de edición de una entrada.
-// Los campos rating/year se mantienen como string para manejar inputs vacíos,
-// igual que en el formulario de creación.
+// Datos de «Corregir datos»: solo se envían los campos que cambian.
 // cover_image:
 //   - undefined: no se quiere cambiar la imagen actual
 //   - null: se quiere eliminar la imagen actual
 //   - File: se quiere subir una nueva imagen mediante POST /entries/{id}/cover
-export interface EntryUpdateFormData {
-  title: string
-  type: EntryType
-  status: EntryStatus
-  rating: string | null
-  year: string | null
-  notes: string | null
-  progress_total: string | null
+export type EntryCorrection = Pick<
+  EntryUpdateBody,
+  'title' | 'type' | 'year' | 'season' | 'progress_total'
+> & {
   cover_image?: File | null
-  // undefined: no se envía; null: borra la temporada.
-  season?: AnimeSeason | null
 }

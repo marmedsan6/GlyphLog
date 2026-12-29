@@ -1,8 +1,11 @@
 import { apiClient } from '@/lib/api-client'
+import { getAccessToken } from '@/lib/auth-token'
+import { env } from '@/lib/env'
 import type {
+  EntryCorrection,
   EntryCreate,
   EntryResponse,
-  EntryUpdateFormData,
+  EntryUpdateBody,
   PaginatedEntryResponse,
   EntryType,
 } from '@/types'
@@ -32,37 +35,32 @@ export async function uploadCoverImage(id: string, file: File): Promise<EntryRes
   return response.data
 }
 
-export async function updateEntry(id: string, data: EntryUpdateFormData): Promise<EntryResponse> {
-  let coverImagePath: string | null | undefined
-
-  if (data.cover_image instanceof File) {
-    const uploadResponse = await uploadCoverImage(id, data.cover_image)
-    coverImagePath = uploadResponse.cover_image
-  } else {
-    // null -> enviar null para eliminar la imagen.
-    // undefined -> no se envía el campo (conservar imagen actual).
-    coverImagePath = data.cover_image
-  }
-
-  const body: components['schemas']['EntryUpdate'] = {
-    title: data.title.trim(),
-    type: data.type,
-    status: data.status,
-    rating: data.rating ? parseFloat(data.rating) : null,
-    year: data.year ? parseInt(data.year, 10) : null,
-    notes: data.notes?.trim() || null,
-    progress_total: data.progress_total ? parseFloat(data.progress_total) : null,
-  }
-
-  if (coverImagePath !== undefined) {
-    body.cover_image = coverImagePath
-  }
-  if (data.season !== undefined) {
-    body.season = data.season
-  }
-
+// PUT parcial: solo cambian los campos que van en el cuerpo.
+export async function updateEntry(id: string, body: EntryUpdateBody): Promise<EntryResponse> {
   const response = await apiClient.put<EntryResponse>(`/entries/${id}`, body)
   return response.data
+}
+
+// Al cerrar la página, axios cancela sus peticiones. `fetch` con `keepalive` es la única
+// forma de que lo pendiente llegue, así que esta es la excepción a usar `apiClient`.
+export function updateEntryOnExit(id: string, body: EntryUpdateBody): void {
+  const token = getAccessToken()
+  if (!token) return
+  void fetch(`${env.apiUrl}/entries/${id}`, {
+    method: 'PUT',
+    keepalive: true,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  }).catch(() => undefined)
+}
+
+export async function correctEntry(id: string, data: EntryCorrection): Promise<EntryResponse> {
+  const { cover_image, ...body } = data
+  let coverPath: string | null | undefined = cover_image === null ? null : undefined
+  if (cover_image instanceof File) {
+    coverPath = (await uploadCoverImage(id, cover_image)).cover_image
+  }
+  return updateEntry(id, coverPath === undefined ? body : { ...body, cover_image: coverPath })
 }
 
 export async function deleteEntry(id: string): Promise<void> {
@@ -86,19 +84,6 @@ export async function resetProgress(id: string, data: ResetProgressData): Promis
   return response.data
 }
 
-export type UpdateProgressData = components['schemas']['ProgressUpdateRequest']
-
-export async function updateProgress(id: string, data: UpdateProgressData): Promise<EntryResponse> {
-  const body: components['schemas']['ProgressUpdateRequest'] = {
-    new_value: data.new_value,
-    note: data.note?.trim() || null,
-    mark_completed: data.mark_completed ?? false,
-  }
-
-  const response = await apiClient.post<EntryResponse>(`/entries/${id}/progress`, body)
-  return response.data
-}
-
 export type ProgressHistoryEvent = components['schemas']['ProgressEventResponse']
 export type PaginatedProgressHistory = components['schemas']['PaginatedProgressHistoryResponse']
 
@@ -114,7 +99,6 @@ export async function getProgressHistory(
   )
   return response.data
 }
-
 
 export async function createEntry(data: EntryCreate): Promise<EntryResponse> {
   const formData = new FormData()

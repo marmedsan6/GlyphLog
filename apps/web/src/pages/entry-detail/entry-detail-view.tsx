@@ -1,113 +1,91 @@
-import { Card, CardContent } from '@/components/ui/card'
+import { Pencil } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { getCoverImageUrl } from '@/utils/cover-image-url'
-import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
-import { formatProgress } from '@/utils/progress-labels'
-import { getSeasonLabel } from '@/utils/season-labels'
+import { Card, CardContent } from '@/components/ui/card'
+import { EntryCover } from '@/components/shared/library/entry-cover'
+import { TypeTag } from '@/components/shared/library/type-tag'
 import { ProgressTimeline } from '@/components/shared/progress-timeline'
-import { StatusStamp } from '@/components/shared/status-stamp'
+import type { EntrySaver } from '@/lib/entry-saver'
+import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
+import { getSeasonLabel } from '@/utils/season-labels'
+import { formatAmount, getProgressUnit } from '@/utils/tracking'
+import { getProgressUnitLabel } from '@/utils/progress-labels'
 import type { EntryResponse } from '@/types'
+import { TrackingPanel } from './tracking-panel'
 
 export interface EntryDetailViewProps {
   entry: EntryResponse
-  onUpdateProgressClick?: () => void
+  saver: EntrySaver
+  onCorrect: () => void
 }
 
-export function EntryDetailView({ entry, onUpdateProgressClick }: EntryDetailViewProps) {
-  const coverUrl = getCoverImageUrl(entry.cover_image)
+function Fact({ label, value }: { label: string; value: string | number }) {
+  return (
+    <div>
+      <dt className="text-[13px] text-muted-foreground">{label}</dt>
+      <dd className="font-semibold">{value}</dd>
+    </div>
+  )
+}
+
+export function EntryDetailView({ entry, saver, onCorrect }: EntryDetailViewProps) {
+  const unit = getProgressUnitLabel(getProgressUnit(entry))
 
   return (
-    <div className="space-y-6">
-      <Card>
-        <CardContent className="p-6">
-          <div className="grid gap-6 md:grid-cols-[360px_1fr]">
-            <div className="relative">
-              <div className="relative aspect-[3/4] overflow-hidden rounded-[3px] border border-border bg-muted shadow-card">
-                {coverUrl ? (
-                  <img
-                    src={coverUrl}
-                    alt={`Portada de ${entry.title}`}
-                    className="h-full w-full object-cover"
-                  />
-                ) : (
-                  <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted-foreground">
-                    <span className="text-xs">Sin imagen</span>
-                  </div>
-                )}
-                <StatusStamp
-                  type={entry.type}
-                  status={entry.status}
-                  className="absolute right-3 top-3"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight text-foreground">
-                  {entry.title}
-                </h1>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  {getTypeLabel(entry.type)} · {getStatusLabel(entry.type, entry.status)}
-                </p>
-              </div>
-
-              <div className="grid gap-2 sm:grid-cols-2">
-                <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                  <p className="text-[10px] text-muted-foreground">Puntuación</p>
-                  <p className="mt-1 font-display text-lg font-extrabold">
-                    {entry.rating != null ? entry.rating : '—'}
-                  </p>
-                </div>
-                <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                  <p className="text-[10px] text-muted-foreground">Año</p>
-                  <p className="mt-1 font-display text-lg font-extrabold">
-                    {entry.year != null ? entry.year : '—'}
-                  </p>
-                </div>
-                {entry.type === 'anime' && (
-                  <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                    <p className="text-[10px] text-muted-foreground">Temporada</p>
-                    <p className="mt-1 font-display text-lg font-extrabold">
-                      {entry.season ? getSeasonLabel(entry.season, entry.year) : '—'}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between gap-4 rounded-[3px] border border-border bg-card/60 p-3">
-                <div>
-                  <p className="mb-1 text-[10px] text-muted-foreground">Progreso</p>
-                  <p className="text-sm font-medium">
-                    {formatProgress(
-                      entry.current_progress,
-                      entry.progress_total,
-                      entry.progress_unit
-                    )}
-                  </p>
-                </div>
-                {entry.progress_unit && onUpdateProgressClick && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={onUpdateProgressClick}
-                    data-testid="update-progress-button"
-                  >
-                    Actualizar
-                  </Button>
-                )}
-              </div>
-
-              <div className="rounded-[3px] border border-border bg-card/60 p-3">
-                <p className="mb-1 text-[10px] text-muted-foreground">Notas</p>
-                <p className="whitespace-pre-wrap text-sm">{entry.notes ?? 'Sin notas'}</p>
-              </div>
-            </div>
+    <div className="grid items-start gap-4 md:grid-cols-[300px_minmax(0,1fr)] lg:gap-6">
+      <div className="min-w-0 space-y-3">
+        <div className="grid grid-cols-[92px_minmax(0,1fr)] items-end gap-3">
+          <EntryCover coverImage={entry.cover_image} alt={`Portada de ${entry.title}`} />
+          <div className="min-w-0 space-y-1.5">
+            <TypeTag type={entry.type} />
+            <h1 className="break-words font-display text-[22px] font-extrabold leading-tight text-foreground">
+              {entry.title}
+            </h1>
+            <p className="text-sm text-muted-foreground">
+              {getTypeLabel(entry.type)} · {getStatusLabel(entry.type, entry.status)}
+            </p>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+        <TrackingPanel entry={entry} saver={saver} />
+      </div>
 
-      {entry.has_history && <ProgressTimeline entryId={entry.id} hasHistory={entry.has_history} />}
+      <div className="min-w-0 space-y-4">
+        <Card>
+          <CardContent className="space-y-4 p-4">
+            <h2 className="font-display text-lg font-extrabold">Datos</h2>
+            <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <Fact label="Año" value={entry.year ?? '—'} />
+              {entry.type === 'anime' && (
+                <Fact
+                  label="Temporada"
+                  value={entry.season ? getSeasonLabel(entry.season, entry.year) : '—'}
+                />
+              )}
+              <Fact
+                label={entry.type === 'game' ? 'Duración estimada' : 'Total'}
+                value={
+                  entry.progress_total != null
+                    ? `${formatAmount(entry.progress_total)} ${unit}`
+                    : '—'
+                }
+              />
+            </dl>
+            <Button
+              type="button"
+              variant="outline"
+              className="h-11"
+              onClick={onCorrect}
+              data-testid="edit-button"
+            >
+              <Pencil aria-hidden="true" />
+              Corregir datos
+            </Button>
+          </CardContent>
+        </Card>
+
+        {entry.has_history && (
+          <ProgressTimeline entryId={entry.id} hasHistory={entry.has_history} />
+        )}
+      </div>
     </div>
   )
 }

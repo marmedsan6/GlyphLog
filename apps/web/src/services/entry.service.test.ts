@@ -1,9 +1,17 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { createEntry, uploadCoverImage, updateEntry, updateProgress } from './entry.service'
+import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
+import {
+  correctEntry,
+  createEntry,
+  updateEntry,
+  updateEntryOnExit,
+  uploadCoverImage,
+} from './entry.service'
 import { apiClient } from '@/lib/api-client'
-import type { EntryResponse, EntryUpdateFormData } from '@/types'
+import { clearAccessToken, setAccessToken } from '@/lib/auth-token'
+import type { EntryResponse } from '@/types'
 
 vi.mock('@/lib/api-client')
+vi.mock('@/lib/env', () => ({ env: { apiUrl: 'http://api.test/api/v1' } }))
 
 const mockPost = vi.mocked(apiClient.post)
 const mockPut = vi.mocked(apiClient.put)
@@ -26,22 +34,10 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     progress_unit: null,
     progress_total: null,
     current_progress: null,
+    release_status: null,
     has_history: false,
     created_at: '2024-01-01T00:00:00Z',
     updated_at: '2024-01-02T00:00:00Z',
-    ...overrides,
-  }
-}
-
-function makeFormData(overrides: Partial<EntryUpdateFormData> = {}): EntryUpdateFormData {
-  return {
-    title: 'One Piece',
-    type: 'anime',
-    status: 'watching',
-    rating: '9.5',
-    year: '1999',
-    notes: 'Notas',
-    progress_total: '12',
     ...overrides,
   }
 }
@@ -66,93 +62,87 @@ describe('uploadCoverImage', () => {
 })
 
 describe('updateEntry', () => {
-  beforeEach(() => {
-    mockPost.mockReset()
-    mockPut.mockReset()
-  })
+  it('envía solo los campos que cambian', async () => {
+    mockPut.mockResolvedValue({ data: makeEntry() })
 
-  it('uploads a new cover image first when cover_image is a File', async () => {
-    const file = new File(['image-bytes'], 'cover.png', { type: 'image/png' })
-    const uploadResponse = makeEntry({ cover_image: '/uploads/covers/new.png' })
-    const updateResponse = makeEntry({ title: 'Updated' })
+    await updateEntry('entry-1', { current_progress: 5, expected_updated_at: '2024-01-02' })
 
-    mockPost.mockResolvedValue({ data: uploadResponse })
-    mockPut.mockResolvedValue({ data: updateResponse })
-
-    const result = await updateEntry('entry-1', makeFormData({ cover_image: file }))
-
-    expect(mockPost).toHaveBeenCalledWith('/entries/entry-1/cover', expect.any(FormData), {
-      headers: { 'Content-Type': undefined },
+    expect(mockPut).toHaveBeenLastCalledWith('/entries/entry-1', {
+      current_progress: 5,
+      expected_updated_at: '2024-01-02',
     })
-
-    expect(mockPut).toHaveBeenCalledWith('/entries/entry-1', {
-      title: 'One Piece',
-      type: 'anime',
-      status: 'watching',
-      rating: 9.5,
-      year: 1999,
-      notes: 'Notas',
-      progress_total: 12,
-      cover_image: '/uploads/covers/new.png',
-    })
-
-    expect(result).toEqual(updateResponse)
-  })
-
-  it('sends cover_image null when cover_image is null', async () => {
-    const updateResponse = makeEntry({ cover_image: null })
-    mockPut.mockResolvedValue({ data: updateResponse })
-
-    await updateEntry('entry-1', makeFormData({ cover_image: null }))
-
-    expect(mockPost).not.toHaveBeenCalled()
-    expect(mockPut).toHaveBeenCalledWith(
-      '/entries/entry-1',
-      expect.objectContaining({ cover_image: null })
-    )
-  })
-
-  it('omits cover_image from PUT body when cover_image is undefined', async () => {
-    const updateResponse = makeEntry()
-    mockPut.mockResolvedValue({ data: updateResponse })
-
-    await updateEntry('entry-1', makeFormData({ cover_image: undefined }))
-
-    expect(mockPost).not.toHaveBeenCalled()
-
-    const [, body] = mockPut.mock.calls[0]
-    expect(body).not.toHaveProperty('cover_image')
   })
 })
 
-describe('updateEntry season', () => {
+describe('updateEntryOnExit', () => {
+  const fetchMock = vi.fn(() => Promise.resolve(new Response()))
+
+  beforeEach(() => {
+    fetchMock.mockClear()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    clearAccessToken()
+  })
+
+  it('envía con keepalive y el token de la sesión', () => {
+    setAccessToken('token-de-prueba')
+
+    updateEntryOnExit('entry-1', { notes: 'a medias' })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://api.test/api/v1/entries/entry-1',
+      expect.objectContaining({
+        method: 'PUT',
+        keepalive: true,
+        body: JSON.stringify({ notes: 'a medias' }),
+        headers: expect.objectContaining({ Authorization: 'Bearer token-de-prueba' }),
+      })
+    )
+  })
+
+  it('no envía nada sin sesión', () => {
+    updateEntryOnExit('entry-1', { notes: 'a medias' })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+})
+
+describe('correctEntry', () => {
   beforeEach(() => {
     mockPost.mockReset()
     mockPut.mockReset()
     mockPut.mockResolvedValue({ data: makeEntry() })
   })
 
-  it('sends the chosen season', async () => {
-    await updateEntry('entry-1', makeFormData({ season: 'fall' }))
+  it('sube primero la portada nueva y guarda su ruta', async () => {
+    const file = new File(['image-bytes'], 'cover.png', { type: 'image/png' })
+    mockPost.mockResolvedValue({ data: makeEntry({ cover_image: '/uploads/covers/new.png' }) })
 
-    expect(mockPut).toHaveBeenCalledWith(
-      '/entries/entry-1',
-      expect.objectContaining({ season: 'fall' })
-    )
+    await correctEntry('entry-1', { title: 'Otro', cover_image: file })
+
+    expect(mockPost).toHaveBeenCalledWith('/entries/entry-1/cover', expect.any(FormData), {
+      headers: { 'Content-Type': undefined },
+    })
+    expect(mockPut).toHaveBeenCalledWith('/entries/entry-1', {
+      title: 'Otro',
+      cover_image: '/uploads/covers/new.png',
+    })
   })
 
-  it('sends season null to clear it', async () => {
-    await updateEntry('entry-1', makeFormData({ season: null }))
+  it('quita la portada con null', async () => {
+    await correctEntry('entry-1', { cover_image: null })
 
-    const [, body] = mockPut.mock.calls[0]
-    expect(body).toHaveProperty('season', null)
+    expect(mockPost).not.toHaveBeenCalled()
+    expect(mockPut).toHaveBeenCalledWith('/entries/entry-1', { cover_image: null })
   })
 
-  it('omits season when the form does not set it', async () => {
-    await updateEntry('entry-1', makeFormData())
+  it('no toca la portada si no se ha cambiado', async () => {
+    await correctEntry('entry-1', { season: null })
 
-    const [, body] = mockPut.mock.calls[0]
-    expect(body).not.toHaveProperty('season')
+    expect(mockPut).toHaveBeenCalledWith('/entries/entry-1', { season: null })
   })
 })
 
@@ -204,29 +194,5 @@ describe('createEntry', () => {
     const form = sentForm()
     expect(form.has('external_source')).toBe(false)
     expect(form.has('external_id')).toBe(false)
-  })
-})
-
-describe('updateProgress', () => {
-  beforeEach(() => {
-    mockPost.mockReset()
-  })
-
-  it('sends a POST request to /entries/{id}/progress with data', async () => {
-    const response = makeEntry({ current_progress: 5 })
-    mockPost.mockResolvedValue({ data: response })
-
-    const result = await updateProgress('entry-1', {
-      new_value: 5,
-      note: 'Avanzando un poco',
-      mark_completed: false,
-    })
-
-    expect(mockPost).toHaveBeenCalledWith('/entries/entry-1/progress', {
-      new_value: 5,
-      note: 'Avanzando un poco',
-      mark_completed: false,
-    })
-    expect(result).toEqual(response)
   })
 })

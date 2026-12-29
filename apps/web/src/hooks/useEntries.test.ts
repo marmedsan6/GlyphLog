@@ -1,6 +1,6 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { renderHook, waitFor, act } from '@testing-library/react'
-import { useEntries } from './useEntries'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { useSectionEntries, type SectionQueryOptions } from './useEntries'
 import { getEntries } from '@/services/entry.service'
 import { TestQueryProvider } from '@/test/query-client-provider'
 import type { EntryListItem, PaginatedEntryResponse } from '@/types'
@@ -8,100 +8,82 @@ import type { EntryListItem, PaginatedEntryResponse } from '@/types'
 vi.mock('@/services/entry.service')
 
 const mockGetEntries = vi.mocked(getEntries)
+const counts = { watching: 3, plan_to_watch: 0, completed: 0, on_hold: 0, dropped: 0 }
 
-function makeEntry(overrides: Partial<EntryListItem> = {}): EntryListItem {
+function makeResponse(ids: string[], page = 1, totalPages = 1): PaginatedEntryResponse {
   return {
-    id: 'entry-1',
-    title: 'One Piece',
-    type: 'anime',
-    status: 'watching',
-    rating: 9.5,
-    cover_image: null,
-    created_at: '2024-01-01T00:00:00Z',
-    ...overrides,
+    entries: ids.map((id) => ({ id }) as EntryListItem),
+    total: 3,
+    page,
+    limit: 2,
+    total_pages: totalPages,
+    status_counts: counts,
   }
 }
 
-function makePaginatedResponse(
-  entries: EntryListItem[],
-  overrides: Partial<PaginatedEntryResponse> = {}
-): PaginatedEntryResponse {
-  const total = entries.length
-  return {
-    entries,
-    total,
-    page: 1,
-    limit: 15,
-    total_pages: Math.ceil(total / 15) || 0,
-    ...overrides,
-  }
+const options: SectionQueryOptions = {
+  status: 'watching',
+  filters: { type: 'anime', search: 'fri', sortBy: 'updated_at', sortOrder: 'desc' },
+  pageSize: 2,
 }
 
-describe('useEntries', () => {
+function renderSection(overrides: Partial<SectionQueryOptions> = {}) {
+  return renderHook(() => useSectionEntries({ ...options, ...overrides }), {
+    wrapper: TestQueryProvider,
+  })
+}
+
+describe('useSectionEntries', () => {
   beforeEach(() => {
     mockGetEntries.mockReset()
   })
 
-  it('returns loading state initially', () => {
-    mockGetEntries.mockResolvedValue(makePaginatedResponse([]))
+  it('pide un estado con los filtros y devuelve los recuentos', async () => {
+    mockGetEntries.mockResolvedValue(makeResponse(['a', 'b']))
 
-    const { result } = renderHook(() => useEntries(), {
-      wrapper: TestQueryProvider,
-    })
-
-    expect(result.current.isLoading).toBe(true)
-    expect(result.current.entries).toEqual([])
-  })
-
-  it('returns entries and pagination metadata on success', async () => {
-    const entry = makeEntry()
-    mockGetEntries.mockResolvedValue(makePaginatedResponse([entry], { total_pages: 1 }))
-
-    const { result } = renderHook(() => useEntries(), {
-      wrapper: TestQueryProvider,
-    })
+    const { result } = renderSection()
 
     await waitFor(() => expect(result.current.isLoading).toBe(false))
-
-    expect(result.current.entries).toEqual([entry])
-    expect(result.current.total).toBe(1)
-    expect(result.current.totalPages).toBe(1)
-    expect(result.current.isError).toBe(false)
+    expect(mockGetEntries).toHaveBeenCalledWith({
+      status: 'watching',
+      type: 'anime',
+      search: 'fri',
+      sort_by: 'updated_at',
+      sort_order: 'desc',
+      page: 1,
+      limit: 2,
+    })
+    expect(result.current.counts).toEqual(counts)
+    expect(result.current.hasMore).toBe(false)
   })
 
-  it('passes type filter to the service and resets page to 1', async () => {
-    mockGetEntries.mockResolvedValue(makePaginatedResponse([]))
+  it('acumula las tandas sin repetir entradas', async () => {
+    mockGetEntries.mockImplementation(async (params) =>
+      params?.page === 2 ? makeResponse(['b', 'c'], 2, 2) : makeResponse(['a', 'b'], 1, 2)
+    )
 
-    const { result } = renderHook(() => useEntries(), {
-      wrapper: TestQueryProvider,
-    })
+    const { result } = renderSection()
+    await waitFor(() => expect(result.current.hasMore).toBe(true))
+    act(() => result.current.loadMore())
 
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
-
-    act(() => {
-      result.current.setPage(3)
-    })
-    act(() => {
-      result.current.setType('game')
-    })
-
-    await waitFor(() => {
-      expect(mockGetEntries).toHaveBeenLastCalledWith(
-        expect.objectContaining({ type: 'game', page: 1, limit: 15 })
-      )
-    })
+    await waitFor(() =>
+      expect(result.current.entries.map((entry) => entry.id)).toEqual(['a', 'b', 'c'])
+    )
+    expect(result.current.hasMore).toBe(false)
   })
 
-  it('exposes error state when the service fails', async () => {
+  it('no pide nada si la sección está plegada', () => {
+    renderSection({ enabled: false })
+
+    expect(mockGetEntries).not.toHaveBeenCalled()
+  })
+
+  it('expone el error', async () => {
     mockGetEntries.mockRejectedValue(new Error('Network error'))
 
-    const { result } = renderHook(() => useEntries(), {
-      wrapper: TestQueryProvider,
-    })
+    const { result } = renderSection()
 
     await waitFor(() => expect(result.current.isError).toBe(true))
-
-    expect(result.current.error).toBeInstanceOf(Error)
     expect(result.current.entries).toEqual([])
   })
 })
