@@ -11,7 +11,7 @@ use crate::{
     progress::{ProgressUnit, ProgressUpdate},
 };
 
-#[derive(Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "entry_status", rename_all = "snake_case")]
 pub(crate) enum EntryStatus {
@@ -22,7 +22,7 @@ pub(crate) enum EntryStatus {
     PlanToWatch,
 }
 
-#[derive(Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "entry_type", rename_all = "snake_case")]
 pub(crate) enum EntryType {
@@ -62,7 +62,8 @@ impl EntryType {
 pub(crate) use crate::season::Season;
 
 /// Catálogo del que procede el id externo de una entrada.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[schema(rename_all = "lowercase")]
 pub(crate) enum ExternalSource {
     AniList,
     Igdb,
@@ -122,7 +123,8 @@ impl EntryStatus {
     }
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(utoipa::ToSchema, Serialize, sqlx::FromRow)]
+#[schema(as = EntryResponse)]
 pub(crate) struct Entry {
     pub(crate) id: Uuid,
     user_id: Uuid,
@@ -130,20 +132,31 @@ pub(crate) struct Entry {
     pub(crate) r#type: EntryType,
     pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
+    #[schema(required)]
     pub(crate) rating: Option<Decimal>,
+    #[schema(required)]
     pub(crate) year: Option<i32>,
+    #[schema(required)]
     pub(crate) notes: Option<String>,
+    #[schema(required)]
     cover_image: Option<String>,
+    #[schema(required, value_type = Option<Vec<String>>)]
     pub(crate) genres: Option<Json<Vec<String>>>,
+    #[schema(required, value_type = Option<Season>)]
     pub(crate) season: Option<String>,
+    #[schema(required, value_type = Option<ExternalSource>)]
     pub(crate) external_source: Option<String>,
+    #[schema(required)]
     pub(crate) external_id: Option<String>,
     // Option distingue una entrada sin seguimiento de una entrada con progreso igual a cero.
     // Lección de Aprende Rust en https://aprenderust.dev/option
+    #[schema(required)]
     pub(crate) progress_unit: Option<ProgressUnit>,
     #[serde(serialize_with = "serialize_number")]
+    #[schema(required)]
     pub(crate) progress_total: Option<Decimal>,
     #[serde(serialize_with = "serialize_number")]
+    #[schema(required)]
     pub(crate) current_progress: Option<Decimal>,
     pub(crate) has_history: bool,
     #[serde(serialize_with = "serialize_timestamp")]
@@ -170,20 +183,26 @@ pub(crate) async fn enrich_owned(
     Ok(())
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(utoipa::ToSchema, Serialize, sqlx::FromRow)]
 pub(crate) struct EntryListItem {
     pub(crate) id: Uuid,
     pub(crate) title: String,
     pub(crate) r#type: EntryType,
     pub(crate) status: EntryStatus,
     #[serde(serialize_with = "serialize_number")]
+    #[schema(required)]
     pub(crate) rating: Option<Decimal>,
+    #[schema(required)]
     cover_image: Option<String>,
+    #[schema(required, value_type = Option<Vec<String>>)]
     genres: Option<Json<Vec<String>>>,
+    #[schema(required)]
     progress_unit: Option<ProgressUnit>,
     #[serde(serialize_with = "serialize_number")]
+    #[schema(required)]
     pub(crate) progress_total: Option<Decimal>,
     #[serde(serialize_with = "serialize_number")]
+    #[schema(required)]
     pub(crate) current_progress: Option<Decimal>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,

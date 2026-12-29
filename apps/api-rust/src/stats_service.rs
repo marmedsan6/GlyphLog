@@ -22,16 +22,20 @@ const STATUSES: [&str; 5] = [
     "plan_to_watch",
 ];
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = UserStats)]
 pub(crate) struct Overview {
     total_entries: usize,
     by_type: BTreeMap<&'static str, usize>,
     by_status: BTreeMap<&'static str, usize>,
+    #[schema(minimum = 0, maximum = 10)]
     avg_rating: f64,
     avg_rating_by_type: BTreeMap<&'static str, f64>,
+    #[schema(minimum = 0, maximum = 100)]
     completion_rate: f64,
     completion_rate_by_type: BTreeMap<&'static str, f64>,
     top_genres: Vec<(String, usize)>,
+    #[schema(value_type = BTreeMap<String, usize>)]
     rating_distribution: BTreeMap<i64, usize>,
     total_progress: BTreeMap<String, f64>,
     entries_by_month: Vec<(String, i64)>,

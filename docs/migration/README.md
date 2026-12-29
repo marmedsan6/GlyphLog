@@ -1,34 +1,24 @@
-# Piloto de migración a Rust
+# Migración del backend a Rust
 
-El [diseño](rust-blueprint.md) cubre el backend, la web y la extensión. Este piloto ejecuta de forma independiente la lectura de una entrada y el registro de su progreso. La autenticación de la web y de Companion usa el mismo esquema PostgreSQL que FastAPI.
+El [diseño](rust-blueprint.md) cubre el backend, la web y la extensión. El piloto portó primero la lectura de una entrada y el registro de su progreso, y después el resto de la API. Hoy `apps/api-rust` es el único backend: `apps/api` sigue en el repositorio sin uso y se borra en la próxima PR. Las secciones de comparación describen cómo se validó cada tramo contra el servidor anterior.
 
-El segundo tramo amplía el servidor Rust a las rutas de colección de `/api/v1/entries/`. Cubre listado y filtros, creación, edición, borrado, portadas e historial con reinicio. El [registro de la tarea](../tasks/REFACTOR-rust-coleccion.md) recoge el alcance y las pruebas de este tramo.
+El segundo tramo amplió el servidor Rust a las rutas de colección de `/api/v1/entries/`. Cubre listado y filtros, creación, edición, borrado, portadas e historial con reinicio. El [registro de la tarea](../tasks/REFACTOR-rust-coleccion.md) recoge el alcance y las pruebas de este tramo.
 
-## Activar Rust en producción
+## Producción
 
-Nginx mantiene las URL públicas de la web y de Companion. Envía toda la API, incluido GlyphAI, y `/uploads/` a Rust (`api`). El proxy de `/api/` desactiva el buffering y usa timeouts de 300 s para permitir SSE. La imagen Python solo se usa para Alembic y como respaldo para la reversión.
+Nginx mantiene las URL públicas de la web y de Companion. Envía toda la API, incluido GlyphAI, y `/uploads/` a Rust (`api`). El proxy de `/api/` desactiva el buffering y usa timeouts de 300 s para permitir SSE. La misma imagen ejecuta el servidor y las migraciones: `--migrate` antes de sustituir la API, y el servidor no migra al arrancar (ADR-027).
 
-1. Integra el cambio en la rama que despliegas. El script sincroniza el checkout con `origin main`. Usa el mismo proyecto Compose que el despliegue actual y respalda PostgreSQL y el volumen `uploads`.
-2. Desde la raíz ejecuta `bash scripts/deploy.sh`. Construye las imágenes, prepara los tres directorios de subidas con UID/GID `100:101`, ejecuta `alembic upgrade head` con `run --rm` y arranca Rust y nginx. Para por su nombre el antiguo contenedor `glyphlog-api-python-prod`. No usa `--remove-orphans`, para no retirar contenedores del proyecto definidos fuera de `docker-compose.prod.yml`, como `cloudflared` en el VPS.
-3. Comprueba `docker compose --env-file .env.production -f docker-compose.prod.yml ps` y la revisión con `docker compose --env-file .env.production -f docker-compose.prod.yml run --rm --no-deps -T migrations alembic current`.
-4. Por HTTPS comprueba `/health`, autenticación, una entrada con portada, un avatar, GlyphAI y un cliente Companion ya vinculado. `/health` comprueba nginx. Una petición anónima a `/api/v1/entries/` debe devolver 401.
-5. Si necesitas revertir, ejecuta el comando siguiente con el mismo proyecto Compose. FastAPI recupera el servicio `api` con la imagen Python ya construida. Se conservan el esquema, los datos, las sesiones y las subidas. Vuelve a ejecutar el comando del paso 2 para reactivar Rust.
-
-```bash
-docker compose --env-file .env.production -f docker-compose.prod.yml -f docker-compose.rollback.yml up -d --wait --no-build
-```
-
-El override de reversión usa la etiqueta `!reset` de Compose. La compilación inicial de Rust requiere capacidad de CPU, RAM y disco en el host o en su builder. La preparación de `uploads` cambia el dueño de los directorios raíz, `covers` y `avatars`. Si ya hay archivos con permisos personalizados, comprueba que el UID 100 pueda leerlos y actualizar los que correspondan.
+La secuencia de despliegue está en [docs/deploy/minipc-cloudflare-tunnel.md](../deploy/minipc-cloudflare-tunnel.md). Si hay que revertir, si el esquema cambió se deshace la última migración con `glyphlog-api-rust --migrate-revert` desde la imagen nueva, y después se arranca la imagen anterior de Rust.
 
 ### Variables
 
-El contrato de entorno de [`.env.production.example`](../../.env.production.example) se puede reutilizar. Rust admite `DATABASE_URL` con `postgresql+asyncpg://`, `SECRET_KEY`, `ALGORITHM` (HS256/384/512), `ACCESS_TOKEN_EXPIRE_MINUTES`, `ALLOWED_ORIGINS` como lista JSON, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LOGIN` y `GOOGLE_CLIENT_ID`. `DEBUG` sigue en la configuración Python y en la validación del script.
+El contrato de entorno de [`.env.production.example`](../../.env.production.example) se puede reutilizar. Rust admite `DATABASE_URL` con `postgresql+asyncpg://`, `SECRET_KEY`, `ALGORITHM` (HS256/384/512), `ACCESS_TOKEN_EXPIRE_MINUTES`, `ALLOWED_ORIGINS` como lista JSON, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LOGIN` y `GOOGLE_CLIENT_ID`.
 
 | Variable | Uso |
 | --- | --- |
 | `GLYPHLOG_RUST_BIND` | Compose fija `0.0.0.0:8000`. Fuera de Docker el binario usa `127.0.0.1:8001` por defecto. |
-| `FORWARDED_ALLOW_IPS` | Lista de IP/CIDR de proxies de confianza. Producción usa `172.28.0.0/16` por defecto como el Uvicorn anterior. Vacío desactiva la confianza en el binario. Si hay otro proxy delante de nginx, valida qué IP llega a las API antes de ajustar la lista. |
-| `TZ`, `PGTZ` | Zona del proceso y de la sesión SQLx. Ajusta `PGTZ` si la sesión FastAPI agrupa por una zona distinta de UTC. |
+| `FORWARDED_ALLOW_IPS` | Lista de IP/CIDR de proxies de confianza. Producción usa `172.28.0.0/16` por defecto, la subred del compose. Vacío desactiva la confianza en el binario. Si hay otro proxy delante de nginx, valida qué IP llega a la API antes de ajustar la lista. |
+| `TZ`, `PGTZ` | Zona del proceso y de la sesión SQLx. Sin `PGTZ`, SQLx inicia la sesión en UTC y las estadísticas agrupan por esa zona. |
 | `GOOGLE_JWKS_URL` | Override opcional para el endpoint público de Google. |
 | `ANILIST_BASE_URL`, `IGDB_BASE_URL`, `TWITCH_TOKEN_URL` | Overrides opcionales de los catálogos. Se reutilizan `IGDB_CLIENT_ID` e `IGDB_CLIENT_SECRET`. |
 | `YOUTUBE_DATA_API_BASE_URL`, `YOUTUBE_TRANSCRIPT_BASE_URL`, `GLYPHLOG_YOUTUBE_DATA_TIMEOUT_MS`, `GLYPHLOG_YOUTUBE_TRANSCRIPT_TIMEOUT_MS` | Overrides opcionales de YouTube discovery. Se reutiliza `YOUTUBE_API_KEY`. |
@@ -158,7 +148,7 @@ Rust lee `ACCESS_TOKEN_EXPIRE_MINUTES`, `RATE_LIMIT_REGISTER`, `RATE_LIMIT_LOGIN
 bash scripts/migration/run_parity.sh entries_parity.py collection_parity.py account_parity.py profile_stats_parity.py
 ```
 
-La comparación decodifica avatares en directorios temporales separados y siembra entradas y eventos alrededor de los cambios de día y mes. El corte de 365 días y «hoy» usan la zona del proceso. PostgreSQL agrupa los meses y las fechas de eventos con la zona de sesión. Configura `TZ` y, si FastAPI usa una zona SQL distinta de UTC, `PGTZ` para que Rust mantenga esos valores. [Tarea de perfil y estadísticas](../tasks/REFACTOR-rust-perfil-stats.md)
+La comparación decodifica avatares en directorios temporales separados y siembra entradas y eventos alrededor de los cambios de día y mes. El corte de 365 días y «hoy» usan la zona del proceso. PostgreSQL agrupa los meses y las fechas de eventos con la zona de sesión. Configura `TZ` y `PGTZ` para que Rust mantenga esos valores. [Tarea de perfil y estadísticas](../tasks/REFACTOR-rust-perfil-stats.md)
 
 ## Comparar la importación de listas
 

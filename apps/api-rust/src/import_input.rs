@@ -12,12 +12,16 @@ use crate::{
     progress::{ProgressUnit, parse_number_string},
 };
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = ImportParseRequest)]
 pub(crate) struct ParseRequest {
     pub(crate) source: Source,
+    #[schema(min_length = 10, max_length = 1000000)]
     pub(crate) content: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Clone, Copy, PartialEq, Eq)]
+#[schema(as = ImportSource, rename_all = "lowercase")]
 pub(crate) enum Source {
     Mal,
     Anilist,
@@ -96,16 +100,23 @@ pub(crate) fn execute_request(value: Value) -> Result<Vec<ParsedEntry>, String> 
     }
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ParsedEntryOutput)]
 pub(crate) struct ParsedEntry {
     pub(crate) title: String,
     r#type: EntryType,
     status: EntryStatus,
+    #[schema(required, minimum = 1, maximum = 10)]
     rating: Option<i32>,
+    #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?(E[+-][0-9]+)?$")]
     current_progress: Option<String>,
+    #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?(E[+-][0-9]+)?$")]
     progress_total: Option<String>,
+    #[schema(required, minimum = 1900, maximum = 2100)]
     year: Option<i32>,
+    #[schema(required, max_length = 1000)]
     notes: Option<String>,
+    #[schema(minimum = 0, maximum = 1)]
     confidence: f64,
 }
 

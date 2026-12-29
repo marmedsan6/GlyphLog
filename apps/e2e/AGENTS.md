@@ -23,7 +23,7 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
 
 - **Playwright Test** v1.58+ · TypeScript · dotenv
 - Frontend: React 18 + Vite (puerto 5173)
-- Backend: FastAPI (puerto 8000, proxy `/api` vía Vite)
+- Backend: Rust (`apps/api-rust`, puerto 8000, proxy `/api` vía Vite)
 - Auth: Google OAuth (`@react-oauth/google`)
 
 ## Comandos

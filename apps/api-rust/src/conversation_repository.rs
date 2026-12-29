@@ -8,7 +8,8 @@ use uuid::Uuid;
 
 use crate::entry_repository::serialize_timestamp;
 
-#[derive(FromRow, Serialize)]
+#[derive(utoipa::ToSchema, FromRow, Serialize)]
+#[schema(as = ConversationListItem)]
 pub(crate) struct Conversation {
     pub(crate) id: Uuid,
     title: String,
@@ -18,11 +19,14 @@ pub(crate) struct Conversation {
     updated_at: DateTime<Utc>,
 }
 
-#[derive(FromRow, Serialize)]
+#[derive(utoipa::ToSchema, FromRow, Serialize)]
+#[schema(as = ChatMessageResponse)]
 pub(crate) struct Message {
     id: Uuid,
+    #[schema(value_type = crate::openapi::ChatRole)]
     role: String,
     content: String,
+    #[schema(required, value_type = Option<std::collections::BTreeMap<String, Value>>)]
     pub(crate) metadata: Option<Json<Value>>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,

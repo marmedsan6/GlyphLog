@@ -4,52 +4,45 @@
 
 | Entorno | Frontend | Backend | Base de datos |
 |---|---|---|---|
-| **Development** (local) | Vite dev server en `localhost:5173` | uvicorn en `localhost:8000` | PostgreSQL en Docker (`localhost:5432`) |
-| **Production** | Nginx (estáticos) + Cloudflare | uvicorn detrás de Nginx | PostgreSQL en Oracle Cloud (Always Free) |
+| **Development** (local) | Vite en `localhost:5173` | Rust en `localhost:8000` a través de nginx | PostgreSQL en Docker (`localhost:5433`) |
+| **Production** | nginx sirviendo estáticos + Cloudflare | Rust detrás de nginx | PostgreSQL en Docker, sin puertos |
 
-> La producción corre en una VM de Oracle Cloud con Nginx como proxy reverso y servidor de estáticos, y Cloudflare para HTTPS/CDN. Ver `docs/DEV_VPS_GUIDE.md` para el detalle operativo del VPS.
+> La producción corre en el mini PC `pod02` con `docker-compose.minipc.yml` y Cloudflare Tunnel. El detalle operativo está en [docs/deploy/minipc-cloudflare-tunnel.md](../deploy/minipc-cloudflare-tunnel.md).
 
 ---
 
 ## Desarrollo local
 
-El entorno de desarrollo está diseñado para arrancar rápido sin configurar infraestructura manualmente.
+El entorno local está diseñado para arrancar rápido sin configurar infraestructura manualmente.
 
-### Paso 1 — Levantar infraestructura con Docker
+### Paso 1 — Construir, migrar y arrancar
 
 ```bash
 # Desde la raíz del monorepo
+docker compose build
+docker compose run --rm migrations
 docker compose up -d
 ```
 
-Esto levanta un contenedor de PostgreSQL accesible en `localhost:5432`. Los datos persisten en un volumen Docker.
+Esto levanta PostgreSQL (con volumen `postgres_data`), la API, nginx en el puerto 8000 y Vite en el 5173. El servicio `migrations` usa la misma imagen que `api` y ejecuta `glyphlog-api-rust --migrate`; el servidor no migra al arrancar (ADR-027).
 
-### Paso 2 — Iniciar frontend y backend
-
-```bash
-# Ambos en paralelo (recomendado)
-pnpm dev
-
-# O de forma individual
-pnpm --filter web dev     # Frontend en http://localhost:5173
-pnpm --filter api dev     # Backend en http://localhost:8000
-```
-
-### Paso 3 — Aplicar migraciones
+### Paso 2 — Web en el host (opcional)
 
 ```bash
-cd apps/api
-alembic upgrade head
+docker compose stop web
+pnpm --filter web dev
 ```
+
+Vite proxya `/api` a `GLYPHLOG_DEV_PROXY_TARGET`, que por defecto es `http://localhost:8000`.
 
 ### Puertos por defecto
 
 | Servicio | Puerto | URL |
 |---|---|---|
 | Frontend (Vite) | 5173 | `http://localhost:5173` |
-| Backend (uvicorn) | 8000 | `http://localhost:8000` |
-| PostgreSQL | 5432 | `localhost:5432` |
-| Swagger UI | 8000 | `http://localhost:8000/docs` |
+| API (nginx `api-gateway`) | 8000 | `http://localhost:8000` |
+| PostgreSQL | 5433 | `localhost:5433` |
+| Contrato OpenAPI | — | `glyphlog-api-rust --openapi` |
 
 ---
 
@@ -57,32 +50,37 @@ alembic upgrade head
 
 ### Frontend
 
-- **Servidor**: Nginx sirve los estáticos compilados en `apps/web/dist/`.
-- **Proceso**: `pnpm build` genera los estáticos; Nginx los expone.
-- **CDN/HTTPS**: Cloudflare (proxy + certificados).
-- **SPA routing**: Nginx aplica `try_files ... /index.html` para que React Router funcione en navegación directa.
+- **Build**: `apps/web/Dockerfile` compila los estáticos con Vite y los sirve con nginx.
+- **SPA routing**: `apps/web/nginx.minipc.conf` aplica `try_files ... /index.html` para que React Router funcione en navegación directa.
+- **HTTPS y CDN**: Cloudflare, con `cloudflared` como túnel desde el mini PC.
 
 ### Backend
 
-- **Servidor**: uvicorn detrás de Nginx como proxy reverso.
-- **Proceso**: Nginx redirige `/api/v1/` y `/uploads/` al contenedor/processo de FastAPI.
-- **Migraciones en deploy**: `alembic upgrade head` antes de arrancar.
+- **Servidor**: contenedor `api` de `docker-compose.minipc.yml`, sin puertos publicados; nginx le envía `/api/` y `/uploads/` y deja `/api/v1/ai/` sin buffering para el SSE.
+- **Despliegue**: construye la imagen, aplica las migraciones y sustituye los servicios. Si la migración falla, la versión anterior sigue en marcha.
+
+  ```bash
+  cd ~/glyphlog-prod
+  sudo docker compose --env-file .env.production -f docker-compose.minipc.yml build && \
+    sudo docker compose --env-file .env.production -f docker-compose.minipc.yml --profile migrations run --rm migrations && \
+    sudo docker compose --env-file .env.production -f docker-compose.minipc.yml up -d
+  ```
+
+- **Reversión**: si el esquema cambió, `glyphlog-api-rust --migrate-revert` con la imagen nueva, que es la que contiene la bajada; después, arrancar la imagen anterior de Rust.
 
 ### Base de datos
 
-- **Proveedor**: Oracle Cloud Infrastructure — instancia Always Free de PostgreSQL.
-- **Acceso**: solo accesible desde el backend en producción. No expuesto públicamente.
-- **Backups**: snapshot periódico desde la consola de Oracle Cloud.
+- **Servicio**: contenedor `postgres` sin `ports`; solo es accesible dentro de la red del compose.
+- **Persistencia**: volumen `postgres_data`, y copias con `pg_dump` desde `glyphlog-backup.sh`.
+- **Esquema**: migraciones SQL embebidas en la imagen de la API (ADR-027).
 
 ---
 
 ## Consideraciones de CORS
 
-El backend permite únicamente los orígenes legítimos mediante `CORSMiddleware` en `main.py`.
+La API solo acepta los orígenes de `ALLOWED_ORIGINS`, una lista JSON que lee `main.rs`; `CorsLayer`, en `http.rs`, la aplica con credenciales y los métodos de la API. Una lista con `*` impide arrancar.
 
 | Entorno | Orígenes permitidos |
 |---|---|
-| Development | `http://localhost:5173` |
-| Production | dominio real de GlyphLog (ajustado por `ALLOWED_ORIGINS`) |
-
-`allowed_origins` se define en `core/config.py` y es parseado por Pydantic-settings como lista de strings desde el `.env`.
+| Development | `http://localhost:5173` (valor por defecto en `docker-compose.yml`) |
+| Production | el dominio de GlyphLog, declarado en `.env.production` |

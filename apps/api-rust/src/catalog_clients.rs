@@ -37,20 +37,28 @@ query ($search: String, $type: MediaType) {
     }
 }"#;
 
-#[derive(Clone, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Serialize)]
+#[schema(as = ExternalSearchResult)]
 pub(crate) struct SearchResult {
     pub(crate) title: String,
+    #[schema(required)]
     pub(crate) year: Option<i64>,
+    #[schema(required)]
     pub(crate) cover_image: Option<String>,
     #[serde(rename = "type")]
     pub(crate) entry_type: EntryType,
+    #[schema(value_type = crate::openapi::CatalogSource)]
     source: &'static str,
+    #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?$")]
     progress_total: Option<String>,
+    #[schema(required)]
     pub(crate) slug: Option<String>,
     pub(crate) genres: Vec<String>,
     // Solo anime de AniList; manga y juegos siempre null.
+    #[schema(required)]
     pub(crate) season: Option<Season>,
     // Id de AniList o IGDB como texto.
+    #[schema(required)]
     pub(crate) external_id: Option<String>,
 }
 
@@ -286,11 +294,11 @@ impl IgdbClient {
         if self.client_id.is_empty() || self.client_secret.is_empty() {
             return Some(Vec::new());
         }
-        // Se conserva la consulta Apicalypse literal de FastAPI.
         let body = format!(
-            "fields name,slug,first_release_date,genres.name,cover.image_id; search \"{query}\"; limit 5; where version_parent = null;"
+            "fields name,slug,first_release_date,genres.name,cover.image_id,total_rating_count; search \"{query}\"; limit 5; where version_parent = null;"
         );
-        let data = self.query(http, &self.games_url, body).await?;
+        let mut data = self.query(http, &self.games_url, body).await?;
+        prefer_known_homonyms(&mut data);
         data.iter().map(parse_igdb).collect()
     }
 
@@ -339,6 +347,22 @@ impl IgdbClient {
             return None;
         }
         response.json().await.ok()
+    }
+}
+
+/// IGDB puede listar un juego de aficionados antes que el original del mismo nombre. Entre
+/// títulos iguales va primero el más valorado; el resto del orden no cambia.
+fn prefer_known_homonyms(games: &mut [Value]) {
+    let votes = |game: &Value| game["total_rating_count"].as_u64().unwrap_or(0);
+    let title = |game: &Value| game["name"].as_str().map(normalize_title);
+    for first in 0..games.len() {
+        for other in first + 1..games.len() {
+            if title(&games[first]) == title(&games[other])
+                && votes(&games[other]) > votes(&games[first])
+            {
+                games.swap(first, other);
+            }
+        }
     }
 }
 
@@ -567,6 +591,22 @@ mod tests {
         assert_eq!(results[1].external_id, None);
     }
 
+    #[test]
+    fn the_best_known_of_several_homonyms_goes_first() {
+        let mut games = vec![
+            json!({"id": 1, "name": "Hollow Knight"}),
+            json!({"id": 2, "name": "Hollow Knight: Silksong", "total_rating_count": 900}),
+            json!({"id": 3, "name": "Hollow Knight", "total_rating_count": 2}),
+            json!({"id": 4, "name": "Hollow Knight", "total_rating_count": 1500}),
+        ];
+        prefer_known_homonyms(&mut games);
+        let ids: Vec<_> = games
+            .iter()
+            .map(|game| game["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(ids, [4, 2, 3, 1]);
+    }
+
     #[tokio::test]
     async fn igdb_results_carry_text_id_and_no_season() {
         let app = Router::new()
@@ -601,5 +641,152 @@ mod tests {
         assert_eq!(serialized[0]["external_id"], "1942");
         assert!(serialized[0]["season"].is_null());
         assert_eq!(serialized[0]["source"], "IGDB");
+    }
+
+    /// AniList que responde con los estados indicados, en orden, y repite el último.
+    async fn anilist_status(
+        responses: Vec<(u16, Option<&'static str>)>,
+    ) -> (AniListClient, Arc<StdMutex<usize>>) {
+        let hits = Arc::new(StdMutex::new(0));
+        let app = Router::new().route(
+            "/",
+            post({
+                let hits = hits.clone();
+                move || async move {
+                    let mut hits = hits.lock().unwrap();
+                    let (status, retry_after) = responses[(*hits).min(responses.len() - 1)];
+                    *hits += 1;
+                    let mut headers = axum::http::HeaderMap::new();
+                    if let Some(seconds) = retry_after {
+                        headers.insert("retry-after", seconds.parse().unwrap());
+                    }
+                    (
+                        axum::http::StatusCode::from_u16(status).unwrap(),
+                        headers,
+                        Json(json!({"data": {"Page": {"media": [{"title": {"romaji": "A"}}]}}})),
+                    )
+                }
+            }),
+        );
+        let url = serve(app).await;
+        (AniListClient { url }, hits)
+    }
+
+    #[tokio::test]
+    async fn anilist_retries_saturation_waiting_what_it_asks_and_then_gives_up() {
+        let (client, hits) = anilist_status(vec![(429, Some("1")), (200, None)]).await;
+        let start = Instant::now();
+        let results = client
+            .search(&Client::new(), "a", Some(EntryType::Anime))
+            .await;
+        assert_eq!(results.map(|results| results.len()), Some(1));
+        assert_eq!(*hits.lock().unwrap(), 2);
+        assert!(
+            start.elapsed() >= Duration::from_secs(1),
+            "respeta Retry-After"
+        );
+
+        for (status, attempts) in [(429, 3), (400, 1)] {
+            let (client, hits) = anilist_status(vec![(status, None)]).await;
+            let results = client
+                .search(&Client::new(), "a", Some(EntryType::Anime))
+                .await;
+            assert!(results.is_none(), "{status}");
+            assert_eq!(*hits.lock().unwrap(), attempts, "{status}");
+        }
+    }
+
+    #[tokio::test]
+    async fn anilist_errors_are_a_failure_and_not_an_empty_result() {
+        let (client, _) = anilist(json!({"errors": [{"message": "Too complex"}]})).await;
+        assert!(client.search(&Client::new(), "a", None).await.is_none());
+        let unreachable = AniListClient {
+            url: "http://127.0.0.1:9/".into(),
+        };
+        assert!(
+            unreachable
+                .search(&Client::new(), "a", None)
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn catalog_results_carry_title_year_cover_genres_and_total() {
+        let (client, _) = anilist(json!({"data": {
+            "anime": {"media": [{"title": {"english": "Frieren", "romaji": "Sousou no Frieren"},
+                "seasonYear": 2023, "episodes": 28, "genres": ["Drama"],
+                "coverImage": {"large": "https://s4.anilist.co/f.jpg"}}]},
+            "manga": {"media": [{"title": {"english": null, "romaji": "Berserk"},
+                "startDate": {"year": 1989}, "chapters": null}]}
+        }}))
+        .await;
+        let anilist = client.search(&Client::new(), "x", None).await.unwrap();
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post(|| async {
+                    Json(
+                        json!([{"name": "Hades", "slug": "hades", "first_release_date": 1600000000,
+                                 "genres": [{"name": "Indie"}], "cover": {"image_id": "abc"}}]),
+                    )
+                }),
+            );
+        let base = serve(app).await;
+        let igdb = IgdbClient::new(&base, format!("{base}/token"), "c".into(), "s".into())
+            .search(&Client::new(), "hades")
+            .await
+            .unwrap();
+        let results = serde_json::to_value([anilist, igdb].concat()).unwrap();
+        let fields = ["title", "year", "cover_image", "genres", "progress_total"];
+        let summary: Vec<Value> = results
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| fields.iter().map(|field| result[*field].clone()).collect())
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                json!([
+                    "Frieren",
+                    2023,
+                    "https://s4.anilist.co/f.jpg",
+                    ["Drama"],
+                    "28"
+                ]),
+                json!(["Berserk", 1989, null, [], null]),
+                json!([
+                    "Hades",
+                    2020,
+                    "https://images.igdb.com/igdb/image/upload/t_cover_big/abc.jpg",
+                    ["Indie"],
+                    null
+                ]),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn igdb_without_credentials_is_empty_and_its_errors_are_a_failure() {
+        let without = IgdbClient::new(
+            "http://127.0.0.1:9",
+            "http://127.0.0.1:9/token".into(),
+            String::new(),
+            String::new(),
+        );
+        let results = without.search(&Client::new(), "a").await;
+        assert_eq!(results.map(|results| results.len()), Some(0));
+        let unreachable = IgdbClient::new(
+            "http://127.0.0.1:9",
+            "http://127.0.0.1:9/token".into(),
+            "c".into(),
+            "s".into(),
+        );
+        assert!(unreachable.search(&Client::new(), "a").await.is_none());
     }
 }

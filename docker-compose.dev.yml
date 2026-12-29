@@ -10,7 +10,9 @@
 #
 # Uso:
 #   cp apps/api/.env.example apps/api/.env   # y rellena SECRET_KEY
-#   docker compose -f docker-compose.dev.yml up -d --build
+#   docker compose -f docker-compose.dev.yml build && \
+#     docker compose -f docker-compose.dev.yml run --rm migrations && \
+#     docker compose -f docker-compose.dev.yml up -d
 #
 # Acceso por túnel (ej. desde el móvil):
 #   ssh -L 5173:127.0.0.1:5173 -L 8000:127.0.0.1:8000 ubuntu@<vm-ip>
@@ -37,6 +39,7 @@ services:
     restart: unless-stopped
 
   api:
+    image: &api-image glyphlog-api-rust:dev
     build:
       context: ./apps/api-rust
     container_name: glyphlog-dev-api
@@ -60,23 +63,13 @@ services:
 
   migrations:
     profiles: [migrations]
-    build:
-      context: ./apps/api
-      dockerfile: Dockerfile
-    user: root
-    command: alembic upgrade head
+    image: *api-image
+    pull_policy: never
+    command: ["glyphlog-api-rust", "--migrate"]
     healthcheck:
       disable: true
-    volumes:
-      - ./apps/api:/app
-      - /app/.venv
-    env_file:
-      - ./apps/api/.env
     environment:
       - DATABASE_URL=postgresql+asyncpg://glyphlog:glyphlog@postgres:5432/glyphlog
-      - ALGORITHM=HS256
-      - ACCESS_TOKEN_EXPIRE_MINUTES=60
-      - ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
     depends_on:
       postgres:
         condition: service_healthy

@@ -11,7 +11,10 @@ use crate::error::ApiError;
 
 const INVALID_EMAIL: &str = "Value error, El formato del email no es válido";
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = LoginRequest)]
 pub(crate) struct Credentials {
+    #[schema(format = Email)]
     pub(crate) email: String,
     pub(crate) password: String,
 }
@@ -35,13 +38,25 @@ impl Credentials {
     }
 }
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = ActivateDeviceRequest)]
 pub(crate) struct Activation {
+    #[schema(rename = "pairing_code", min_length = 6, max_length = 10)]
     pub(crate) code: String,
+    #[schema(rename = "device_name", min_length = 1, max_length = 50)]
     pub(crate) name: String,
 }
 
 /// Nombre del token de asistente (MCP) que el usuario crea desde la web.
+#[derive(utoipa::ToSchema)]
 pub(crate) struct AssistantTokenRequest {
+    /// Longitud tras eliminar los espacios de los extremos.
+    #[schema(
+        rename = "device_name",
+        min_length = 1,
+        max_length = 50,
+        pattern = r"\S"
+    )]
     pub(crate) name: String,
 }
 
@@ -290,6 +305,32 @@ mod tests {
             "x@foo_bar.com",
         ] {
             assert_eq!(normalize_email(invalid), None);
+        }
+    }
+
+    #[test]
+    fn credentials_are_validated_and_the_email_is_lowercased() {
+        let parse = |email: &str, password: &str| {
+            Credentials::parse(
+                serde_json::json!({"email": email, "password": password}),
+                true,
+            )
+        };
+        let ok = parse("Test@Example.COM", &"a".repeat(8)).ok().unwrap();
+        assert_eq!(ok.email, "test@example.com");
+        assert!(parse("a@example.com", &"ñ".repeat(128)).is_ok());
+
+        for (email, password, expected) in [
+            ("sin-arroba", "contraseña-segura".to_owned(), "email"),
+            ("a@b", "contraseña-segura".to_owned(), "email"),
+            ("a@example.com", "a".repeat(7), "8 caracteres"),
+            ("a@example.com", "a".repeat(129), "128 caracteres"),
+            ("a@example.com", " ".repeat(10), "espacios"),
+        ] {
+            let Err(ApiError::Invalid(detail)) = parse(email, &password) else {
+                panic!("debe rechazar {email} / {} caracteres", password.len());
+            };
+            assert!(detail.contains(expected), "{detail}");
         }
     }
 }

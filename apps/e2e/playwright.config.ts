@@ -52,7 +52,7 @@ export default defineConfig({
 
   /* 
    * GlyphLog web dev server (Vite, port 5173).
-   * La API (FastAPI/uvicorn) debe estar corriendo por separado (puerto 8000).
+   * La API (Rust, `apps/api-rust`) debe estar corriendo por separado (puerto 8000).
    * En CI, levantar ambos. En local, usar reuseExistingServer.
    */
   webServer: {

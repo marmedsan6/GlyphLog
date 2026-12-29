@@ -2,43 +2,44 @@
 
 ## Stack
 
+La API es `apps/api-rust`, un binario `glyphlog-api-rust`. ADR-019 y ADR-028 recogen la migración desde FastAPI.
+
 | Tecnología | Versión | Rol |
 |---|---|---|
-| Python | 3.11+ | Lenguaje principal |
-| FastAPI | 0.111+ | Framework web asíncrono, routing, OpenAPI automático |
-| Pydantic | 2.x | Validación y serialización de datos (schemas) |
-| SQLAlchemy | 2.x | ORM, definición de modelos y queries |
-| Alembic | 1.x | Migraciones de base de datos |
-| PyJWT | 2.x | Generación y verificación de JWT |
-| bcrypt | 4.1+ | Hashing de contraseñas |
-| google-auth | — | Verificación de `id_token` de Google OAuth |
-| httpx | — | Cliente HTTP asíncrono para APIs externas (AniList, RAWG) |
-| boto3 | — | Cliente AWS Bedrock (Claude) para features de IA |
-| openai | — | Proveedor LLM local/desarrollo (ADR-014) |
-| uvicorn | — | Servidor ASGI para desarrollo y producción |
+| Rust | edition 2024 | Lenguaje principal |
+| Axum | 0.8 | Framework HTTP, routing y extractores |
+| Tokio | 1 | Runtime asíncrono |
+| SQLx | 0.8 | Acceso a PostgreSQL, macros y migraciones embebidas |
+| utoipa + utoipa-axum | 5 / 0.2 | Contrato OpenAPI generado desde `routes!` |
+| serde + serde_json | 1 | Deserialización y validación de cuerpos |
+| Tower HTTP | 0.6 | CORS y ficheros estáticos de `/uploads/` |
+| jsonwebtoken | 10 | Firma y verificación de JWT propios y de Google |
+| bcrypt | 0.17 | Hashing de contraseñas |
+| reqwest | 0.12 | Cliente HTTP a catálogos, YouTube y JWKS (Rustls) |
+| image + webp | 0.25 / 0.3 | Avatares WebP |
+| aws-sdk-bedrockruntime | 1 | Chat SSE y generación JSON con Bedrock |
+| chrono + chrono-tz | 0.4 / 0.10 | Fechas y fronteras horarias de Madrid |
 
 ---
 
 ## Estructura de carpetas
 
 ```
-apps/api/app/
-├── routers/           # Endpoints agrupados por recurso
-├── services/          # Lógica de negocio (sin acceso directo a BD)
-├── repositories/      # Queries SQLAlchemy, única capa que toca la BD
-├── schemas/           # Pydantic models para request y response
-├── models/            # SQLAlchemy models (definición de tablas)
-├── integrations/      # Clientes a servicios externos (AniList, RAWG, Bedrock, YouTube, LLM)
-├── core/
-│   ├── config.py      # Settings desde variables de entorno (pydantic-settings)
-│   ├── security.py    # JWT, hashing, dependencias de autenticación
-│   ├── database.py    # Session factory y dependencia get_db
-│   ├── dependencies.py# Inyección de dependencias + get_llm_client()
-│   ├── google_auth.py # Integración y validación de tokens de Google OAuth
-│   ├── rate_limiter.py# Configuración de SlowAPI para rate limiting
-│   ├── uploads.py     # Manejo de subida y validación de imágenes
-│   └── validators.py  # Validadores reutilizables (normalización de emails)
-└── main.py            # Entry point, instancia FastAPI, registro de routers y middlewares
+apps/api-rust/
+├── src/
+│   ├── main.rs              # Arranque: servidor, --migrate, --migrate-revert, --openapi, --healthcheck
+│   ├── lib.rs               # Módulos y router_with_account_config
+│   ├── http.rs              # Rutas, validación, autenticación y registro con routes!
+│   ├── *_service.rs         # Lógica de negocio (collection, entry, account, profile, stats…)
+│   ├── *_repository.rs      # SQL y persistencia, única capa que toca la BD
+│   ├── auth.rs              # Verificación de JWT y tokens de dispositivo
+│   ├── error.rs             # ApiError → respuesta HTTP
+│   ├── openapi.rs           # Esquemas de los cuerpos validados a mano
+│   ├── rate_limit.rs        # Cuotas por IP y ruta
+│   ├── migrations.rs        # --migrate y --migrate-revert (ADR-027)
+│   └── *_clients.rs, llm.rs, chat_bedrock.rs, google_auth.rs, …  # Integraciones externas
+├── migrations/              # 0001_baseline.up.sql y 0001_baseline.down.sql
+└── tests/                   # migrations.rs y openapi.rs
 ```
 
 ---
@@ -49,101 +50,120 @@ El flujo de dependencias sigue una dirección única y estricta:
 
 ```mermaid
 graph LR
-    R["Router\nvalida request\ndevuelve response"]
+    R["http.rs\nvalida request\nautentica y responde"]
     S["Service\nlógica de negocio\nreglas y validaciones"]
-    Repo["Repository\nqueries SQLAlchemy\nacceso a BD"]
+    Repo["Repository\nSQL con SQLx\nacceso a BD"]
     DB[("PostgreSQL")]
 
     R -->|delega| S
     S -->|delega| Repo
-    Repo -->|ORM| DB
+    Repo -->|SQLx| DB
 ```
 
-- **Router**: valida la request con Pydantic, llama al servicio, devuelve la response. Sin lógica de negocio.
-- **Service**: aplica reglas de negocio (p. ej. un usuario solo puede ver sus propias entradas). No ejecuta queries directamente.
-- **Repository**: única capa con acceso a la base de datos.
-- **Los routers nunca acceden a la BD directamente.**
+- **`http.rs`**: valida la petición con Serde, resuelve el usuario y llama al servicio. Sin lógica de negocio.
+- **Service**: aplica reglas de negocio (p. ej. un usuario solo puede ver sus propias entradas). No ejecuta SQL.
+- **Repository**: única capa con acceso a la base de datos. La excepción es `ai_quota.rs`, que consulta el pool directamente para reservar gasto (ADR-025).
+- **Las rutas se registran con `routes!`** de utoipa-axum: la operación de Axum y su descripción se declaran juntas. `tests/openapi.rs` falla si aparece un `.route()` sin documentar.
 
 ---
 
 ## Autenticación
 
-- **Mecanismo principal**: JWT Bearer tokens (OAuth2PasswordBearer).
-- **Librería**: `PyJWT` para firmar/verificar, `bcrypt` para hashear contraseñas.
-- **Login social**: Google OAuth verificado con `google-auth` (ADR-006).
-- **Autenticación flexible para dispositivos**: `get_current_user_flexible` acepta JWT o device token (prefijo `dt_`) para la extensión Chrome (ADR-011). Los device tokens se limitan a lectura/creación/progreso por endpoint.
+- **Mecanismo principal**: JWT Bearer firmado con `SECRET_KEY` (`ALGORITHM`: HS256, HS384 o HS512).
+- **Contraseñas**: `bcrypt` con el coste por defecto; valida también los hashes creados antes de la migración.
+- **Login social**: Google verifica el `id_token` con las claves públicas del proveedor (`GOOGLE_JWKS_URL`, por defecto `https://www.googleapis.com/oauth2/v3/certs`), con caché según `Cache-Control` (ADR-006, ADR-019).
+- **Tokens de dispositivo**: prefijo `dt_`, se guardan como SHA-256 en `device_tokens.token_hash` y caducan a los 90 días, renovados con el uso. Hay dos ámbitos: `companion` para la extensión y `assistant` para el MCP (ADR-011).
+- **Permisos por ruta**: `authenticate` acepta JWT o token de dispositivo; `authenticate_assistant` acepta JWT o token de asistente y rechaza la extensión; `authenticate_jwt` exige sesión web.
 
 ---
 
 ## Endpoints de la API
 
-Todos bajo el prefijo `/api/v1` salvo el health check. Documentación interactiva en `/docs` (cuando `DEBUG=true`).
+Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api/v1/entries` sin barra final redirigen a su forma canónica. El contrato se publica con `glyphlog-api-rust --openapi` y vive en `apps/web/openapi.json`.
 
 | Método | Ruta | Recurso | Auth |
 |---|---|---|---|
 | `POST` | `/auth/register` | Registro local | No |
 | `POST` | `/auth/login` | Login local (JWT) | No |
-| `POST` | `/auth/google` | Login/registro Google OAuth | No |
-| `GET` | `/entries` | Listar entradas (filtros, búsqueda, orden, paginación) | JWT / device token |
-| `POST` | `/entries` | Crear entrada (multipart) | JWT / device token |
-| `GET` | `/entries/{id}` | Detalle de entrada | JWT / device token |
-| `PUT` | `/entries/{id}` | Actualizar metadatos | JWT |
-| `POST` | `/entries/{id}/cover` | Subir/actualizar portada | JWT |
-| `DELETE` | `/entries/{id}` | Eliminar entrada | JWT |
-| `POST` | `/entries/{id}/progress` | Actualizar progreso | JWT / device token |
-| `POST` | `/entries/{id}/progress/reset` | Reiniciar progreso | JWT |
-| `GET` | `/entries/{id}/progress/history` | Historial de progreso | JWT |
-| `GET` | `/external/search` | Búsqueda en catálogos externos (AniList/RAWG) | JWT |
-| `GET` | `/external/games/{slug}` | Detalle de juego (RAWG) | JWT |
-| `GET` | `/users/me` | Perfil del usuario | JWT |
+| `POST` | `/auth/google` | Login/registro con Google OAuth | No |
+| `GET` | `/devices/` | Listar dispositivos y tokens | JWT |
+| `POST` | `/devices/pair` | Generar código de emparejamiento | JWT |
+| `POST` | `/devices/activate` | Activar el dispositivo y obtener el token | No |
+| `POST` | `/devices/assistant` | Crear token de asistente (MCP) | JWT |
+| `DELETE` | `/devices/{device_id}` | Revocar dispositivo | JWT |
+| `GET` | `/entries/` | Listar entradas (filtros, búsqueda, orden, paginación) | JWT o dispositivo |
+| `POST` | `/entries/` | Crear entrada (multipart) | JWT o dispositivo |
+| `GET` | `/entries/{entry_id}` | Detalle de entrada | JWT o dispositivo |
+| `PUT` | `/entries/{entry_id}` | Actualizar metadatos | JWT o asistente |
+| `DELETE` | `/entries/{entry_id}` | Eliminar entrada | JWT o asistente |
+| `POST` | `/entries/{entry_id}/cover` | Subir/actualizar portada | JWT |
+| `POST` | `/entries/{entry_id}/progress` | Actualizar progreso | JWT o dispositivo |
+| `POST` | `/entries/{entry_id}/progress/reset` | Reiniciar progreso | JWT |
+| `GET` | `/entries/{entry_id}/progress/history` | Historial de progreso | JWT |
+| `GET` | `/users/me` | Perfil del usuario | JWT o asistente |
 | `PATCH` | `/users/me` | Actualizar perfil | JWT |
 | `POST` | `/users/me/avatar` | Subir avatar | JWT |
 | `DELETE` | `/users/me/avatar` | Eliminar avatar | JWT |
-| `POST` | `/devices/pair` | Generar código de emparejamiento | JWT |
-| `POST` | `/devices/activate` | Activar device token | No |
-| `DELETE` | `/devices/{id}` | Revocar device token | JWT |
+| `GET` | `/stats/overview` | Estadísticas de la colección | JWT o dispositivo |
+| `GET` | `/home/me` | Resumen personal del inicio | JWT o dispositivo |
+| `GET` | `/home/for-you` | Recomendaciones del inicio | JWT o dispositivo |
+| `GET` | `/external/search` | Búsqueda en catálogos externos (AniList/IGDB) | JWT o dispositivo |
+| `GET` | `/external/games/playtime` | Tiempo de juego (IGDB) | JWT o dispositivo |
+| `GET` | `/discover/anime-season` | Anime de la temporada | No |
+| `GET` | `/discover/manga` | Manga en tendencia o nuevo | No |
+| `GET` | `/discover/games` | Juegos esperados | No |
+| `POST` | `/discover/youtube/analyze` | Análisis de canales de YouTube | JWT |
 | `POST` | `/import/parse` | Parsear listas externas (MAL/AniList/texto) | JWT |
 | `POST` | `/import/execute` | Ejecutar importación | JWT |
 | `POST` | `/recommendations/generate` | Recomendaciones con LLM | JWT |
 | `POST` | `/ai/chat` | Chat GlyphAI (SSE) | JWT |
 | `GET` | `/ai/conversations` | Listar conversaciones | JWT |
-| `POST` | `/ai/analyze` | Análisis de colección | JWT |
-| `DELETE` | `/ai/conversations/{id}` | Eliminar conversación | JWT |
-| `POST` | `/youtube/...` | Descubrimiento de YouTube | JWT |
-| `GET` | `/stats/overview` | Estadísticas de la colección | JWT |
+| `GET` | `/ai/conversations/{conversation_id}` | Detalle de conversación | JWT |
+| `DELETE` | `/ai/conversations/{conversation_id}` | Eliminar conversación | JWT |
+| `POST` | `/ai/conversations/{conversation_id}/proposals/{proposal_id}/save` | Guardar una propuesta de GlyphAI | JWT |
+| `POST` | `/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard` | Descartar una propuesta de GlyphAI | JWT |
+| `POST` | `/ai/recommendations` | Recomendaciones de GlyphAI | JWT |
+| `POST` | `/ai/youtube` | Análisis de YouTube en GlyphAI | JWT |
 | `GET` | `/health` | Health check | No |
 
 ---
 
-## Variables de entorno requeridas
+## Variables de entorno
 
 | Variable | Descripción | Ejemplo |
 |---|---|---|
-| `DATABASE_URL` | DSN de conexión a PostgreSQL | `postgresql+asyncpg://user:pass@localhost:5432/glyphlog` |
+| `DATABASE_URL` | DSN de PostgreSQL; acepta el prefijo `postgresql+asyncpg://` | `postgresql://user:pass@localhost:5432/glyphlog` |
 | `SECRET_KEY` | Clave para firmar JWT (mínimo 32 caracteres) | `supersecretkey...` |
 | `ALGORITHM` | Algoritmo de firma JWT | `HS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Expiración del token en minutos | `60` |
-| `DEBUG` | Activa modo depuración y Swagger | `True` / `False` |
-| `ALLOWED_ORIGINS` | Orígenes CORS permitidos (JSON en `.env`) | `["http://localhost:5173"]` |
-| `GOOGLE_CLIENT_ID` | Client ID de Google OAuth | `123456-abcdef.apps.googleusercontent.com` |
-| `RAWG_API_KEY` | API key de RAWG (opcional) | `...` |
-| `AI_COMPLETION_PROVIDER` | Proveedor LLM: `openai` (local) o `bedrock` (prod) | `openai` / `bedrock` |
-| `OPENAI_API_KEY` | API key de OpenAI (cuando `AI_COMPLETION_PROVIDER=openai`) | `sk-...` |
+| `ALLOWED_ORIGINS` | Orígenes CORS permitidos, lista JSON | `["http://localhost:5173"]` |
+| `GOOGLE_CLIENT_ID` | Client ID de Google OAuth; vacío devuelve 503 | `123456-abcdef.apps.googleusercontent.com` |
+| `GOOGLE_JWKS_URL` | Override opcional de las claves públicas de Google | `https://www.googleapis.com/oauth2/v3/certs` |
 | `RATE_LIMIT_LOGIN` | Límite de login por IP | `5/minute` |
 | `RATE_LIMIT_REGISTER` | Límite de registro por IP | `3/minute` |
+| `GLYPHLOG_RUST_BIND` | Dirección del servidor | `0.0.0.0:8000` |
+| `FORWARDED_ALLOW_IPS` | Proxies de confianza para leer `X-Forwarded-For`; vacío desactiva la confianza | `172.28.0.0/16` |
+| `PGTZ` | Zona de la sesión SQLx; sin ella la sesión va en UTC | `Europe/Madrid` |
+| `IGDB_CLIENT_ID`, `IGDB_CLIENT_SECRET` | Credenciales de IGDB para catálogo y tiempo de juego | `...` |
+| `YOUTUBE_API_KEY` | API key de YouTube para descubrimiento | `...` |
+| `AI_COMPLETION_PROVIDER` | Proveedor LLM: `bedrock` (por defecto) u `openai` | `openai` / `bedrock` |
+| `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Proveedor compatible con OpenAI (ADR-014) | `sk-...` |
+| `BEDROCK_REGION`, `BEDROCK_MODEL_ID` | Región y modelo de Bedrock | `us-east-1` |
+| `GLYPHAI_DAILY_LIMIT`, `GLYPHAI_MINUTE_LIMIT`, `GLYPHAI_MONTHLY_BUDGET` | Cuotas de GlyphAI (ADR-025) | `30` |
 
-Se gestionan mediante `pydantic-settings` en `core/config.py`, que carga los valores desde `apps/api/.env`.
+Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/api/.env` y en producción por `.env.production`. Los overrides de catálogo, YouTube y timeouts están en [`docs/migration/README.md`](../migration/README.md#variables).
 
 ---
 
-## Integraciones externas (`integrations/`)
+## Integraciones externas
 
 | Cliente | Archivo | Propósito |
 |---|---|---|
-| AniList | `anilist_client.py` | Búsqueda de anime/manga (GraphQL) |
-| RAWG | `rawg_client.py` | Búsqueda de videojuegos y detalle |
-| Bedrock (Claude) | `bedrock/client.py` | Implementación LLM vía AWS Bedrock |
-| OpenAI | `llm.py` (`OpenAIJsonlClient`) | Implementación LLM local/desarrollo |
-| YouTube | `youtube/client.py` | Descubrimiento de contenido |
+| AniList | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de anime y manga (GraphQL) y temporada |
+| IGDB | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de videojuegos, juegos esperados y tiempo de juego (ADR-026) |
+| YouTube | `youtube_client.rs`, `youtube_transcript.rs` | Descubrimiento de vídeos y transcripciones |
+| Bedrock | `llm.rs`, `chat_bedrock.rs` | Generación JSON y chat por SSE |
+| OpenAI compatible | `llm.rs` | Proveedor local/desarrollo (ADR-014) |
+| Google | `google_auth.rs` | JWKS y validación del `id_token` |
 
-El protocolo `JsonLlm` (en `llm.py`) abstrae la generación JSON estructurada: los servicios dependen del protocolo, y `get_llm_client()` (ADR-014) resuelve el proveedor según entorno.
+La caché de descubrimiento vive en memoria y usa las fronteras horarias de Madrid (ADR-021).

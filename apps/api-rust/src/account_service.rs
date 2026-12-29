@@ -26,20 +26,21 @@ pub(crate) struct AccountService {
     pub(crate) limiter: RateLimiter,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct TokenResponse {
     access_token: String,
+    #[schema(pattern = "^bearer$")]
     token_type: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct RegisterResponse {
     user: UserResponse,
     #[serde(flatten)]
     token: TokenResponse,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 struct UserResponse {
     id: Uuid,
     email: String,
@@ -123,10 +124,13 @@ impl AccountService {
     ) -> Result<RegisterResponse, ApiError> {
         let identity = self.google.verify(token).await?;
         let email = normalize_email(&identity.email).ok_or(INVALID_GOOGLE_TOKEN)?;
+        // El email se lee antes que la identidad: si otra petición crea esta misma cuenta
+        // entre las dos lecturas, la segunda la encuentra.
+        let same_email = auth_repository::account_by_email(pool, &email).await?;
         if let Some(user) = auth_repository::google_account(pool, &identity.sub).await? {
             return self.register_response(user);
         }
-        if let Some(user) = auth_repository::account_by_email(pool, &email).await? {
+        if let Some(user) = same_email {
             return Err(google_email_conflict(&user));
         }
         match auth_repository::insert_account(pool, &email, None, "google", Some(&identity.sub))
@@ -134,7 +138,11 @@ impl AccountService {
         {
             Ok(user) => self.register_response(user),
             Err(error) if duplicate_email(&error) => {
-                // El INSERT falló en su propia transacción. La consulta puede leer al ganador.
+                // El INSERT falló en su propia transacción. La consulta puede leer al ganador,
+                // que puede ser otra petición de la misma persona (un doble clic).
+                if let Some(user) = auth_repository::google_account(pool, &identity.sub).await? {
+                    return self.register_response(user);
+                }
                 let user = auth_repository::account_by_email(pool, &email)
                     .await?
                     .ok_or(ApiError::Conflict(

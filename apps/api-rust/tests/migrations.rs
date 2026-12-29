@@ -1,0 +1,281 @@
+//! Pruebas del binario sin SECRET_KEY. La URL de mantenimiento solo se usa
+//! para crear y eliminar una base desechable por prueba.
+
+use std::{
+    env,
+    panic::{AssertUnwindSafe, resume_unwind},
+    process::{Command, Output, Stdio},
+};
+
+use futures_util::FutureExt;
+use reqwest::Url;
+use sqlx::{Connection, Executor, PgConnection, migrate::Migrate};
+use uuid::Uuid;
+
+const BASELINE: &str = include_str!("../migrations/0001_baseline.up.sql");
+const HEAD: &str = "f8c4e6a1b3d5";
+
+async fn with_database(test: impl AsyncFnOnce(&mut PgConnection, &str)) {
+    let mut url = Url::parse(&env::var("GLYPHLOG_TEST_DATABASE_URL").unwrap()).unwrap();
+    let mut admin = PgConnection::connect(url.as_str()).await.unwrap();
+    let name = format!("glyphlog_mig_{}", Uuid::new_v4().simple());
+    url.set_path(&name);
+    admin
+        .execute(format!("CREATE DATABASE {name}").as_str())
+        .await
+        .unwrap();
+    let result = AssertUnwindSafe(async {
+        let mut db = PgConnection::connect(url.as_str()).await.unwrap();
+        let current: String = sqlx::query_scalar("SELECT current_database()")
+            .fetch_one(&mut db)
+            .await
+            .unwrap();
+        assert_eq!(current, name);
+        test(&mut db, url.as_str()).await;
+    })
+    .catch_unwind()
+    .await;
+    admin
+        .execute(format!("DROP DATABASE {name} WITH (FORCE)").as_str())
+        .await
+        .unwrap();
+    if let Err(panic) = result {
+        resume_unwind(panic);
+    }
+}
+
+fn command(url: &str, action: &str) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_glyphlog-api-rust"));
+    command
+        .env_remove("SECRET_KEY")
+        .env("DATABASE_URL", url)
+        .arg(action)
+        .stderr(Stdio::piped());
+    command
+}
+
+fn success(output: Output) {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn rejected(url: &str, action: &str, reason: &str) {
+    let output = command(url, action).output().unwrap();
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && message.contains(reason),
+        "{message}"
+    );
+}
+
+async fn legacy(db: &mut PgConnection) {
+    db.execute(BASELINE).await.unwrap();
+    db.execute("CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY)")
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO alembic_version VALUES ($1)")
+        .bind(HEAD)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+async fn no_history(db: &mut PgConnection) {
+    let absent: bool = sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NULL")
+        .fetch_one(db)
+        .await
+        .unwrap();
+    assert!(absent);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn empty_database_gets_the_embedded_schema() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        let absent: bool =
+            sqlx::query_scalar("SELECT to_regclass('public.alembic_version') IS NULL")
+                .fetch_one(&mut *db)
+                .await
+                .unwrap();
+        assert!(absent);
+        let applied: bool =
+            sqlx::query_scalar("SELECT success FROM _sqlx_migrations WHERE version = 1")
+                .fetch_one(db)
+                .await
+                .unwrap();
+        assert!(applied);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn catalog_reference_is_generated_from_baseline_alone() {
+    with_database(async |db, _| {
+        db.execute("SET search_path = public").await.unwrap();
+        db.execute(BASELINE).await.unwrap();
+        let lines: Vec<String> = sqlx::query_scalar(include_str!("../src/migrations/catalog.sql"))
+            .fetch_all(db)
+            .await
+            .unwrap();
+        assert_eq!(
+            lines.join("\n"),
+            include_str!("../src/migrations/baseline.txt").trim_end()
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn adoption_preserves_rows_and_alembic_revision() {
+    with_database(async |db, url| {
+        legacy(db).await;
+        db.execute(
+            "INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'test@example.invalid')",
+        )
+        .await
+        .unwrap();
+        let row = "SELECT row_to_json(u)::text, xmin::text FROM users u";
+        let before: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        let after: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
+        assert_eq!(before, after);
+        let (revision, time): (String, i64) = sqlx::query_as(
+            "SELECT version_num, execution_time FROM alembic_version
+             CROSS JOIN _sqlx_migrations WHERE version = 1",
+        )
+        .fetch_one(db)
+        .await
+        .unwrap();
+        assert_eq!(revision, HEAD);
+        assert_eq!(time, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn requires_exactly_one_matching_revision() {
+    with_database(async |db, url| {
+        legacy(db).await;
+        for change in [
+            "UPDATE alembic_version SET version_num = 'anterior'",
+            "INSERT INTO alembic_version VALUES ('f8c4e6a1b3d5')",
+            "DELETE FROM alembic_version",
+        ] {
+            db.execute(change).await.unwrap();
+            rejected(url, "--migrate", HEAD);
+            no_history(db).await;
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn rejects_drift_before_writing_history() {
+    with_database(async |db, url| {
+        legacy(db).await;
+        for (change, reason, restore) in [
+            (
+                "ALTER TABLE users ALTER COLUMN bio TYPE text",
+                "users.bio",
+                "ALTER TABLE users ALTER COLUMN bio TYPE varchar(500)",
+            ),
+            (
+                "ALTER TABLE users ALTER COLUMN bio SET NOT NULL",
+                "users.bio",
+                "ALTER TABLE users ALTER COLUMN bio DROP NOT NULL",
+            ),
+            (
+                "DROP INDEX ix_entries_user_id",
+                "ix_entries_user_id",
+                "CREATE INDEX ix_entries_user_id ON entries(user_id)",
+            ),
+            (
+                "ALTER TABLE entries RENAME CONSTRAINT ck_entries_season_valid TO changed",
+                "ck_entries_season_valid",
+                "ALTER TABLE entries RENAME CONSTRAINT changed TO ck_entries_season_valid",
+            ),
+        ] {
+            db.execute(change).await.unwrap();
+            rejected(url, "--migrate", reason);
+            no_history(db).await;
+            db.execute(restore).await.unwrap();
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn rejects_untracked_tables() {
+    with_database(async |db, url| {
+        db.execute("CREATE TABLE users (id uuid)").await.unwrap();
+        rejected(url, "--migrate", "users");
+        no_history(db).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn repeated_adoption_does_not_rewrite_history() {
+    with_database(async |db, url| {
+        legacy(db).await;
+        let history = "SELECT xmin::text, checksum FROM _sqlx_migrations WHERE version = 1";
+        success(command(url, "--migrate").output().unwrap());
+        let before: (String, Vec<u8>) = sqlx::query_as(history).fetch_one(&mut *db).await.unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        let after: (String, Vec<u8>) = sqlx::query_as(history).fetch_one(db).await.unwrap();
+        assert_eq!(before, after);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn concurrent_adoptions_share_the_sqlx_lock() {
+    with_database(async |db, url| {
+        legacy(db).await;
+        let first = command(url, "--migrate").spawn().unwrap();
+        let second = command(url, "--migrate").spawn().unwrap();
+        success(first.wait_with_output().unwrap());
+        success(second.wait_with_output().unwrap());
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations WHERE version = 1")
+                .fetch_one(db)
+                .await
+                .unwrap();
+        assert_eq!(count, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn refuses_to_revert_the_baseline() {
+    with_database(async |db, url| {
+        // Mantener esta prueba en la versión 1 cuando se añadan más migraciones.
+        let migrator = sqlx::migrate!();
+        let baseline = migrator
+            .iter()
+            .find(|m| m.version == 1 && m.migration_type.is_up_migration())
+            .unwrap();
+        db.ensure_migrations_table().await.unwrap();
+        db.apply(baseline).await.unwrap();
+        rejected(url, "--migrate-revert", "foto inicial");
+        let applied: bool =
+            sqlx::query_scalar("SELECT success FROM _sqlx_migrations WHERE version = 1")
+                .fetch_one(db)
+                .await
+                .unwrap();
+        assert!(applied);
+    })
+    .await;
+}

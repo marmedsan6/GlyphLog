@@ -4,18 +4,30 @@
  */
 
 export interface paths {
-    "/health": {
+    "/api/v1/ai/chat": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * Health Check
-         * @description Endpoint de salud para monitoring y Docker HEALTHCHECK. No requiere autenticación.
-         */
-        get: operations["health_check_health_get"];
+        get?: never;
+        put?: never;
+        post: operations["glyphai_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["glyphai_list"];
         put?: never;
         post?: never;
         delete?: never;
@@ -24,7 +36,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/register": {
+    "/api/v1/ai/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["glyphai_detail"];
+        put?: never;
+        post?: never;
+        delete: operations["glyphai_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard": {
         parameters: {
             query?: never;
             header?: never;
@@ -33,15 +61,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Register */
-        post: operations["register_api_v1_auth_register_post"];
+        post: operations["glyphai_discard_proposal"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/login": {
+    "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/save": {
         parameters: {
             query?: never;
             header?: never;
@@ -50,8 +77,39 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
-        post: operations["login_api_v1_auth_login_post"];
+        post: operations["glyphai_save_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/recommendations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["glyphai_recommendations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["glyphai_youtube"];
         delete?: never;
         options?: never;
         head?: never;
@@ -67,52 +125,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login With Google */
-        post: operations["login_with_google_api_v1_auth_google_post"];
+        post: operations["google"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/entries/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Entries */
-        get: operations["list_entries_api_v1_entries__get"];
-        put?: never;
-        /** Create Entry */
-        post: operations["create_entry_api_v1_entries__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/entries/{entry_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Entry */
-        get: operations["get_entry_api_v1_entries__entry_id__get"];
-        /** Update Entry */
-        put: operations["update_entry_api_v1_entries__entry_id__put"];
-        post?: never;
-        /** Delete Entry */
-        delete: operations["delete_entry_api_v1_entries__entry_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/entries/{entry_id}/cover": {
+    "/api/v1/auth/login": {
         parameters: {
             query?: never;
             header?: never;
@@ -121,15 +141,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Upload Cover Image */
-        post: operations["upload_cover_image_api_v1_entries__entry_id__cover_post"];
+        post: operations["login"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/entries/{entry_id}/progress/reset": {
+    "/api/v1/auth/register": {
         parameters: {
             query?: never;
             header?: never;
@@ -138,146 +157,23 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Reset Progress */
-        post: operations["reset_progress_api_v1_entries__entry_id__progress_reset_post"];
+        post: operations["register"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/entries/{entry_id}/progress": {
+    "/api/v1/devices/": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /** Update Progress */
-        post: operations["update_progress_api_v1_entries__entry_id__progress_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/entries/{entry_id}/progress/history": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Progress History */
-        get: operations["get_progress_history_api_v1_entries__entry_id__progress_history_get"];
+        get: operations["list_devices"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/me": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Profile */
-        get: operations["get_profile_api_v1_users_me_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Profile */
-        patch: operations["update_profile_api_v1_users_me_patch"];
-        trace?: never;
-    };
-    "/api/v1/users/me/avatar": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Upload Avatar */
-        post: operations["upload_avatar_api_v1_users_me_avatar_post"];
-        /** Delete Avatar */
-        delete: operations["delete_avatar_api_v1_users_me_avatar_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/external/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Search External */
-        get: operations["search_external_api_v1_external_search_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/external/games/playtime": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Game Playtime
-         * @description Obtiene el tiempo de juego (horas) de un juego desde HowLongToBeat.
-         *
-         *     El listado de búsqueda de IGDB no trae el playtime, así que el frontend
-         *     hace esta llamada adicional cuando el usuario selecciona un juego de los
-         *     resultados de autocompletado (lazy fetch), para precargar `progress_total`
-         *     en horas para el tipo `game`.
-         *
-         *     Degrada con elegancia: si HLTB no encuentra el juego o falla, devuelve
-         *     `playtime_hours=None` para que el frontend no rompa el flujo.
-         */
-        get: operations["get_game_playtime_api_v1_external_games_playtime_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/devices/pair": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Generate Pairing Code
-         * @description Genera un código de emparejamiento para vincular un dispositivo externo.
-         *
-         *     El código tiene 6 caracteres alfanuméricos y expira en 5 minutos.
-         *     Requiere autenticación JWT desde la SPA.
-         */
-        post: operations["generate_pairing_code_api_v1_devices_pair_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -293,37 +189,39 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Activate Device
-         * @description Activa un dispositivo usando un código de emparejamiento.
-         *
-         *     No requiere autenticación (el código es el mecanismo de autenticación).
-         *     Devuelve el device_token que se debe guardar en el dispositivo.
-         *     El token solo se muestra UNA VEZ.
-         */
-        post: operations["activate_device_api_v1_devices_activate_post"];
+        post: operations["activate_device"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/devices/": {
+    "/api/v1/devices/assistant": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /**
-         * List Devices
-         * @description Lista todos los dispositivos emparejados activos del usuario.
-         *
-         *     Requiere autenticación JWT desde la SPA.
-         */
-        get: operations["list_devices_api_v1_devices__get"];
+        get?: never;
         put?: never;
-        post?: never;
+        post: operations["create_assistant_token"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/pair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["pair_device"];
         delete?: never;
         options?: never;
         head?: never;
@@ -340,120 +238,52 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /**
-         * Revoke Device
-         * @description Revoca un dispositivo emparejado. El token dejará de funcionar inmediatamente.
-         *
-         *     Requiere autenticación JWT desde la SPA.
-         */
-        delete: operations["revoke_device_api_v1_devices__device_id__delete"];
+        delete: operations["revoke_device"];
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/import/parse": {
+    "/api/v1/discover/anime-season": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["discover_anime_season"];
         put?: never;
-        /**
-         * Parse Import
-         * @description Parsea una lista de contenido con Claude/Bedrock.
-         *
-         *     **Fuentes soportadas:**
-         *     - `mal`: MyAnimeList (XML o HTML)
-         *     - `anilist`: AniList (JSON export)
-         *     - `kitsu`: Kitsu (JSON export)
-         *     - `steam`: Steam (lista de juegos)
-         *     - `text`: Texto libre
-         *
-         *     **Nota:** Este endpoint consume tokens de Bedrock (~5-15k por lista de 100 entradas).
-         */
-        post: operations["parse_import_api_v1_import_parse_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/import/execute": {
+    "/api/v1/discover/games": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        get: operations["discover_games"];
         put?: never;
-        /**
-         * Execute Import
-         * @description Ejecuta la importación de entradas parseadas.
-         *
-         *     Crea las entradas en batch dentro de una transacción.
-         *     Las entradas duplicadas (por título) se omiten automáticamente.
-         */
-        post: operations["execute_import_api_v1_import_execute_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/recommendations/generate": {
+    "/api/v1/discover/manga": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        get?: never;
-        put?: never;
-        /**
-         * Generate Recommendations
-         * @description Genera recomendaciones personalizadas con Claude/Bedrock.
-         *
-         *     Analiza la colección completa del usuario (ratings, tipos, estados) y
-         *     sugiere obras nuevas basadas en sus patrones de consumo.
-         *
-         *     **Nota:** Este endpoint consume tokens de Bedrock (~30-50k por generación).
-         *
-         *     **Requisito mínimo:** 5 entradas en la colección para resultados óptimos.
-         */
-        post: operations["generate_recommendations_api_v1_recommendations_generate_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/stats/overview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Stats Overview
-         * @description Obtiene estadísticas completas del usuario.
-         *
-         *     Incluye:
-         *     - Total de entradas por tipo y estado
-         *     - Ratings promedio globales y por tipo
-         *     - Tasas de completado
-         *     - Distribución de ratings
-         *     - Progreso acumulado
-         *     - Timeline de entradas añadidas
-         *     - Racha de actualizaciones
-         *
-         *     **Performance**: Optimizado para <100ms con hasta 1000 entradas.
-         */
-        get: operations["get_stats_overview_api_v1_stats_overview_get"];
+        get: operations["discover_manga"];
         put?: never;
         post?: never;
         delete?: never;
@@ -471,35 +301,46 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Analyze Channels
-         * @description Analiza canales de YouTube y genera sugerencias de contenido.
-         *
-         *     Proceso:
-         *     1. Obtiene los últimos 10-20 vídeos de cada canal
-         *     2. Extrae transcripts/subtítulos de los vídeos
-         *     3. Analiza con Claude/Bedrock para extraer menciones
-         *     4. Cruza con la colección del usuario
-         *     5. Devuelve sugerencias enriquecidas
-         *
-         *     **Notas:**
-         *     - Máximo 5 canales por request
-         *     - El análisis puede tardar 60-90 segundos
-         *     - Consume ~40-60k tokens de Bedrock por análisis
-         *     - Requiere YOUTUBE_API_KEY configurada
-         *
-         *     **Quota de YouTube API:**
-         *     - 10,000 units/día
-         *     - Este endpoint consume ~100-500 units (1-5 canales × 20 vídeos)
-         */
-        post: operations["analyze_channels_api_v1_discover_youtube_analyze_post"];
+        post: operations["analyze_youtube"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ai/chat": {
+    "/api/v1/entries/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_entries"];
+        put?: never;
+        post: operations["create_entry"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_entry"];
+        put: operations["update_entry"];
+        post?: never;
+        delete: operations["delete_entry"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entries/{entry_id}/cover": {
         parameters: {
             query?: never;
             header?: never;
@@ -508,81 +349,14 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Chat
-         * @description Envía un mensaje a GlyphAI y recibe la respuesta en streaming (SSE).
-         *
-         *     Formato de eventos:
-         *     ```
-         *     data: {"conversation_id": "..."}
-         *
-         *
-         *     data: {"delta": "texto"}
-         *
-         *
-         *     ...
-         *     data: [DONE]
-         *
-         *
-         *     ```
-         *
-         *     El mensaje del usuario y la respuesta (completa o parcial si hay error)
-         *     se persisten en la conversación indicada, o en una nueva si no se indica.
-         */
-        post: operations["chat_api_v1_ai_chat_post"];
+        post: operations["upload_cover"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/api/v1/ai/conversations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * List Conversations
-         * @description Lista las conversaciones del usuario, ordenadas por `updated_at DESC`.
-         *
-         *     Excluye conversaciones huérfanas (sin mensajes).
-         */
-        get: operations["list_conversations_api_v1_ai_conversations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ai/conversations/{conversation_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get Conversation
-         * @description Detalle de una conversación propia con todos sus mensajes.
-         */
-        get: operations["get_conversation_api_v1_ai_conversations__conversation_id__get"];
-        put?: never;
-        post?: never;
-        /**
-         * Delete Conversation
-         * @description Elimina una conversación propia (cascada a sus mensajes).
-         */
-        delete: operations["delete_conversation_api_v1_ai_conversations__conversation_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/ai/recommendations": {
+    "/api/v1/entries/{entry_id}/progress": {
         parameters: {
             query?: never;
             header?: never;
@@ -591,18 +365,215 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * Generate Chat Recommendations
-         * @description Genera recomendaciones y las persiste en la conversación del chat.
-         *
-         *     Delega en el servicio de recomendaciones (misma lógica que
-         *     `/recommendations/generate`) y persiste un único mensaje `assistant` con:
-         *     - `content`: resumen textual legible (para que el agente pueda refinar).
-         *     - `metadata`: `{ "recommendations": [...] }` (para render de tarjetas).
-         *
-         *     `conversation_id` se omite → se crea una conversación nueva.
-         */
-        post: operations["generate_chat_recommendations_api_v1_ai_recommendations_post"];
+        post: operations["update_progress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entries/{entry_id}/progress/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_history"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entries/{entry_id}/progress/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reset_progress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external/games/playtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["game_playtime"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/external/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["search_external"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/for-you": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["home_for_you"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/home/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["home_me"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["import_execute"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["import_parse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/recommendations/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["generate_recommendations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stats/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["stats_overview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_profile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["update_profile"];
+        trace?: never;
+    };
+    "/api/v1/users/me/avatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["upload_avatar"];
+        delete: operations["delete_avatar"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["health"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -613,1210 +584,767 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /**
-         * ActivateDeviceRequest
-         * @description Solicitud para activar un dispositivo con un código de emparejamiento.
-         */
         ActivateDeviceRequest: {
-            /** Pairing Code */
+            device_name: string;
             pairing_code: string;
-            /** Device Name */
-            device_name: string;
         };
-        /**
-         * ActivateDeviceResponse
-         * @description Respuesta al activar un dispositivo. Contiene el token en texto plano (única vez).
-         */
         ActivateDeviceResponse: {
-            /**
-             * Device Token
-             * @description Token de acceso. Solo se muestra una vez.
-             */
-            device_token: string;
-            /**
-             * Device Id
-             * Format: uuid
-             */
+            /** Format: uuid */
             device_id: string;
-            /** Device Name */
             device_name: string;
+            device_token: string;
+        };
+        AiUnavailable: {
+            /** @description Solo se incluye cuando se ha agotado el presupuesto global. */
+            code?: components["schemas"]["PauseCode"];
+            detail: string;
+        };
+        AnalysisMetadata: {
+            /** @description Instante UTC en formato ISO 8601 sin sufijo de zona. */
+            analyzed_at: string;
+            channels_analyzed: number;
+            new_suggestions: number;
+            titles_found: number;
+            /** Format: int32 */
+            tokens_used: number;
+            videos_analyzed: number;
+        };
+        AniListIds: {
+            anime: string[];
+            manga: string[];
         };
         /**
-         * AnalysisMetadata
-         * @description Metadata sobre el proceso de análisis de canales de YouTube.
-         *
-         *     Proporciona transparencia al usuario sobre el alcance del análisis,
-         *     recursos consumidos y resultados obtenidos.
+         * @description Temporada de emisión de AniList.
+         * @enum {string}
          */
-        AnalysisMetadata: {
-            /**
-             * Channels Analyzed
-             * @description Número de canales procesados
-             */
-            channels_analyzed: number;
-            /**
-             * Videos Analyzed
-             * @description Número total de vídeos analizados
-             */
-            videos_analyzed: number;
-            /**
-             * Titles Found
-             * @description Número total de títulos encontrados
-             */
-            titles_found: number;
-            /**
-             * New Suggestions
-             * @description Títulos NO presentes en la colección del usuario
-             */
-            new_suggestions: number;
-            /**
-             * Tokens Used
-             * @description Tokens consumidos en la llamada a Bedrock/Claude
-             */
-            tokens_used: number;
-            /**
-             * Analyzed At
-             * Format: date-time
-             * @description Timestamp del análisis
-             */
-            analyzed_at: string;
+        AnimeSeason: "winter" | "spring" | "summer" | "fall";
+        AnimeSeasonResponse: {
+            /** Format: date-time */
+            fetched_at: string;
+            items: components["schemas"]["DiscoverAnimeItem"][];
+            period: components["schemas"]["SeasonPeriod"];
+            season: components["schemas"]["AnimeSeason"];
+            stale: boolean;
+            stats: null | components["schemas"]["AnimeSeasonStats"];
+            /** Format: int64 */
+            total: number;
+            /** Format: int32 */
+            year: number;
         };
-        /** AvatarUploadResponse */
-        AvatarUploadResponse: {
-            /** Avatar Url */
-            avatar_url: string;
+        AnimeSeasonStats: {
+            genres: components["schemas"]["GenreCount"][];
+            sample_size: number;
+            top_rated: components["schemas"]["DiscoverAnimeItem"][];
         };
-        /** Body_create_entry_api_v1_entries__post */
-        Body_create_entry_api_v1_entries__post: {
-            /** Cover Image */
-            cover_image?: string | null;
+        /** @description Nombre del token de asistente (MCP) que el usuario crea desde la web. */
+        AssistantTokenRequest: {
+            /** @description Longitud tras eliminar los espacios de los extremos. */
+            device_name: string;
+        };
+        AvatarUpload: {
             /**
-             * Title
-             * @default
+             * Format: binary
+             * @description JPG, PNG o WebP de hasta 2 MiB.
              */
-            title: string;
-            /** Type */
-            type: string;
-            /** Status */
-            status: string;
-            /** Rating */
-            rating?: string | null;
-            /** Year */
-            year?: string | null;
-            /** Notes */
-            notes?: string | null;
-            /** Cover Image Url */
-            cover_image_url?: string | null;
-            /** Genres */
-            genres?: string | null;
-            /** Progress Unit */
-            progress_unit?: string | null;
-            /** Progress Total */
-            progress_total?: string | null;
-        };
-        /** Body_upload_avatar_api_v1_users_me_avatar_post */
-        Body_upload_avatar_api_v1_users_me_avatar_post: {
-            /** Avatar */
             avatar: string;
         };
-        /** Body_upload_cover_image_api_v1_entries__entry_id__cover_post */
-        Body_upload_cover_image_api_v1_entries__entry_id__cover_post: {
-            /** Cover Image */
-            cover_image: string;
+        AvatarUploadResponse: {
+            avatar_url: string;
         };
-        /**
-         * ChatMessage
-         * @description Mensaje individual del historial de chat enviado por el cliente.
-         */
+        /** @enum {string} */
+        CatalogSource: "AniList" | "IGDB";
+        ChangeValue: string | number | string[];
         ChatMessage: {
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "user" | "assistant" | "system";
-            /** Content */
             content: string;
+            role: components["schemas"]["ChatRole"];
         };
-        /**
-         * ChatMessageResponse
-         * @description Mensaje persistido devuelto por la API.
-         */
         ChatMessageResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Role
-             * @enum {string}
-             */
-            role: "user" | "assistant" | "system";
-            /** Content */
             content: string;
-            /** Metadata */
-            metadata?: {
+            /** Format: date-time */
+            created_at: string;
+            /** Format: uuid */
+            id: string;
+            metadata: {
                 [key: string]: unknown;
             } | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+            role: components["schemas"]["ChatRole"];
         };
-        /**
-         * ChatRequest
-         * @description Request de chat: historial de mensajes + conversación persistente opcional.
-         *
-         *     Si `conversation_id` se omite, se crea una conversación nueva y tanto el
-         *     mensaje del usuario como la respuesta se persisten en ella. El widget
-         *     flotante (efímero) no envía `conversation_id`.
-         */
+        ChatProposal: {
+            action: components["schemas"]["ProposalAction"];
+            /** @description Argumentos ya validados. Al confirmar se usan estos, no los que mande el cliente. */
+            args: components["schemas"]["ProposalArgs"];
+            changes: components["schemas"]["ProposalChange"][];
+            /** Format: uuid */
+            id: string;
+            status: components["schemas"]["ProposalStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+        };
         ChatRequest: {
-            /** Messages */
-            messages: components["schemas"]["ChatMessage"][];
-            /** Conversation Id */
+            /** Format: uuid */
             conversation_id?: string | null;
+            messages: components["schemas"]["ChatMessage"][];
         };
-        /**
-         * ConversationListItem
-         * @description Item del listado de conversaciones (sidebar de /chat).
-         */
+        /** @enum {string} */
+        ChatRole: "user" | "assistant" | "system";
+        ContinuingItem: {
+            /** Format: int64 */
+            available_episode: number | null;
+            cover_image: string | null;
+            /** Format: double */
+            current_progress: number | null;
+            /** Format: uuid */
+            entry_id: string;
+            next_episode: null | components["schemas"]["DiscoverNextEpisode"];
+            /** Format: double */
+            progress_total: number | null;
+            progress_unit: null | components["schemas"]["ProgressUnit"];
+            season: null | components["schemas"]["AnimeSeason"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year: number | null;
+        };
         ConversationListItem: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
+            /** Format: date-time */
             created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: date-time */
             updated_at: string;
         };
-        /**
-         * ConversationResponse
-         * @description Conversación completa con todos sus mensajes.
-         */
-        ConversationResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Title */
-            title: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Messages */
+        ConversationResponse: components["schemas"]["ConversationListItem"] & {
             messages: components["schemas"]["ChatMessageResponse"][];
         };
-        /**
-         * DeviceListResponse
-         * @description Lista de dispositivos emparejados del usuario.
-         */
+        CoverUpload: {
+            /**
+             * Format: binary
+             * @description JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB.
+             */
+            cover_image: string;
+        };
+        DecimalInput: components["schemas"]["Nonnegative"] | string;
         DeviceListResponse: {
-            /** Devices */
             devices: components["schemas"]["DeviceResponse"][];
         };
-        /**
-         * DeviceResponse
-         * @description Respuesta con información de un dispositivo emparejado.
-         */
         DeviceResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Device Name */
+            /** Format: date-time */
+            created_at: string;
             device_name: string;
-            /** Last Used At */
-            last_used_at: string | null;
-            /** Is Revoked */
-            is_revoked: boolean;
-            /**
-             * Expires At
-             * Format: date-time
-             */
+            /** Format: date-time */
             expires_at: string;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-        };
-        /**
-         * EntryListItem
-         * @description Schema para ítems del listado de colección.
-         *
-         *     Excluye user_id por decisión de diseño: en el listado propio del usuario
-         *     autenticado no es necesario exponer el identificador interno.
-         */
-        EntryListItem: {
-            /**
-             * Id
-             * Format: uuid
-             */
+            /** Format: uuid */
             id: string;
-            /** Title */
-            title: string;
-            type: components["schemas"]["EntryType"];
-            status: components["schemas"]["EntryStatus"];
-            /** Rating */
-            rating: number | null;
-            /** Cover Image */
-            cover_image: string | null;
-            /** Genres */
-            genres?: string[] | null;
-            progress_unit?: components["schemas"]["ProgressUnit"] | null;
-            /** Progress Total */
-            progress_total?: number | null;
-            /** Current Progress */
-            current_progress?: number | null;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
+            is_revoked: boolean;
+            /** Format: date-time */
+            last_used_at: string | null;
+            scope: components["schemas"]["DeviceScope"];
         };
-        /** EntryResponse */
-        EntryResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * User Id
-             * Format: uuid
-             */
-            user_id: string;
-            /** Title */
+        /** @enum {string} */
+        DeviceScope: "companion" | "assistant";
+        DiscoverAnimeItem: {
+            cover_color: string | null;
+            cover_url: string | null;
+            /** Format: int64 */
+            episodes: number | null;
+            genres: string[];
+            /** Format: int64 */
+            id: number;
+            next_episode: null | components["schemas"]["DiscoverNextEpisode"];
+            /** Format: int64 */
+            popularity: number;
+            /** Format: double */
+            score: number | null;
+            season: null | components["schemas"]["AnimeSeason"];
+            /** Format: int32 */
+            season_year: number | null;
+            status: string | null;
+            studio: string | null;
             title: string;
-            type: components["schemas"]["EntryType"];
-            status: components["schemas"]["EntryStatus"];
-            /** Rating */
-            rating: number | null;
-            /** Year */
+            title_english: string | null;
+            title_romaji: string | null;
+        };
+        DiscoverGameItem: {
+            cover_url: string | null;
+            genres: string[];
+            /** Format: int64 */
+            hypes: number;
+            /** Format: int64 */
+            id: number;
+            platforms: string[];
+            /** Format: date */
+            release_date: string | null;
+            slug: string | null;
+            title: string;
+            /** Format: int32 */
             year: number | null;
-            /** Notes */
-            notes: string | null;
-            /** Cover Image */
+        };
+        DiscoverMangaItem: {
+            /** Format: int64 */
+            chapters: number | null;
+            cover_color: string | null;
+            cover_url: string | null;
+            genres: string[];
+            /** Format: int64 */
+            id: number;
+            /** Format: double */
+            score: number | null;
+            title: string;
+            title_english: string | null;
+            title_romaji: string | null;
+            /** Format: int32 */
+            year: number | null;
+        };
+        DiscoverNextEpisode: {
+            /** Format: date-time */
+            airing_at: string;
+            /** Format: int64 */
+            number: number;
+        };
+        /**
+         * @description Campos de texto de EntryCreate::parse. La temporada solo se admite para anime.
+         *     El origen y el identificador externo deben enviarse juntos.
+         */
+        EntryFields: {
+            cover_image_url?: string;
+            external_id?: string;
+            external_source?: components["schemas"]["ExternalSource"];
+            notes?: string;
+            /** @description Número no negativo. */
+            progress_total?: string;
+            progress_unit?: components["schemas"]["ProgressUnit"];
+            /** @description Número entre 1 y 10. */
+            rating?: string;
+            season?: components["schemas"]["AnimeSeason"];
+            status: components["schemas"]["EntryStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** @description Entero entre 1950 y 2100. */
+            year?: string;
+        };
+        EntryListItem: {
             cover_image: string | null;
-            /** Genres */
-            genres: string[] | null;
-            progress_unit: components["schemas"]["ProgressUnit"] | null;
-            /** Progress Total */
-            progress_total: number | null;
-            /** Current Progress */
-            current_progress: number | null;
-            /**
-             * Has History
-             * @default false
-             */
-            has_history: boolean;
-            /**
-             * Created At
-             * Format: date-time
-             */
+            /** Format: date-time */
             created_at: string;
+            /** Format: double */
+            current_progress: number | null;
+            genres: string[] | null;
+            /** Format: uuid */
+            id: string;
+            /** Format: double */
+            progress_total: number | null;
+            progress_unit: null | components["schemas"]["ProgressUnit"];
+            /** Format: double */
+            rating: number | null;
+            status: components["schemas"]["EntryStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+        };
+        EntryMultipart: components["schemas"]["EntryFields"] & {
             /**
-             * Updated At
-             * Format: date-time
+             * Format: binary
+             * @description JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB.
              */
+            cover_image?: string;
+        };
+        EntryResponse: {
+            cover_image: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: double */
+            current_progress: number | null;
+            external_id: string | null;
+            external_source: null | components["schemas"]["ExternalSource"];
+            genres: string[] | null;
+            has_history: boolean;
+            /** Format: uuid */
+            id: string;
+            notes: string | null;
+            /** Format: double */
+            progress_total: number | null;
+            progress_unit: null | components["schemas"]["ProgressUnit"];
+            /** Format: double */
+            rating: number | null;
+            season: null | components["schemas"]["AnimeSeason"];
+            status: components["schemas"]["EntryStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: date-time */
             updated_at: string;
+            /** Format: uuid */
+            user_id: string;
+            /** Format: int32 */
+            year: number | null;
         };
-        /**
-         * EntryStatus
-         * @enum {string}
-         */
+        /** @enum {string} */
         EntryStatus: "watching" | "completed" | "on_hold" | "dropped" | "plan_to_watch";
-        /**
-         * EntryType
-         * @enum {string}
-         */
+        /** @enum {string} */
         EntryType: "anime" | "manga" | "game";
-        /** EntryUpdate */
+        /**
+         * @description Los números también admiten texto numérico. La temporada solo se aplica al anime.
+         *     El total de episodios o capítulos debe ser entero y no puede ser menor que el progreso.
+         */
         EntryUpdate: {
-            /** Title */
-            title?: string | null;
-            type?: components["schemas"]["EntryType"] | null;
-            status?: components["schemas"]["EntryStatus"] | null;
-            /** Rating */
-            rating?: number | null;
-            /** Year */
-            year?: number | null;
-            /** Notes */
-            notes?: string | null;
-            /** Cover Image */
             cover_image?: string | null;
-            /** Genres */
-            genres?: string[] | null;
-            progress_unit?: components["schemas"]["ProgressUnit"] | null;
-            /** Progress Total */
-            progress_total?: number | null;
-            /** Current Progress */
+            /** Format: double */
             current_progress?: number | null;
+            genres?: string[] | null;
+            notes?: string | null;
+            /** Format: double */
+            progress_total?: number | null;
+            progress_unit?: null | components["schemas"]["ProgressUnit"];
+            /** Format: double */
+            rating?: number | null;
+            season?: null | components["schemas"]["AnimeSeason"];
+            status?: components["schemas"]["EntryStatus"];
+            title?: string | null;
+            type?: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year?: number | null;
         };
-        /** ExternalSearchResponse */
+        ErrorBody: {
+            detail: string;
+        };
         ExternalSearchResponse: {
-            /** Results */
             results: components["schemas"]["ExternalSearchResult"][];
         };
-        /** ExternalSearchResult */
         ExternalSearchResult: {
-            /** Title */
-            title: string;
-            /** Year */
-            year?: number | null;
-            /** Cover Image */
-            cover_image?: string | null;
-            type: components["schemas"]["EntryType"];
-            /** Source */
-            source: string;
-            /** Progress Total */
-            progress_total?: string | null;
-            /** Slug */
-            slug?: string | null;
-            /**
-             * Genres
-             * @default []
-             */
+            cover_image: string | null;
+            external_id: string | null;
             genres: string[];
-        };
-        /**
-         * GamePlaytimeResponse
-         * @description Respuesta del endpoint de tiempo de juego (HowLongToBeat).
-         *
-         *     `playtime_hours` es la duración de la historia principal en horas (Decimal
-         *     con 2 decimales) para usar directamente como `progress_total` en horas
-         *     (unidad fija de games). None si no se encontró el juego o falló la consulta.
-         */
-        GamePlaytimeResponse: {
-            /** Title */
+            progress_total: string | null;
+            season: null | components["schemas"]["AnimeSeason"];
+            slug: string | null;
+            source: components["schemas"]["CatalogSource"];
             title: string;
-            /** Playtime Hours */
-            playtime_hours?: string | null;
+            type: components["schemas"]["EntryType"];
+            /** Format: int64 */
+            year: number | null;
         };
         /**
-         * GenerateChatRecommendationsRequest
-         * @description Request para generar recomendaciones dentro del chat de GlyphAI.
-         *
-         *     `type` es obligatorio (a diferencia del endpoint de /recommendations):
-         *     la función del chat siempre pide elegir entre anime/manga/game.
+         * @description Catálogo del que procede el id externo de una entrada.
+         * @enum {string}
          */
+        ExternalSource: "anilist" | "igdb";
+        ForYouItem: {
+            anime: components["schemas"]["DiscoverAnimeItem"];
+            reason: components["schemas"]["ForYouReason"];
+        };
+        ForYouReason: {
+            /** Format: double */
+            entry_rating: number;
+            entry_title: string;
+            genres: string[];
+            /** @enum {string} */
+            kind: "rated_entry";
+        } | {
+            genres: string[];
+            /** @enum {string} */
+            kind: "favorite_genres";
+            /** Format: double */
+            score: number;
+        };
+        ForYouRecommendations: {
+            favorite_genres: string[];
+            items: components["schemas"]["ForYouItem"][];
+            status: components["schemas"]["ForYouStatus"];
+        };
+        ForYouResponse: components["schemas"]["ForYouRecommendations"] & {
+            /** Format: date-time */
+            fetched_at: string;
+            stale: boolean;
+        };
+        /** @enum {string} */
+        ForYouStatus: "ok" | "not_enough_data";
+        GamePlaytimeResponse: {
+            playtime_hours: string | null;
+            title: string;
+        };
+        /**
+         * @description Periodo de lanzamientos de «Los juegos más esperados».
+         * @enum {string}
+         */
+        GameWindow: "month" | "quarter";
+        GamesResponse: {
+            /** Format: date-time */
+            fetched_at: string;
+            /** Format: date */
+            from: string;
+            items: components["schemas"]["DiscoverGameItem"][];
+            stale: boolean;
+            /** Format: date */
+            to: string;
+            window: components["schemas"]["GameWindow"];
+        };
         GenerateChatRecommendationsRequest: {
-            /** @description Tipo de entrada (anime | manga | game) */
+            /** Format: uuid */
+            conversation_id?: string | null;
             type: components["schemas"]["EntryType"];
-            /**
-             * Conversation Id
-             * @description Conversación a la que asociar la lista; se crea si se omite
-             */
+        };
+        GenerateChatRecommendationsResponse: components["schemas"]["GenerateRecommendationsResponse"] & {
+            /** Format: uuid */
+            conversation_id: string;
+        };
+        GenerateChatYoutubeRequest: components["schemas"]["YoutubeAnalysisRequest"] & {
+            /** Format: uuid */
             conversation_id?: string | null;
         };
-        /**
-         * GenerateChatRecommendationsResponse
-         * @description Response de generación de recomendaciones en el chat.
-         *
-         *     Incluye el id de la conversación (creada o reanudada) para que el frontend
-         *     pueda enlazar la lista al hilo y seguir refinando por chat.
-         */
-        GenerateChatRecommendationsResponse: {
-            /**
-             * Conversation Id
-             * Format: uuid
-             * @description Conversación asociada
-             */
+        GenerateChatYoutubeResponse: components["schemas"]["YoutubeAnalysisResponse"] & {
+            /** Format: uuid */
             conversation_id: string;
-            /**
-             * Recommendations
-             * @description Recomendaciones
-             */
-            recommendations: components["schemas"]["Recommendation"][];
-            /** @description Metadata */
-            metadata: components["schemas"]["RecommendationMetadata"];
         };
-        /**
-         * GenerateRecommendationsRequest
-         * @description Request para generar recomendaciones.
-         */
         GenerateRecommendationsRequest: {
-            /** @description Filtrar por tipo */
-            type?: components["schemas"]["EntryType"] | null;
-            /**
-             * Limit
-             * @description Número de recomendaciones
-             * @default 10
-             */
-            limit: number;
+            /** @default 10 */
+            limit?: number;
+            type?: null | components["schemas"]["EntryType"];
         };
-        /**
-         * GenerateRecommendationsResponse
-         * @description Response de generación de recomendaciones.
-         */
         GenerateRecommendationsResponse: {
-            /**
-             * Recommendations
-             * @description Recomendaciones
-             */
-            recommendations: components["schemas"]["Recommendation"][];
-            /** @description Metadata */
             metadata: components["schemas"]["RecommendationMetadata"];
+            recommendations: components["schemas"]["Recommendation"][];
         };
-        /** GoogleLoginRequest */
+        GenreCount: {
+            count: number;
+            name: string;
+        };
         GoogleLoginRequest: {
-            /** Id Token */
             id_token: string;
         };
-        /** HTTPValidationError */
-        HTTPValidationError: {
-            /** Detail */
-            detail?: components["schemas"]["ValidationError"][];
+        Health: {
+            status: string;
         };
-        /**
-         * ImportError
-         * @description Error al importar una entrada.
-         */
-        ImportError: {
-            /**
-             * Title
-             * @description Título de la entrada con error
-             */
-            title: string;
-            /**
-             * Error
-             * @description Mensaje de error
-             */
-            error: string;
-        };
-        /**
-         * ImportExecuteRequest
-         * @description Request para ejecutar la importación.
-         */
-        ImportExecuteRequest: {
-            /**
-             * Entries
-             * @description Entradas a importar (máx 500)
-             */
-            entries: components["schemas"]["ParsedEntry-Input"][];
-        };
-        /**
-         * ImportExecuteResponse
-         * @description Response de la ejecución de importación.
-         */
-        ImportExecuteResponse: {
-            /**
-             * Created
-             * @description Número de entradas creadas
-             */
-            created: number;
-            /**
-             * Skipped
-             * @description Número de entradas omitidas
-             */
-            skipped: number;
-            /**
-             * Errors
-             * @description Errores al importar
-             */
-            errors?: components["schemas"]["ImportError"][];
-        };
-        /**
-         * ImportParseRequest
-         * @description Request para parsear una lista de importación.
-         */
-        ImportParseRequest: {
-            /** @description Fuente de la lista */
-            source: components["schemas"]["ImportSource"];
-            /**
-             * Content
-             * @description Contenido de la lista (hasta 1MB, suficiente para exports de MAL de ~250k caracteres)
-             */
-            content: string;
-        };
-        /**
-         * ImportParseResponse
-         * @description Response del parseo de importación.
-         */
-        ImportParseResponse: {
-            /**
-             * Entries
-             * @description Entradas parseadas
-             */
-            entries: components["schemas"]["ParsedEntry-Output"][];
-            /**
-             * Warnings
-             * @description Advertencias del parseo
-             */
-            warnings?: string[];
-        };
-        /**
-         * ImportSource
-         * @description Fuentes soportadas para importación.
-         * @enum {string}
-         */
-        ImportSource: "mal" | "anilist" | "kitsu" | "steam" | "text";
-        /** LoginRequest */
-        LoginRequest: {
-            /** Email */
-            email: string;
-            /** Password */
-            password: string;
-        };
-        /**
-         * PaginatedConversationsResponse
-         * @description Respuesta paginada de conversaciones (mismo formato que entries).
-         */
-        PaginatedConversationsResponse: {
-            /** Conversations */
-            conversations: components["schemas"]["ConversationListItem"][];
-            /** Total */
-            total: number;
-            /** Page */
-            page: number;
-            /** Limit */
-            limit: number;
-            /** Total Pages */
-            total_pages: number;
-        };
-        /** PaginatedEntryResponse */
-        PaginatedEntryResponse: {
-            /** Entries */
-            entries: components["schemas"]["EntryListItem"][];
-            /** Total */
-            total: number;
-            /** Page */
-            page: number;
-            /** Limit */
-            limit: number;
-            /** Total Pages */
-            total_pages: number;
-        };
-        /**
-         * PaginatedProgressHistoryResponse
-         * @description Schema para la respuesta paginada del historial de progreso.
-         */
-        PaginatedProgressHistoryResponse: {
-            /** Events */
-            events: components["schemas"]["ProgressEventResponse"][];
-            /** Next Cursor */
-            next_cursor?: string | null;
-            /**
-             * Has More
-             * @default false
-             */
-            has_more: boolean;
-        };
-        /**
-         * PairingCodeResponse
-         * @description Respuesta al generar un código de emparejamiento.
-         */
-        PairingCodeResponse: {
-            /** Pairing Code */
-            pairing_code: string;
-            /**
-             * Expires In
-             * @description Segundos hasta que expire el código
-             */
-            expires_in: number;
-        };
-        /**
-         * ParsedEntry
-         * @description Entrada parseada por Claude desde una lista externa.
-         */
-        "ParsedEntry-Input": {
-            /**
-             * Title
-             * @description Título de la obra
-             */
-            title: string;
-            /** @description Tipo de entrada */
-            type: components["schemas"]["EntryType"];
-            /** @description Estado de seguimiento */
-            status: components["schemas"]["EntryStatus"];
-            /**
-             * Rating
-             * @description Rating de 1 a 10
-             */
-            rating?: number | null;
-            /**
-             * Current Progress
-             * @description Progreso actual
-             */
-            current_progress?: number | string | null;
-            /**
-             * Progress Total
-             * @description Progreso total
-             */
-            progress_total?: number | string | null;
-            /**
-             * Year
-             * @description Año de lanzamiento
-             */
-            year?: number | null;
-            /**
-             * Notes
-             * @description Notas del usuario
-             */
-            notes?: string | null;
-            /**
-             * Confidence
-             * @description Confianza del parseo (0.0-1.0)
-             */
-            confidence: number;
-        };
-        /**
-         * ParsedEntry
-         * @description Entrada parseada por Claude desde una lista externa.
-         */
-        "ParsedEntry-Output": {
-            /**
-             * Title
-             * @description Título de la obra
-             */
-            title: string;
-            /** @description Tipo de entrada */
-            type: components["schemas"]["EntryType"];
-            /** @description Estado de seguimiento */
-            status: components["schemas"]["EntryStatus"];
-            /**
-             * Rating
-             * @description Rating de 1 a 10
-             */
-            rating?: number | null;
-            /**
-             * Current Progress
-             * @description Progreso actual
-             */
-            current_progress?: string | null;
-            /**
-             * Progress Total
-             * @description Progreso total
-             */
-            progress_total?: string | null;
-            /**
-             * Year
-             * @description Año de lanzamiento
-             */
-            year?: number | null;
-            /**
-             * Notes
-             * @description Notas del usuario
-             */
-            notes?: string | null;
-            /**
-             * Confidence
-             * @description Confianza del parseo (0.0-1.0)
-             */
-            confidence: number;
-        };
-        /**
-         * ProgressEventResponse
-         * @description Schema de respuesta para un evento de progreso.
-         */
-        ProgressEventResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Entry Id
-             * Format: uuid
-             */
-            entry_id: string;
-            /** Previous Value */
-            previous_value: number | null;
-            /** Current Value */
+        HistoryEvent: {
+            /** Format: double */
             current_value: number;
-            unit: components["schemas"]["ProgressUnit"];
-            /**
-             * Recorded At
-             * Format: date-time
-             */
-            recorded_at: string;
-            /** Note */
-            note: string | null;
-            /** Source */
-            source: string;
+            /** Format: uuid */
+            entry_id: string;
             event_type: components["schemas"]["ProgressEventType"];
-            /** User Id */
+            /** Format: uuid */
+            id: string;
+            note: string | null;
+            /** Format: double */
+            previous_value: number | null;
+            /** Format: date-time */
+            recorded_at: string;
+            source: string;
+            unit: components["schemas"]["ProgressUnit"];
+            /** Format: uuid */
             user_id: string | null;
-            /**
-             * Delta
-             * @description Diferencia entre el valor actual y el anterior.
-             */
-            readonly delta: number | null;
         };
-        /**
-         * ProgressEventType
-         * @enum {string}
-         */
-        ProgressEventType: "update" | "reset";
-        /**
-         * ProgressResetRequest
-         * @description Schema para solicitar el reinicio del seguimiento de una entrada.
-         */
-        ProgressResetRequest: {
-            /** Reason */
-            reason?: string | null;
-            /** New Type */
-            new_type?: string | null;
-            /** New Progress Total */
-            new_progress_total?: number | null;
+        HomeMeResponse: {
+            continuing: components["schemas"]["ContinuingItem"][];
+            library_external_ids: components["schemas"]["LibraryExternalIds"];
+            library_titles: components["schemas"]["LibraryTitles"];
+            pace: components["schemas"]["Pace"];
         };
-        /**
-         * ProgressUnit
-         * @enum {string}
-         */
-        ProgressUnit: "episodes" | "chapters" | "volumes" | "minutes" | "percentage" | "hours";
-        /**
-         * ProgressUpdateRequest
-         * @description Schema para actualizar manualmente el progreso.
-         */
-        ProgressUpdateRequest: {
-            /** New Value */
-            new_value: number;
-            /** Note */
-            note?: string | null;
-            /**
-             * Mark Completed
-             * @default false
-             */
-            mark_completed: boolean;
+        IgdbIds: {
+            game: string[];
         };
-        /**
-         * Recommendation
-         * @description Recomendación generada por Claude.
-         */
-        Recommendation: {
-            /**
-             * Title
-             * @description Título de la obra
-             */
+        ImportError: {
+            error: string;
             title: string;
-            /** @description Tipo de entrada */
-            type: components["schemas"]["EntryType"];
-            /**
-             * Match Percentage
-             * @description Porcentaje de match (0-100)
-             */
-            match_percentage: number;
-            /**
-             * Reason
-             * @description Razón de la recomendación
-             */
-            reason: string;
-            /**
-             * Genres
-             * @description Géneros
-             */
-            genres?: string[];
-            /**
-             * Year
-             * @description Año
-             */
-            year?: number | null;
-            /**
-             * External Url
-             * @description URL externa (AniList/IGDB)
-             */
-            external_url?: string | null;
-            /**
-             * Cover Image Url
-             * @description URL de la imagen de portada
-             */
-            cover_image_url?: string | null;
-            /**
-             * Similar To
-             * @description Títulos similares de la colección
-             */
-            similar_to?: string[];
         };
-        /**
-         * RecommendationMetadata
-         * @description Metadata de la generación de recomendaciones.
-         */
-        RecommendationMetadata: {
-            /**
-             * Analyzed Entries
-             * @description Entradas analizadas
-             */
-            analyzed_entries: number;
-            /**
-             * Favorite Genres
-             * @description Géneros favoritos
-             */
-            favorite_genres?: string[];
-            /**
-             * Avg Rating
-             * @description Rating promedio
-             */
-            avg_rating: number;
-            /**
-             * Completion Rate
-             * @description Tasa de completado (%)
-             */
-            completion_rate: number;
-            /**
-             * Tokens Used
-             * @description Tokens consumidos
-             */
-            tokens_used?: number | null;
-            /**
-             * Model
-             * @description Modelo usado
-             */
-            model: string;
+        ImportExecuteRequest: {
+            entries: components["schemas"]["ParsedEntryInput"][];
         };
-        /** RegisterResponse */
-        RegisterResponse: {
-            user: components["schemas"]["UserResponse"];
-            /** Access Token */
-            access_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
+        ImportExecuteResponse: {
+            created: number;
+            errors: components["schemas"]["ImportError"][];
+            skipped: number;
         };
-        /**
-         * SortField
-         * @enum {string}
-         */
-        SortField: "created_at" | "title" | "rating";
-        /**
-         * SortOrder
-         * @enum {string}
-         */
-        SortOrder: "asc" | "desc";
-        /** TokenResponse */
-        TokenResponse: {
-            /** Access Token */
-            access_token: string;
-            /**
-             * Token Type
-             * @default bearer
-             */
-            token_type: string;
+        ImportParseRequest: {
+            content: string;
+            source: components["schemas"]["ImportSource"];
         };
-        /** UserCreate */
-        UserCreate: {
-            /** Email */
+        ImportParseResponse: {
+            entries: components["schemas"]["ParsedEntryOutput"][];
+            warnings: string[];
+        };
+        /** @enum {string} */
+        ImportSource: "mal" | "anilist" | "kitsu" | "steam" | "text";
+        /** @description Ids externos guardados, por origen y tipo. */
+        LibraryExternalIds: {
+            anilist: components["schemas"]["AniListIds"];
+            igdb: components["schemas"]["IgdbIds"];
+        };
+        /** @description Títulos de las entradas sin id externo, tal como están guardados, por tipo. */
+        LibraryTitles: {
+            anime: string[];
+            game: string[];
+            manga: string[];
+        };
+        LoginRequest: {
+            /** Format: email */
             email: string;
-            /** Password */
             password: string;
         };
-        /** UserProfileResponse */
-        UserProfileResponse: {
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Email */
-            email: string;
-            /** Username */
-            username: string | null;
-            /** Avatar Url */
-            avatar_url: string;
-            /** Bio */
-            bio: string | null;
+        /**
+         * @description Lista de «Lo que más se lee».
+         * @enum {string}
+         */
+        MangaList: "trending" | "new";
+        MangaResponse: {
+            /** Format: date-time */
+            fetched_at: string;
+            items: components["schemas"]["DiscoverMangaItem"][];
+            list: components["schemas"]["MangaList"];
+            stale: boolean;
         };
-        /** UserProfileUpdate */
-        UserProfileUpdate: {
-            /**
-             * Username
-             * @description Nombre de usuario público. Alfanumérico + underscore, 3-20 chars.
-             */
-            username?: string | null;
-            /**
-             * Bio
-             * @description Biografía pública del usuario. Máximo 500 caracteres.
-             */
-            bio?: string | null;
+        Nonnegative: number;
+        /** @enum {string} */
+        Opinion: "positive" | "mixed" | "negative";
+        Pace: {
+            weeks: components["schemas"]["WeekPace"][];
         };
-        /** UserResponse */
-        UserResponse: {
+        PaginatedConversationsResponse: {
+            conversations: components["schemas"]["ConversationListItem"][];
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            total_pages: number;
+        };
+        PaginatedEntryResponse: {
+            entries: components["schemas"]["EntryListItem"][];
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            total_pages: number;
+        };
+        PaginatedProgressHistoryResponse: {
+            events: components["schemas"]["ProgressEventResponse"][];
+            has_more: boolean;
+            next_cursor: string | null;
+        };
+        PairingCodeResponse: {
+            /** Format: int64 */
+            expires_in: number;
+            pairing_code: string;
+        };
+        ParsedEntryInput: {
+            /** Format: double */
+            confidence: number;
+            current_progress?: null | components["schemas"]["DecimalInput"];
+            notes?: string | null;
+            progress_total?: null | components["schemas"]["DecimalInput"];
+            /** Format: int32 */
+            rating?: number | null;
+            status: components["schemas"]["EntryStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year?: number | null;
+        };
+        ParsedEntryOutput: {
+            /** Format: double */
+            confidence: number;
+            current_progress: string | null;
+            notes: string | null;
+            progress_total: string | null;
+            /** Format: int32 */
+            rating: number | null;
+            status: components["schemas"]["EntryStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year: number | null;
+        };
+        /** @enum {string} */
+        PauseCode: "glyphai_paused";
+        ProgressEventResponse: components["schemas"]["HistoryEvent"] & {
+            /** Format: double */
+            delta: number | null;
+        };
+        /** @enum {string} */
+        ProgressEventType: "update" | "reset";
+        ProgressResetRequest: {
+            /** Format: double */
+            new_progress_total?: number | null;
+            /** @description anime, manga o game. Si se omite, es nulo o está vacío se conserva el tipo. */
+            new_type?: string | null;
+            reason?: string | null;
+        };
+        /** @enum {string} */
+        ProgressUnit: "episodes" | "chapters" | "volumes" | "minutes" | "percentage" | "hours";
+        ProgressUpdateRequest: {
             /**
-             * Id
-             * Format: uuid
+             * @description También se aceptan 0, 1 y las formas de texto de parse_bool.
+             * @default false
              */
-            id: string;
-            /** Email */
-            email: string;
+            mark_completed?: boolean;
+            /**
+             * Format: double
+             * @description Entero salvo para horas. También admite texto numérico y booleanos (0 o 1).
+             */
+            new_value: number;
+            note?: string | null;
+        };
+        /** @enum {string} */
+        ProposalAction: "create" | "update";
+        ProposalArgs: (components["schemas"]["ProposalFields"] & {
+            status: components["schemas"]["EntryStatus"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year?: number | null;
+        }) | (components["schemas"]["ProposalFields"] & {
+            /** Format: uuid */
+            entry_id: string;
+            status?: null | components["schemas"]["EntryStatus"];
+        });
+        ProposalChange: {
+            after: null | components["schemas"]["ChangeValue"];
+            before: null | components["schemas"]["ChangeValue"];
+            field: string;
+        };
+        ProposalFields: {
+            /** Format: double */
+            current_progress?: number | null;
+            genres?: string[] | null;
+            notes?: string | null;
+            /** Format: double */
+            progress_total?: number | null;
+            /** Format: double */
+            rating?: number | null;
+        };
+        /** @enum {string} */
+        ProposalStatus: "pending" | "saved" | "discarded";
+        Recommendation: {
+            cover_image_url: string | null;
+            external_url: string | null;
+            genres: string[];
+            /** Format: int32 */
+            match_percentage: number;
+            reason: string;
+            similar_to: string[];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int64 */
+            year: number | null;
+        };
+        RecommendationMetadata: {
+            analyzed_entries: number;
+            /** Format: double */
+            avg_rating: number;
+            /** Format: double */
+            completion_rate: number;
+            favorite_genres: string[];
+            model: string;
+            /** Format: int32 */
+            tokens_used: number | null;
+        };
+        RegisterResponse: components["schemas"]["TokenResponse"] & {
+            user: components["schemas"]["UserResponse"];
         };
         /**
-         * UserStats
-         * @description Estadísticas completas del usuario.
-         * @example {
-         *       "avg_rating": 8.2,
-         *       "avg_rating_by_type": {
-         *         "anime": 8.5,
-         *         "game": 8.3,
-         *         "manga": 7.8
-         *       },
-         *       "by_status": {
-         *         "completed": 30,
-         *         "dropped": 2,
-         *         "on_hold": 3,
-         *         "plan_to_watch": 5,
-         *         "watching": 5
-         *       },
-         *       "by_type": {
-         *         "anime": 20,
-         *         "game": 10,
-         *         "manga": 15
-         *       },
-         *       "completion_rate": 66.7,
-         *       "completion_rate_by_type": {
-         *         "anime": 70,
-         *         "game": 70,
-         *         "manga": 60
-         *       },
-         *       "current_streak_days": 7,
-         *       "entries_by_month": [
-         *         [
-         *           "2025-08",
-         *           3
-         *         ],
-         *         [
-         *           "2025-09",
-         *           5
-         *         ],
-         *         [
-         *           "2025-10",
-         *           2
-         *         ]
-         *       ],
-         *       "rating_distribution": {
-         *         "1": 0,
-         *         "2": 0,
-         *         "3": 1,
-         *         "4": 2,
-         *         "5": 3,
-         *         "6": 5,
-         *         "7": 8,
-         *         "8": 12,
-         *         "9": 10,
-         *         "10": 4
-         *       },
-         *       "top_genres": [
-         *         [
-         *           "Action",
-         *           15
-         *         ],
-         *         [
-         *           "Fantasy",
-         *           12
-         *         ],
-         *         [
-         *           "Adventure",
-         *           10
-         *         ]
-         *       ],
-         *       "total_entries": 45,
-         *       "total_progress": {
-         *         "chapters": 350,
-         *         "episodes": 240,
-         *         "hours": 120.5
-         *       }
-         *     }
+         * @description Temporada que pide `/discover/anime-season`.
+         * @enum {string}
          */
+        SeasonPeriod: "current" | "next";
+        /** @enum {string} */
+        SortField: "created_at" | "title" | "rating";
+        /** @enum {string} */
+        SortOrder: "asc" | "desc";
+        TokenResponse: {
+            access_token: string;
+            token_type: string;
+        };
+        UserCreate: {
+            /** Format: email */
+            email: string;
+            password: string;
+        };
+        UserProfileResponse: {
+            avatar_url: string;
+            bio: string | null;
+            email: string;
+            /** Format: uuid */
+            id: string;
+            username: string | null;
+        };
+        UserProfileUpdate: {
+            bio?: string | null;
+            username?: string | null;
+        };
+        UserResponse: {
+            email: string;
+            /** Format: uuid */
+            id: string;
+        };
         UserStats: {
-            /**
-             * Total Entries
-             * @description Total de entradas
-             */
-            total_entries: number;
-            /**
-             * By Type
-             * @description Entradas por tipo (anime/manga/game)
-             */
-            by_type: {
-                [key: string]: number;
-            };
-            /**
-             * By Status
-             * @description Entradas por estado (watching/completed/etc)
-             */
-            by_status: {
-                [key: string]: number;
-            };
-            /**
-             * Avg Rating
-             * @description Rating promedio global
-             */
+            /** Format: double */
             avg_rating: number;
-            /**
-             * Avg Rating By Type
-             * @description Rating promedio por tipo
-             */
             avg_rating_by_type: {
                 [key: string]: number;
             };
-            /**
-             * Completion Rate
-             * @description Porcentaje de entradas completadas
-             */
+            by_status: {
+                [key: string]: number;
+            };
+            by_type: {
+                [key: string]: number;
+            };
+            /** Format: double */
             completion_rate: number;
-            /**
-             * Completion Rate By Type
-             * @description Porcentaje de completado por tipo
-             */
             completion_rate_by_type: {
                 [key: string]: number;
             };
-            /**
-             * Top Genres
-             * @description Top 10 géneros más frecuentes (nombre, count)
-             */
-            top_genres: [
-                string,
-                number
-            ][];
-            /**
-             * Rating Distribution
-             * @description Distribución de ratings (1-10 -> count)
-             */
-            rating_distribution: {
-                [key: string]: number;
-            };
-            /**
-             * Total Progress
-             * @description Progreso acumulado por unidad (episodes/chapters/hours)
-             */
-            total_progress: {
-                [key: string]: number;
-            };
-            /**
-             * Entries By Month
-             * @description Entradas añadidas por mes (YYYY-MM, count) - últimos 12 meses
-             */
+            current_streak_days: number;
             entries_by_month: [
                 string,
                 number
             ][];
-            /**
-             * Current Streak Days
-             * @description Días consecutivos con actualizaciones de progreso
-             */
-            current_streak_days: number;
+            rating_distribution: {
+                [key: string]: number;
+            };
+            top_genres: [
+                string,
+                number
+            ][];
+            total_entries: number;
+            total_progress: {
+                [key: string]: number;
+            };
         };
-        /** ValidationError */
-        ValidationError: {
-            /** Location */
-            loc: (string | number)[];
-            /** Message */
-            msg: string;
-            /** Error Type */
-            type: string;
-            /** Input */
-            input?: unknown;
-            /** Context */
-            ctx?: Record<string, never>;
+        WeekPace: {
+            /** Format: double */
+            chapters: number;
+            /** Format: double */
+            episodes: number;
+            /** Format: double */
+            hours: number;
+            /** Format: date */
+            week_start: string;
         };
-        /**
-         * YoutubeAnalysisRequest
-         * @description Request body para analizar canales de YouTube.
-         */
         YoutubeAnalysisRequest: {
-            /**
-             * Channel Urls
-             * @description URLs de canales de YouTube (máximo 5)
-             */
             channel_urls: string[];
         };
-        /**
-         * YoutubeAnalysisResponse
-         * @description Response del análisis de canales de YouTube.
-         */
         YoutubeAnalysisResponse: {
-            /**
-             * Suggestions
-             * @description Lista de sugerencias extraídas
-             */
-            suggestions: components["schemas"]["YoutubeSuggestion"][];
-            /** @description Metadata del análisis */
             metadata: components["schemas"]["AnalysisMetadata"];
+            suggestions: components["schemas"]["YoutubeSuggestion"][];
         };
-        /**
-         * YoutubeSuggestion
-         * @description Sugerencia de contenido extraída del análisis de vídeos de YouTube.
-         *
-         *     Representa un anime/manga/juego mencionado por un YouTuber, con contexto
-         *     sobre el vídeo, opinión del creador y si ya está en la colección del usuario.
-         */
         YoutubeSuggestion: {
-            /**
-             * Title
-             * @description Título del anime/manga/juego mencionado
-             */
-            title: string;
-            /** @description Tipo de entrada: anime, manga o game */
-            type: components["schemas"]["EntryType"];
-            /**
-             * Mentioned By
-             * @description Nombre del canal que lo mencionó
-             */
-            mentioned_by: string;
-            /**
-             * Video Title
-             * @description Título del vídeo donde se mencionó
-             */
-            video_title: string;
-            /**
-             * Video Url
-             * Format: uri
-             * @description URL del vídeo de YouTube
-             */
-            video_url: string;
-            /**
-             * Opinion
-             * @description Opinión del YouTuber: 'positive', 'mixed' o 'negative'
-             */
-            opinion: string;
-            /**
-             * Rating
-             * @description Rating explícito del YouTuber (1-10), si lo mencionó
-             */
-            rating?: number | null;
-            /**
-             * Timestamp
-             * @description Timestamp aproximado en el vídeo (ej: '12:34')
-             */
-            timestamp?: string | null;
-            /**
-             * In Collection
-             * @description True si el usuario ya tiene este título en su colección
-             */
+            /** Format: uri */
+            cover_image_url: string | null;
+            /** Format: uri */
+            external_url: string | null;
             in_collection: boolean;
-            /**
-             * External Url
-             * @description URL del título en AniList/RAWG para más info
-             */
-            external_url?: string | null;
-            /**
-             * Cover Image Url
-             * @description URL de la imagen de portada desde AniList/RAWG
-             */
-            cover_image_url?: string | null;
+            mentioned_by: string;
+            opinion: components["schemas"]["Opinion"];
+            /** Format: int32 */
+            rating: number | null;
+            timestamp: string | null;
+            title: string;
+            type: components["schemas"]["EntryType"];
+            video_title: string;
+            /** Format: uri */
+            video_url: string;
         };
     };
     responses: never;
@@ -1827,29 +1355,395 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    health_check_health_get: {
+    glyphai_chat: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Máximo de 100 000 caracteres entre todos los mensajes. */
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChatRequest"];
+            };
+        };
+        responses: {
+            /** @description Eventos SSE con el id de conversación, texto, herramientas o propuestas y cierre [DONE] o error */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUnavailable"];
+                };
+            };
+        };
+    };
+    glyphai_list: {
+        parameters: {
+            query?: {
+                page?: number;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
+                    "application/json": components["schemas"]["PaginatedConversationsResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    register_api_v1_auth_register_post: {
+    glyphai_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    glyphai_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sin contenido */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    glyphai_discard_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatProposal"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    glyphai_save_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChatProposal"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    glyphai_recommendations: {
         parameters: {
             query?: never;
             header?: never;
@@ -1858,31 +1752,103 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserCreate"];
+                "application/json": components["schemas"]["GenerateChatRecommendationsRequest"];
             };
         };
         responses: {
-            /** @description Successful Response */
-            201: {
+            /** @description OK */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RegisterResponse"];
+                    "application/json": components["schemas"]["GenerateChatRecommendationsResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Respuesta inesperada del proveedor */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUnavailable"];
                 };
             };
         };
     };
-    login_api_v1_auth_login_post: {
+    glyphai_youtube: {
         parameters: {
             query?: never;
             header?: never;
@@ -1891,31 +1857,94 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LoginRequest"];
+                "application/json": components["schemas"]["GenerateChatYoutubeRequest"];
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TokenResponse"];
+                    "application/json": components["schemas"]["GenerateChatYoutubeResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUnavailable"];
                 };
             };
         };
     };
-    login_with_google_api_v1_auth_google_post: {
+    google: {
         parameters: {
             query?: never;
             header?: never;
@@ -1928,7 +1957,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1937,22 +1966,700 @@ export interface operations {
                     "application/json": components["schemas"]["RegisterResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    list_entries_api_v1_entries__get: {
+    login: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    register: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserCreate"];
+            };
+        };
+        responses: {
+            /** @description Creado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisterResponse"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_devices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceListResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    activate_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivateDeviceRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivateDeviceResponse"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Código caducado */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_assistant_token: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssistantTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Creado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivateDeviceResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    pair_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Creado */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PairingCodeResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    revoke_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sin contenido */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    discover_anime_season: {
         parameters: {
             query?: {
-                type?: components["schemas"]["EntryType"] | null;
-                search?: string | null;
+                period?: components["schemas"]["SeasonPeriod"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnimeSeasonResponse"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    discover_games: {
+        parameters: {
+            query?: {
+                window?: components["schemas"]["GameWindow"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GamesResponse"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    discover_manga: {
+        parameters: {
+            query?: {
+                list?: components["schemas"]["MangaList"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MangaResponse"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    analyze_youtube: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YoutubeAnalysisRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["YoutubeAnalysisResponse"];
+                };
+            };
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUnavailable"];
+                };
+            };
+        };
+    };
+    list_entries: {
+        parameters: {
+            query?: {
+                type?: components["schemas"]["EntryType"];
+                search?: string;
                 sort_by?: components["schemas"]["SortField"];
                 sort_order?: components["schemas"]["SortOrder"];
                 page?: number;
@@ -1964,7 +2671,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1973,18 +2680,36 @@ export interface operations {
                     "application/json": components["schemas"]["PaginatedEntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    create_entry_api_v1_entries__post: {
+    create_entry: {
         parameters: {
             query?: never;
             header?: never;
@@ -1993,11 +2718,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_create_entry_api_v1_entries__post"];
+                "application/x-www-form-urlencoded": components["schemas"]["EntryFields"];
+                "multipart/form-data": components["schemas"]["EntryMultipart"];
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description Creado */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -2006,18 +2732,63 @@ export interface operations {
                     "application/json": components["schemas"]["EntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    get_entry_api_v1_entries__entry_id__get: {
+    get_entry: {
         parameters: {
             query?: never;
             header?: never;
@@ -2028,7 +2799,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2037,18 +2808,45 @@ export interface operations {
                     "application/json": components["schemas"]["EntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    update_entry_api_v1_entries__entry_id__put: {
+    update_entry: {
         parameters: {
             query?: never;
             header?: never;
@@ -2063,7 +2861,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2072,18 +2870,63 @@ export interface operations {
                     "application/json": components["schemas"]["EntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    delete_entry_api_v1_entries__entry_id__delete: {
+    delete_entry: {
         parameters: {
             query?: never;
             header?: never;
@@ -2094,25 +2937,52 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description Sin contenido */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    upload_cover_image_api_v1_entries__entry_id__cover_post: {
+    upload_cover: {
         parameters: {
             query?: never;
             header?: never;
@@ -2123,11 +2993,11 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "multipart/form-data": components["schemas"]["Body_upload_cover_image_api_v1_entries__entry_id__cover_post"];
+                "multipart/form-data": components["schemas"]["CoverUpload"];
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2136,53 +3006,54 @@ export interface operations {
                     "application/json": components["schemas"]["EntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-        };
-    };
-    reset_progress_api_v1_entries__entry_id__progress_reset_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                entry_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ProgressResetRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
+            /** @description Error interno */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EntryResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    update_progress_api_v1_entries__entry_id__progress_post: {
+    update_progress: {
         parameters: {
             query?: never;
             header?: never;
@@ -2197,7 +3068,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2206,22 +3077,58 @@ export interface operations {
                     "application/json": components["schemas"]["EntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    get_progress_history_api_v1_entries__entry_id__progress_history_get: {
+    get_history: {
         parameters: {
             query?: {
                 limit?: number;
-                cursor?: string | null;
+                cursor?: string;
             };
             header?: never;
             path: {
@@ -2231,7 +3138,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2240,161 +3147,118 @@ export interface operations {
                     "application/json": components["schemas"]["PaginatedProgressHistoryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-        };
-    };
-    get_profile_api_v1_users_me_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
+            /** @description Error interno */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserProfileResponse"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    update_profile_api_v1_users_me_patch: {
+    reset_progress: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                entry_id: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UserProfileUpdate"];
+                "application/json": components["schemas"]["ProgressResetRequest"];
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["UserProfileResponse"];
+                    "application/json": components["schemas"]["EntryResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-        };
-    };
-    upload_avatar_api_v1_users_me_avatar_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_avatar_api_v1_users_me_avatar_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
+            /** @description Error interno */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AvatarUploadResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    delete_avatar_api_v1_users_me_avatar_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["UserProfileResponse"];
-                };
-            };
-        };
-    };
-    search_external_api_v1_external_search_get: {
+    game_playtime: {
         parameters: {
             query: {
-                /** @description Query de búsqueda para el catálogo externo */
-                q: string;
-                /** @description Filtrar por tipo (anime | manga | game) */
-                type?: components["schemas"]["EntryType"] | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ExternalSearchResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_game_playtime_api_v1_external_games_playtime_get: {
-        parameters: {
-            query: {
-                /** @description Título del juego para buscar en HowLongToBeat */
                 title: string;
             };
             header?: never;
@@ -2403,7 +3267,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2412,18 +3276,104 @@ export interface operations {
                     "application/json": components["schemas"]["GamePlaytimeResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    generate_pairing_code_api_v1_devices_pair_post: {
+    search_external: {
+        parameters: {
+            query: {
+                q: string;
+                type?: components["schemas"]["EntryType"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalSearchResponse"];
+                };
+            };
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    home_for_you: {
         parameters: {
             query?: never;
             header?: never;
@@ -2432,51 +3382,45 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PairingCodeResponse"];
-                };
-            };
-        };
-    };
-    activate_device_api_v1_devices_activate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ActivateDeviceRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ActivateDeviceResponse"];
+                    "application/json": components["schemas"]["ForYouResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Credenciales no válidas o ausentes */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    list_devices_api_v1_devices__get: {
+    home_me: {
         parameters: {
             query?: never;
             header?: never;
@@ -2485,80 +3429,36 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeviceListResponse"];
+                    "application/json": components["schemas"]["HomeMeResponse"];
                 };
             };
-        };
-    };
-    revoke_device_api_v1_devices__device_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                device_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
+            /** @description Credenciales no válidas o ausentes */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-        };
-    };
-    parse_import_api_v1_import_parse_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ImportParseRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
+            /** @description Error interno */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ImportParseResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    execute_import_api_v1_import_execute_post: {
+    import_execute: {
         parameters: {
             query?: never;
             header?: never;
@@ -2571,7 +3471,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2580,18 +3480,123 @@ export interface operations {
                     "application/json": components["schemas"]["ImportExecuteResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    generate_recommendations_api_v1_recommendations_generate_post: {
+    import_parse: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportParseRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportParseResponse"];
+                };
+            };
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUnavailable"];
+                };
+            };
+        };
+    };
+    generate_recommendations: {
         parameters: {
             query?: never;
             header?: never;
@@ -2604,7 +3609,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2613,18 +3618,81 @@ export interface operations {
                     "application/json": components["schemas"]["GenerateRecommendationsResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de peticiones alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Respuesta inesperada del proveedor */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiUnavailable"];
                 };
             };
         };
     };
-    get_stats_overview_api_v1_stats_overview_get: {
+    stats_overview: {
         parameters: {
             query?: never;
             header?: never;
@@ -2633,7 +3701,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2642,9 +3710,74 @@ export interface operations {
                     "application/json": components["schemas"]["UserStats"];
                 };
             };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
-    analyze_channels_api_v1_discover_youtube_analyze_post: {
+    get_profile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserProfileResponse"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_profile: {
         parameters: {
             query?: never;
             header?: never;
@@ -2653,31 +3786,67 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["YoutubeAnalysisRequest"];
+                "application/json": components["schemas"]["UserProfileUpdate"];
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["YoutubeAnalysisResponse"];
+                    "application/json": components["schemas"]["UserProfileResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Conflicto con el estado actual */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    chat_api_v1_ai_chat_post: {
+    upload_avatar: {
         parameters: {
             query?: never;
             header?: never;
@@ -2686,151 +3855,129 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ChatRequest"];
+                "multipart/form-data": components["schemas"]["AvatarUpload"];
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["AvatarUploadResponse"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
     };
-    list_conversations_api_v1_ai_conversations_get: {
-        parameters: {
-            query?: {
-                page?: number;
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedConversationsResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_conversation_api_v1_ai_conversations__conversation_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConversationResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_conversation_api_v1_ai_conversations__conversation_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                conversation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    generate_chat_recommendations_api_v1_ai_recommendations_post: {
+    delete_avatar: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GenerateChatRecommendationsRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description OK */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["GenerateChatRecommendationsResponse"];
+                    "application/json": components["schemas"]["UserProfileResponse"];
                 };
             };
-            /** @description Validation Error */
-            422: {
+            /** @description Credenciales no válidas o ausentes */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Health"];
                 };
             };
         };

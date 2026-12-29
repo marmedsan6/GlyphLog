@@ -13,6 +13,7 @@ test.describe('Companion guide', () => {
     await expect(page.getByText(/Firefox y Safari no están soportados/i).first()).toBeVisible();
     await expect(page.getByRole('link', { name: /descargar extensión/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /añadir a chrome/i })).toHaveCount(0);
+    await page.getByText('Guía de Companion').click();
     await expect(page.getByText(/Nunca copies el JWT/i)).toBeVisible();
   });
 });

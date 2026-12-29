@@ -24,9 +24,14 @@ const INTERNAL: &str = "Error interno al generar recomendaciones";
 pub(crate) const UNEXPECTED: &str =
     "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.";
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = GenerateRecommendationsRequest)]
 pub(crate) struct Request {
+    #[schema(rename = "type")]
     kind: Option<EntryType>,
+    #[schema(required = false, default = 10, minimum = 1, maximum = 20)]
     limit: usize,
+    #[schema(ignore)]
     strict: bool,
 }
 
@@ -86,21 +91,26 @@ pub(crate) fn body_object(body: &Value) -> Result<&serde_json::Map<String, Value
     })
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = GenerateRecommendationsResponse)]
 pub(crate) struct Response {
     pub(crate) recommendations: Vec<Recommendation>,
     metadata: Metadata,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct Recommendation {
     title: String,
     r#type: EntryType,
+    #[schema(minimum = 0, maximum = 100)]
     match_percentage: i32,
     reason: String,
     genres: Vec<String>,
+    #[schema(required)]
     year: Option<i64>,
+    #[schema(required)]
     external_url: Option<String>,
+    #[schema(required)]
     cover_image_url: Option<String>,
     similar_to: Vec<String>,
 }
@@ -173,12 +183,16 @@ impl Recommendation {
     }
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = RecommendationMetadata)]
 struct Metadata {
     analyzed_entries: usize,
     favorite_genres: Vec<String>,
+    #[schema(minimum = 0, maximum = 10)]
     avg_rating: f64,
+    #[schema(minimum = 0, maximum = 100)]
     completion_rate: f64,
+    #[schema(required)]
     tokens_used: Option<u32>,
     model: String,
 }
@@ -420,5 +434,90 @@ mod tests {
         .unwrap();
         assert_eq!(rec.cover_image_url, None);
         assert_eq!(rec.external_url, None);
+    }
+
+    #[tokio::test]
+    #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+    async fn the_prompt_ranks_the_taste_of_the_user_and_the_reply_is_filtered() {
+        use crate::{
+            external_search::CatalogSettings,
+            support_tests::{SPEND, database, fake_llm, new_user},
+        };
+        use std::sync::{Arc, Mutex};
+
+        let _guard = SPEND.lock().await;
+        let db = database().await;
+        let user = new_user(&db).await;
+        for (title, genres) in [
+            ("Uno", Some(r#"["Terror", "Drama"]"#)),
+            ("Dos", Some(r#"["Drama", "Acción"]"#)),
+            ("Tres", None),
+        ] {
+            sqlx::query(
+                "INSERT INTO entries (id, user_id, title, type, status, genres)
+                 VALUES ($1, $2, $3, 'anime', 'completed', $4::json)",
+            )
+            .bind(Uuid::new_v4())
+            .bind(user)
+            .bind(title)
+            .bind(genres)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+        let prompts = Arc::new(Mutex::new(Vec::new()));
+        let llm = fake_llm({
+            let prompts = prompts.clone();
+            move |prompt| {
+                prompts.lock().unwrap().push(prompt.to_owned());
+                let good = |title: &str| {
+                    serde_json::json!({"title": title, "type": "anime",
+                                       "match_percentage": 80, "reason": "Afín"})
+                };
+                let broken = serde_json::json!({"title": "Sin porcentaje", "type": "anime"});
+                serde_json::json!([good("A"), broken, good("B"), good("C")]).to_string()
+            }
+        })
+        .await;
+        let offline = "http://127.0.0.1:9".to_owned();
+        let catalog = ExternalSearchService::new(CatalogSettings {
+            anilist_url: offline.clone(),
+            igdb_base_url: offline.clone(),
+            twitch_token_url: offline,
+            igdb_client_id: String::new(),
+            igdb_client_secret: String::new(),
+        });
+        let ask = |kind: &str| {
+            let request = Request::parse(serde_json::json!({"type": kind, "limit": 3})).unwrap();
+            generate(&db, &llm, &catalog, user, request)
+        };
+
+        let response = ask("anime")
+            .await
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        let titles: Vec<_> = response
+            .recommendations
+            .iter()
+            .map(|item| item.title.as_str())
+            .collect();
+        assert_eq!(titles, ["A", "B"], "tres como mucho y sin las incompletas");
+        // Por frecuencia y, a igualdad, por nombre.
+        assert_eq!(
+            response.metadata.favorite_genres,
+            ["Drama", "Acción", "Terror"]
+        );
+        assert_eq!(response.metadata.analyzed_entries, 3);
+        let prompt = prompts.lock().unwrap()[0].clone();
+        assert!(
+            prompt.contains("Favorite genres: Drama, Acción, Terror"),
+            "{prompt}"
+        );
+
+        // Sin modo estricto, un tipo sin entradas se recomienda igualmente.
+        let response = ask("game")
+            .await
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(response.metadata.favorite_genres, Vec::<String>::new());
+        assert!(prompts.lock().unwrap()[1].contains("Favorite genres: (none detected)"));
     }
 }

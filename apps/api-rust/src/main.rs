@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+mod migrations;
+
 use std::{
     env,
     error::Error,
@@ -18,7 +20,12 @@ use sqlx::postgres::PgPoolOptions;
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("GLYPHLOG_RUST_BIND").unwrap_or_else(|_| "127.0.0.1:8001".into());
-    if env::args().nth(1).as_deref() == Some("--healthcheck") {
+    let command = env::args().nth(1);
+    if command.as_deref() == Some("--openapi") {
+        print!("{}", glyphlog_api_rust::openapi_json()?);
+        return Ok(());
+    }
+    if command.as_deref() == Some("--healthcheck") {
         return healthcheck(&address).await;
     }
 
@@ -26,6 +33,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let database_url = database_url
         .strip_prefix("postgresql+asyncpg://")
         .map_or_else(|| database_url.clone(), |url| format!("postgresql://{url}"));
+    match command.as_deref() {
+        Some("--migrate") => return migrations::run(&database_url, migrations::Command::Up).await,
+        Some("--migrate-revert") => {
+            return migrations::run(&database_url, migrations::Command::Revert).await;
+        }
+        _ => {}
+    }
     let secret = env::var("SECRET_KEY")?;
     if secret.chars().count() < 32 {
         return Err(config_error("SECRET_KEY debe tener al menos 32 caracteres").into());

@@ -41,6 +41,7 @@ mod import_db_error;
 mod import_input;
 mod import_service;
 mod llm;
+mod openapi;
 mod profile_repository;
 mod profile_service;
 mod progress;
@@ -53,6 +54,8 @@ mod recommendation_service;
 mod season;
 mod stats_repository;
 mod stats_service;
+#[cfg(test)]
+mod support_tests;
 mod title_match;
 mod youtube_client;
 mod youtube_service;
@@ -62,6 +65,7 @@ use axum::{Router, http::HeaderValue};
 use jsonwebtoken::Algorithm;
 use sqlx::PgPool;
 
+pub use http::openapi_json;
 pub use proxy_headers::with_proxy_headers;
 
 /// Configuración de la emisión de JWT, las cuotas de cuenta y el inicio de sesión con Google.

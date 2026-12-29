@@ -9,8 +9,13 @@ set -euo pipefail
 image="glyphlog-rust-dev:1.99"
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-if ! docker image inspect "$image" >/dev/null 2>&1; then
-  docker build -q -t "$image" -f "$root/scripts/migration/rust-dev.Dockerfile" "$root/scripts/migration" >/dev/null
+docker_cmd=(docker)
+if ! docker version >/dev/null 2>&1 && sudo -n docker version >/dev/null 2>&1; then
+  docker_cmd=(sudo -n docker)
+fi
+
+if ! "${docker_cmd[@]}" image inspect "$image" >/dev/null 2>&1; then
+  "${docker_cmd[@]}" build -q -t "$image" -f "$root/scripts/migration/rust-dev.Dockerfile" "$root/scripts/migration" >/dev/null
 fi
 
 tty_flag=()
@@ -18,10 +23,10 @@ tty_flag=()
 
 # MSYS_NO_PATHCONV evita que Git Bash reescriba /work como ruta de Windows.
 # shellcheck disable=SC2086
-MSYS_NO_PATHCONV=1 exec docker run --rm -i "${tty_flag[@]}" \
+MSYS_NO_PATHCONV=1 exec "${docker_cmd[@]}" run --rm -i "${tty_flag[@]}" \
   -v "$root:/work" \
   -v glyphlog-cargo-registry:/usr/local/cargo/registry \
-  -v glyphlog-rust-target:/target \
+  -v "${CARGO_TARGET_VOLUME:-glyphlog-rust-target}:/target" \
   -e CARGO_TARGET_DIR=/target \
   -w /work \
   ${CARGO_DOCKER_ARGS:-} \

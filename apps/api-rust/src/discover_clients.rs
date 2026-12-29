@@ -22,52 +22,79 @@ const IGDB_FIELDS: &str = "fields name,slug,first_release_date,hypes,platforms.a
 platforms.name,genres.name,cover.image_id;";
 const IGDB_COVER: &str = "https://images.igdb.com/igdb/image/upload/t_cover_big";
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Debug, PartialEq, Serialize)]
+#[schema(as = DiscoverNextEpisode)]
 pub(crate) struct NextEpisode {
     pub(crate) number: i64,
+    #[schema(format = DateTime)]
     pub(crate) airing_at: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Debug, PartialEq, Serialize)]
+#[schema(as = DiscoverAnimeItem)]
 pub(crate) struct AnimeItem {
     pub(crate) id: i64,
     pub(crate) title: String,
+    #[schema(required)]
     pub(crate) title_english: Option<String>,
+    #[schema(required)]
     pub(crate) title_romaji: Option<String>,
+    #[schema(required)]
     pub(crate) cover_url: Option<String>,
+    #[schema(required)]
     pub(crate) cover_color: Option<String>,
+    #[schema(required)]
     pub(crate) score: Option<f64>,
     pub(crate) popularity: i64,
+    #[schema(required)]
     pub(crate) episodes: Option<i64>,
+    #[schema(required)]
     pub(crate) studio: Option<String>,
     pub(crate) genres: Vec<String>,
+    #[schema(required)]
     pub(crate) season: Option<Season>,
+    #[schema(required)]
     pub(crate) season_year: Option<i32>,
+    #[schema(required)]
     pub(crate) status: Option<String>,
+    #[schema(required)]
     pub(crate) next_episode: Option<NextEpisode>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Debug, PartialEq, Serialize)]
+#[schema(as = DiscoverMangaItem)]
 pub(crate) struct MangaItem {
     pub(crate) id: i64,
     pub(crate) title: String,
+    #[schema(required)]
     pub(crate) title_english: Option<String>,
+    #[schema(required)]
     pub(crate) title_romaji: Option<String>,
+    #[schema(required)]
     pub(crate) cover_url: Option<String>,
+    #[schema(required)]
     pub(crate) cover_color: Option<String>,
+    #[schema(required)]
     pub(crate) score: Option<f64>,
     pub(crate) genres: Vec<String>,
+    #[schema(required)]
     pub(crate) chapters: Option<i64>,
+    #[schema(required)]
     pub(crate) year: Option<i32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Debug, PartialEq, Serialize)]
+#[schema(as = DiscoverGameItem)]
 pub(crate) struct GameItem {
     pub(crate) id: i64,
     pub(crate) title: String,
+    #[schema(required)]
     pub(crate) slug: Option<String>,
+    #[schema(required)]
     pub(crate) cover_url: Option<String>,
+    #[schema(required)]
     pub(crate) release_date: Option<NaiveDate>,
+    #[schema(required)]
     pub(crate) year: Option<i32>,
     pub(crate) platforms: Vec<String>,
     pub(crate) hypes: i64,
@@ -87,7 +114,8 @@ pub(crate) struct SeasonLists {
 }
 
 /// Lista de «Lo que más se lee».
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[schema(rename_all = "lowercase")]
 pub(crate) enum MangaList {
     Trending,
     New,

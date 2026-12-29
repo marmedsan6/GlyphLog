@@ -15,13 +15,18 @@ use crate::{
 /// Suma de todos los mensajes: el historial entero se reenvía al modelo en cada llamada.
 const MAX_CONVERSATION_CHARS: usize = 100_000;
 
+#[derive(utoipa::ToSchema)]
 pub(crate) struct ChatRequest {
+    #[schema(min_items = 1, max_items = 50)]
     pub(crate) messages: Vec<ChatMessage>,
     pub(crate) conversation_id: Option<Uuid>,
 }
 
+#[derive(utoipa::ToSchema)]
 pub(crate) struct ChatMessage {
+    #[schema(rename = "role", value_type = crate::openapi::ChatRole)]
     pub(crate) user: bool,
+    #[schema(min_length = 1, max_length = 100000, pattern = r"\S")]
     pub(crate) content: String,
 }
 

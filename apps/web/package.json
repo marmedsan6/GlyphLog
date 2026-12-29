@@ -15,8 +15,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "generate:openapi": "../api/.venv/bin/python ../api/scripts/generate_openapi.py",
-    "generate:types": "openapi-typescript openapi.json -o src/types/api.d.ts",
+    "generate:openapi": "bash ../../scripts/migration/generate-openapi.sh",
+    "generate:types": "openapi-typescript openapi.json --default-non-nullable false -o src/types/api.d.ts",
     "generate-types": "pnpm generate:openapi && pnpm generate:types"
   },
   "dependencies": {

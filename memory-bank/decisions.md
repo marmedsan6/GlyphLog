@@ -14,8 +14,8 @@
 | [ADR-002](#adr-002) | Turborepo como gestor de monorepo                                       | Aceptada                | junio 2025  |
 | [ADR-003](#adr-003) | shadcn/ui como sistema de componentes                                   | Aceptada                | junio 2025  |
 | [ADR-004](#adr-004) | JWT en sessionStorage                                                   | Aceptada                | junio 2025  |
-| [ADR-005](#adr-005) | PyJWT en lugar de python-jose                                           | Aceptada                | junio 2025  |
-| [ADR-006](#adr-006) | Google OAuth con google-auth + SDK directo en frontend                  | Aceptada                | julio 2026  |
+| [ADR-005](#adr-005) | PyJWT en lugar de python-jose                                           | Sustituida por ADR-019  | junio 2025  |
+| [ADR-006](#adr-006) | Google OAuth con google-auth + SDK directo en frontend                  | Sustituida en el backend por ADR-019 | julio 2026  |
 | [ADR-007](#adr-007) | Reicon para theme toggle + View Transitions API para transición de tema | Aceptada                | julio 2026  |
 | [ADR-008](#adr-008) | Seguimiento de progreso con unidades fijas y eventos inmutables         | Aceptada                | julio 2026  |
 | [ADR-009](#adr-009) | Unidades de progreso fijas y únicas por tipo de entrada                 | Aceptada                | julio 2026  |
@@ -32,6 +32,8 @@
 | [ADR-024](#adr-024) | Temas de color con variables CSS y tipografía M PLUS 1                 | Aceptada                | diciembre 2026 |
 | [ADR-025](#adr-025) | Reserva de gasto mensual de GlyphAI por llamada                       | Aceptada                | diciembre 2026 |
 | [ADR-026](#adr-026) | Tiempo de juego desde la API oficial de IGDB                         | Aceptada                | diciembre 2026 |
+| [ADR-027](#adr-027) | Migraciones SQL embebidas en la API de Rust                           | Aceptada                | diciembre 2026 |
+| [ADR-028](#adr-028) | OpenAPI generado desde Rust con utoipa                               | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -190,7 +192,7 @@ Migrar a: access token en memoria + refresh token en `httpOnly` cookie gestionad
 ### PyJWT en lugar de python-jose
 
 **Fecha:** junio 2025
-**Estado:** Aceptada
+**Estado:** Sustituida por ADR-019
 
 #### Contexto
 
@@ -223,7 +225,7 @@ Usar **PyJWT** para la firma y verificación de tokens JWT.
 ### Google OAuth con `google-auth` (backend) y SDK directo en frontend
 
 **Fecha:** julio 2026
-**Estado:** Aceptada
+**Estado:** Sustituida en el backend por ADR-019
 
 #### Contexto
 
@@ -1357,3 +1359,35 @@ dato.
 
 **Alternativas:** mantener el *scraper* (incumple los términos del sitio) o quitar la
 sugerencia de horas (se pierde la función).
+
+## ADR-027
+
+### Migraciones SQL embebidas en la API de Rust
+
+**Estado:** aceptado, diciembre de 2026.
+
+La misma imagen ejecuta el servidor y las migraciones reversibles de SQLx. El despliegue
+lanza `--migrate` antes de sustituir la API, de modo que un fallo deja en marcha la versión
+anterior. El servidor nunca migra al arrancar.
+
+Una base vacía aplica la foto inicial. Para adoptar Alembic se exige la revisión
+`f8c4e6a1b3d5` y se comparan los catálogos con una referencia generada desde la foto
+en PostgreSQL 15. Bajo el bloqueo de SQLx se registra su checksum sin ejecutar la foto
+y se conserva `alembic_version`. `--migrate-revert` deshace solo la última migración
+y rechaza la foto inicial porque borraría todos los datos.
+
+## ADR-028
+
+### OpenAPI generado desde Rust con utoipa
+
+**Estado:** aceptado, diciembre de 2026.
+
+FastAPI ya no conoce todas las rutas de GlyphLog. Con utoipa 5 y utoipa-axum, `routes!`
+registra cada operación de Axum y su descripción a la vez. Los cuerpos validados a mano
+tienen esquemas explícitos. `glyphlog-api-rust --openapi` escribe el contrato sin arrancar
+el servidor ni necesitar PostgreSQL o secretos.
+
+Versionamos `apps/web/openapi.json` y `api.d.ts`. Un test compara el JSON con la salida del
+binario. `pnpm --filter web generate-types` regenera ambos con Cargo local o, si falta,
+Docker mediante `scripts/migration/cargo.sh`. Para generar solo los tipos basta con
+`pnpm --filter web generate:types`, sin instalar Rust.

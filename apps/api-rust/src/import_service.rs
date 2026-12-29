@@ -22,20 +22,22 @@ const MAX_CONTENT_CHARS: usize = 120_000;
 const SYSTEM: &str =
     "You are a parser for anime/manga/game lists. Extract structured data accurately.";
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ImportParseResponse)]
 pub(crate) struct ParseResponse {
     entries: Vec<ParsedEntry>,
     pub(crate) warnings: Vec<String>,
 }
 
-#[derive(Serialize, Default)]
+#[derive(utoipa::ToSchema, Serialize, Default)]
+#[schema(as = ImportExecuteResponse)]
 pub(crate) struct ExecuteResponse {
     created: usize,
     skipped: usize,
     errors: Vec<ImportError>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 struct ImportError {
     title: String,
     error: String,
@@ -265,3 +267,7 @@ List content:
 {content}"
     )
 }
+
+#[cfg(test)]
+#[path = "import_service_tests.rs"]
+mod tests;

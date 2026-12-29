@@ -99,9 +99,9 @@ test.describe('YouTube Discovery page (/discover/youtube)', () => {
     // ACT
     await youtubePage.analyze();
 
-    // ASSERT — alerta de error visible (axios propaga "Request failed with status code 503").
+    // ASSERT — alerta de error visible con el motivo que da la API.
     // Hay otra alerta informativa en la página, así que filtramos por el texto del error.
-    const errorAlert = page.locator('[role="alert"]').filter({ hasText: /status code 503/ });
+    const errorAlert = page.locator('[role="alert"]').filter({ hasText: /YouTube discovery no está disponible/ });
     await expect(errorAlert).toBeVisible();
   });
 });

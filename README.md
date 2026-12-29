@@ -5,9 +5,8 @@
 ![Status](https://img.shields.io/badge/estado-en%20desarrollo-yellow?style=flat-square)
 ![License](https://img.shields.io/badge/licencia-MIT-blue?style=flat-square)
 ![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen?style=flat-square&logo=node.js)
-![Python](https://img.shields.io/badge/python-3.11%2B-blue?style=flat-square&logo=python)
+![Rust](https://img.shields.io/badge/Rust-edition%202024-000000?style=flat-square&logo=rust)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.100%2B-009688?style=flat-square&logo=fastapi)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-336791?style=flat-square&logo=postgresql)
 
 ---
@@ -20,7 +19,7 @@ GlyphLog es una aplicación web personal para **registrar, organizar y hacer seg
 
 El proyecto tiene una doble finalidad:
 
-- **Formativa**: explorar y consolidar conocimientos en un stack moderno full-stack (React + FastAPI + PostgreSQL) dentro de una arquitectura monorepo real.
+- **Formativa**: explorar y consolidar conocimientos en un stack moderno full-stack (React + Rust + PostgreSQL) dentro de una arquitectura monorepo real.
 - **Portfolio**: demostrar capacidad para diseñar, construir y documentar una aplicación web completa, desde la arquitectura hasta el despliegue.
 
 ---
@@ -30,11 +29,11 @@ El proyecto tiene una doble finalidad:
 | Capa                      | Tecnología                                                             |
 | ------------------------- | ---------------------------------------------------------------------- |
 | **Frontend**              | React 18, Vite, TypeScript, Tailwind CSS, shadcn/ui                    |
-| **Backend**               | FastAPI, Python 3.11+, Pydantic                                        |
-| **Base de datos**         | PostgreSQL 15, SQLAlchemy (ORM), Alembic (migraciones)                 |
+| **Backend**               | Rust, Axum, SQLx, Tokio                                                |
+| **Base de datos**         | PostgreSQL 15, migraciones SQL de sqlx                                 |
 | **Infraestructura local** | Docker, Docker Compose                                                 |
 | **Monorepo**              | Turborepo, pnpm workspaces                                             |
-| **Despliegue**            | Vercel/Netlify (frontend), Railway/Render (backend), Oracle Cloud (BD) |
+| **Despliegue**            | Docker Compose en el mini PC `pod02` detrás de Cloudflare Tunnel       |
 
 ---
 
@@ -43,9 +42,9 @@ El proyecto tiene una doble finalidad:
 ```mermaid
 graph TD
     A[Browser] --> B[React SPA\napps/web]
-    B -->|HTTP / REST| C[FastAPI\napps/api]
-    C -->|SQLAlchemy ORM| D[(PostgreSQL\nOracle Cloud)]
-    C --> E[Pydantic\nValidación y schemas]
+    B -->|HTTP / REST| C[API Rust\napps/api-rust]
+    C -->|SQLx| D[(PostgreSQL 15)]
+    C --> E[Serde\nValidación y JSON]
 
     subgraph Monorepo - Turborepo
         B
@@ -79,18 +78,14 @@ GlyphLog/
 │   │   ├── public/
 │   │   └── vite.config.ts
 │   │
-│   └── api/                  # Backend — FastAPI + Python
-│       ├── app/
-│       │   ├── core/         # Config, seguridad, base de datos y utilidades
-│       │   ├── models/       # Modelos SQLAlchemy
-│       │   ├── schemas/      # Schemas Pydantic In/Out
-│       │   ├── repositories/ # Queries SQL y persistencia a BD
-│       │   ├── services/     # Lógica de negocio (casos de uso)
-│       │   ├── routers/      # Enpoints e interfaces HTTP
-│       │   └── main.py       # Entrada de la app FastAPI
-│       ├── alembic/          # Migraciones de base de datos
-│       └── requirements.txt
-│   ├── api-rust/             # Backend activo — Rust (Axum) + SQLx + PostgreSQL
+│   ├── api-rust/             # Backend — Rust (Axum) + SQLx + PostgreSQL
+│   │   ├── src/
+│   │   │   ├── http.rs       # Rutas, validación y registro con `routes!`
+│   │   │   ├── *_service.rs  # Lógica de negocio
+│   │   │   ├── *_repository.rs # SQL y persistencia a BD
+│   │   │   ├── openapi.rs    # Esquemas del contrato
+│   │   │   └── main.rs       # Entrada: servidor, `--migrate` y `--openapi`
+│   │   └── migrations/       # Migraciones SQL: NNNN_nombre.up.sql y .down.sql
 │   ├── cli/                  # CLI `glyphlog` — consola + skill para agentes (apps/cli)
 │   └── mcp/                  # Servidor MCP `glyphlog-mcp` — conecta chats a la API (apps/mcp)
 │
@@ -106,7 +101,7 @@ GlyphLog/
 │   ├── decisions.md          # Historial de decisiones de arquitectura (ADRs)
 │   └── patterns.md           # Patrones de desarrollo y convenciones
 │
-├── docker-compose.yml        # Infraestructura local (PostgreSQL)
+├── docker-compose.yml        # Stack local: PostgreSQL, API, nginx y Vite
 ├── turbo.json                # Configuración de Turborepo
 ├── pnpm-workspace.yaml       # Configuración de pnpm workspaces
 ├── AGENTS.md                 # Guía para asistentes IA
@@ -125,7 +120,7 @@ Asegúrate de tener instaladas las siguientes herramientas antes de continuar:
 | pnpm           | >= 9           | `pnpm --version`         |
 | Docker         | >= 24          | `docker --version`       |
 | Docker Compose | >= 2.20        | `docker compose version` |
-| Python         | >= 3.11        | `python3 --version`      |
+| Rust           | 1.99 (opcional: sin él, `scripts/migration/cargo.sh` usa Docker) | `cargo --version` |
 | Git            | >= 2.40        | `git --version`          |
 
 ---
@@ -151,7 +146,7 @@ pnpm install
 # Variables del frontend
 cp apps/web/.env.example apps/web/.env.local
 
-# Variables del backend
+# Variables del backend (el servicio `api` las lee de aquí)
 cp apps/api/.env.example apps/api/.env
 ```
 
@@ -171,32 +166,7 @@ Verifica que los servicios estén corriendo:
 docker compose ps
 ```
 
-### 5. Instalar dependencias Python (entorno virtual)
-
-El proyecto utiliza `uv` para una gestión rápida y eficiente de dependencias en el backend:
-
-```bash
-cd apps/api
-uv venv
-source .venv/bin/activate      # En Windows: .venv\Scripts\activate
-uv pip install -r requirements.txt -r requirements-dev.txt
-```
-
-### 6. Aplicar migraciones de base de datos
-
-```bash
-# Desde apps/api, con el venv activo
-alembic upgrade head
-```
-
-### 7. Iniciar el frontend y backend en modo desarrollo
-
-```bash
-# Desde la raíz del monorepo
-pnpm dev
-```
-
-La aplicación estará disponible en `http://localhost:5173` y la API en `http://localhost:8000`.
+La web queda en `http://localhost:5173` y la API en `http://localhost:8000`, a través de nginx. Para trabajar con Vite en el host, con los contenedores arriba: `docker compose stop web` y `pnpm --filter web dev`. Las migraciones las aplica el servicio `migrations` con la misma imagen que la API; el servidor no migra al arrancar (ADR-027).
 
 ---
 
@@ -204,13 +174,13 @@ La aplicación estará disponible en `http://localhost:5173` y la API en `http:/
 
 ### Turborepo (desde la raíz)
 
-| Comando      | Descripción                                          |
-| ------------ | ---------------------------------------------------- |
-| `pnpm dev`   | Inicia todos los servicios en modo desarrollo        |
-| `pnpm build` | Compila todos los paquetes para producción           |
-| `pnpm lint`  | Ejecuta el linter en todos los paquetes              |
-| `pnpm test`  | Ejecuta los tests en todos los paquetes              |
-| `pnpm clean` | Elimina los artefactos de build (`dist/`, `.turbo/`) |
+| Comando                 | Descripción                                          |
+| ----------------------- | ---------------------------------------------------- |
+| `pnpm --filter web dev` | Servidor de desarrollo de la web (Vite)              |
+| `pnpm build`            | Compila todos los paquetes para producción           |
+| `pnpm lint`             | Ejecuta el linter en todos los paquetes              |
+| `pnpm test`             | Ejecuta los tests en todos los paquetes              |
+| `pnpm clean`            | Elimina los artefactos de build (`dist/`, `.turbo/`) |
 
 ### Docker Compose
 
@@ -266,8 +236,8 @@ Las decisiones de arquitectura del proyecto están documentadas como ADRs (Archi
 Resumen de las decisiones más relevantes:
 
 - **SPA en lugar de SSR**: la aplicación es de uso personal y no requiere SEO, por lo que una SPA con React + Vite es suficiente y más sencilla de desplegar estáticamente.
-- **FastAPI sobre Django/Flask**: mejor soporte nativo para OpenAPI/Swagger, validación con Pydantic y rendimiento asíncrono.
-- **PostgreSQL sobre SQLite**: se prevé despliegue en Oracle Cloud (instancia gratuita) con PostgreSQL; usar la misma base de datos en desarrollo evita inconsistencias.
+- **Rust (Axum + SQLx) en lugar de FastAPI**: un binario único sin runtime ni entorno virtual, el SQL visible en los repositorios y el contrato OpenAPI generado desde el propio código (ADR-019, ADR-028).
+- **PostgreSQL sobre SQLite**: la misma base de datos en desarrollo y en producción evita inconsistencias, y ofrece enums nativos y UUID.
 - **Monorepo con Turborepo**: facilita la gestión de dependencias compartidas y la ejecución de tareas en paralelo a medida que el proyecto crece.
 
 ---
@@ -291,19 +261,4 @@ Este proyecto está bajo la licencia [MIT](./LICENSE).
 
 <p align="center">
   Hecho con ☕ por <a href="https://github.com/marmedsan6">mariobox</a>
-</p>).
-- [`memory-bank/`](./memory-bank/): contexto persistente del proyecto (brief, contexto técnico, decisiones activas, progreso) para mantener coherencia entre sesiones de trabajo con IA.
-
-Si utilizas un agente IA en este proyecto, lee `AGENTS.md` primero.
-
----
-
-## 📄 Licencia
-
-Este proyecto está bajo la licencia [MIT](./LICENSE).
-
----
-
-<p align="center">
-  Hecho con ☕ y demasiadas horas de anime por <a href="https://github.com/tu-usuario">tu-usuario</a>
 </p>

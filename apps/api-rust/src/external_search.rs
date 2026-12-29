@@ -29,14 +29,17 @@ pub(crate) struct ExternalSearchService {
     playtime_cache: TtlCache<GamePlaytime>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ExternalSearchResponse)]
 pub(crate) struct SearchResponse {
     results: Vec<SearchResult>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Serialize)]
+#[schema(as = GamePlaytimeResponse)]
 pub(crate) struct GamePlaytime {
     title: String,
+    #[schema(required, pattern = r"^[0-9]+\.[0-9]{2}$")]
     playtime_hours: Option<String>,
 }
 
@@ -563,5 +566,148 @@ mod tests {
 
         assert_eq!(response.playtime_hours, None);
         assert!(queries.lock().unwrap().is_empty());
+    }
+
+    /// Cuenta las llamadas a cada proveedor. Con `rendezvous`, ninguno responde hasta que
+    /// han llegado los dos.
+    async fn counted_service(
+        rendezvous: bool,
+        anilist_status: u16,
+    ) -> (ExternalSearchService, Queries) {
+        let calls = Queries::default();
+        let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+        let meet = move |name: &'static str,
+                         calls: Queries,
+                         barrier: std::sync::Arc<tokio::sync::Barrier>| async move {
+            calls.lock().unwrap().push(name.to_owned());
+            if rendezvous {
+                barrier.wait().await;
+            }
+        };
+        let app = Router::new()
+            .route(
+                "/anilist",
+                post({
+                    let (calls, barrier) = (calls.clone(), barrier.clone());
+                    move || async move {
+                        meet("anilist", calls, barrier).await;
+                        (
+                            axum::http::StatusCode::from_u16(anilist_status).unwrap(),
+                            Json(json!({"data": {"anime": {"media": [{"title": {"romaji": "B"}}]},
+                                                  "Page": {"media": [{"title": {"romaji": "B"}}]}}})),
+                        )
+                    }
+                }),
+            )
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post({
+                    let calls = calls.clone();
+                    move || async move {
+                        meet("igdb", calls, barrier).await;
+                        Json(json!([{"name": "A"}]))
+                    }
+                }),
+            );
+        let url = serve(app).await;
+        let service = ExternalSearchService::new(CatalogSettings {
+            anilist_url: format!("{url}/anilist"),
+            igdb_base_url: url.clone(),
+            twitch_token_url: format!("{url}/token"),
+            igdb_client_id: "client".into(),
+            igdb_client_secret: "secret".into(),
+        });
+        (service, calls)
+    }
+
+    async fn titles(
+        service: &ExternalSearchService,
+        query: &str,
+        kind: Option<EntryType>,
+    ) -> Vec<String> {
+        let response = service.search(query, kind).await;
+        response
+            .results
+            .into_iter()
+            .map(|item| item.title)
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn search_asks_both_catalogs_at_once_and_caches_by_query_and_type() {
+        let (service, calls) = counted_service(true, 200).await;
+        assert_eq!(titles(&service, "frieren", None).await, ["A", "B"]);
+        assert_eq!(titles(&service, "  FRIEREN ", None).await, ["A", "B"]);
+        assert_eq!(
+            calls.lock().unwrap().len(),
+            2,
+            "segunda respuesta desde caché"
+        );
+
+        let (service, calls) = counted_service(false, 200).await;
+        assert_eq!(titles(&service, "x", Some(EntryType::Anime)).await, ["B"]);
+        assert_eq!(*calls.lock().unwrap(), ["anilist"]);
+        assert_eq!(titles(&service, "x", Some(EntryType::Game)).await, ["A"]);
+        assert_eq!(*calls.lock().unwrap(), ["anilist", "igdb"]);
+    }
+
+    #[tokio::test]
+    async fn a_failing_catalog_keeps_the_other_and_is_not_cached_as_an_answer() {
+        let (mut service, calls) = counted_service(false, 400).await;
+        assert_eq!(titles(&service, "frieren", None).await, ["A"]);
+        assert!(service.search_cache.get("frieren::all").is_none());
+        // Mientras dura la caché de fallos no se insiste.
+        assert!(titles(&service, "frieren", None).await.is_empty());
+        assert_eq!(calls.lock().unwrap().len(), 2);
+        service.failures = TtlCache::new(1, Duration::ZERO);
+        assert_eq!(titles(&service, "frieren", None).await, ["A"]);
+        assert_eq!(calls.lock().unwrap().len(), 4);
+    }
+
+    #[tokio::test]
+    async fn enrichment_takes_the_cover_only_when_asked_and_survives_catalog_errors() {
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post(|| async { Json(json!([{"name": "Hades", "cover": {"image_id": "abc"}}])) }),
+            );
+        let url = serve(app).await;
+        let service = |igdb: &str| {
+            ExternalSearchService::new(CatalogSettings {
+                anilist_url: "http://127.0.0.1:9/".into(),
+                igdb_base_url: igdb.into(),
+                twitch_token_url: format!("{igdb}/token"),
+                igdb_client_id: "client".into(),
+                igdb_client_secret: "secret".into(),
+            })
+        };
+        let enrich = |service: ExternalSearchService, cover| async move {
+            service
+                .enrichment(
+                    "Hades",
+                    EntryType::Game,
+                    cover,
+                    StoredCatalogFields::default(),
+                )
+                .await
+        };
+        let with = enrich(service(&url), true).await.unwrap();
+        assert_eq!(
+            with.cover_image,
+            Some(Some(
+                "https://images.igdb.com/igdb/image/upload/t_cover_big/abc.jpg".to_owned()
+            ))
+        );
+        // Sin género, id ni portada pedida no hay nada que escribir.
+        assert!(enrich(service(&url), false).await.is_none());
+        assert!(enrich(service("http://127.0.0.1:9"), true).await.is_none());
     }
 }
