@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { setAccessToken } from '@/lib/auth-token'
+import { exitSavesSettled } from '@/lib/exit-saves'
 import { clearSession } from '@/lib/session'
 import { logoutSession } from '@/services/auth.service'
 
@@ -32,10 +33,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
-    // Se cierra también en el servidor: la cookie deja de valer aunque alguien
-    // la copie. Si la red falla, la sesión local se cierra igual.
-    void logoutSession().catch(() => undefined)
+    // `clearSession` manda lo que quedara por guardar, y va con el token de esta
+    // sesión: el servidor no la cierra hasta que eso ha llegado.
     clearSession()
+    // La cookie deja de valer aunque alguien la copie. Si la red falla, la sesión
+    // local se cierra igual.
+    void exitSavesSettled()
+      .then(logoutSession)
+      .catch(() => undefined)
     set({ isAuthenticated: false })
   },
 }))
