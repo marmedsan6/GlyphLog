@@ -121,11 +121,15 @@ impl Simkl {
         if !db::claim(&mut lock, user).await? {
             return Ok(());
         }
-        let entries = db::pending(pool, user).await?;
-        for chunk in entries.chunks(50) {
+        let result = self.send_pending(pool, user, grant).await;
+        // También si falla: al soltar la transacción sin más, el bloqueo tarda en liberarse.
+        lock.commit().await?;
+        result
+    }
+    async fn send_pending(&self, pool: &PgPool, user: Uuid, grant: Uuid) -> Result<()> {
+        for chunk in db::pending(pool, user).await?.chunks(50) {
             self.send_batch(pool, user, grant, chunk).await?;
         }
-        lock.commit().await?;
         Ok(())
     }
     async fn send_batch(
