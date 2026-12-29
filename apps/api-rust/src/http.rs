@@ -196,9 +196,8 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update_progress))
         .routes(routes!(reset_progress))
         .routes(routes!(get_history))
-        .routes(
-            routes!(get_profile, update_profile, delete_account).layer(DefaultBodyLimit::disable()),
-        )
+        .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(delete_account))
         .routes(routes!(export_account))
         .routes(routes!(change_password))
         .routes(routes!(renew_recovery_code))

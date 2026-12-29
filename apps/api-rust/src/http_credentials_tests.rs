@@ -406,6 +406,56 @@ async fn la_descarga_lleva_los_datos_propios_y_ningun_secreto() {
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn una_portada_que_ya_nadie_usa_no_se_queda_en_el_disco() {
+    let api = Api::start().await;
+    let (_, browser) = api.sign_up().await;
+    let token = &browser.token;
+    let id = api.game(token, "Hades").await;
+    let entry = format!("/api/v1/entries/{id}");
+    let upload = async || {
+        let path = format!("{entry}/cover");
+        let (status, body) = api.upload(&path, token, &[], "cover_image", &png()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["cover_image"].as_str().unwrap().to_owned()
+    };
+    let set_cover = async |cover: Value| {
+        let request = api.request(Method::PUT, &entry, token);
+        let (status, body) = send(request.json(&json!({"cover_image": cover}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    };
+    let exists = |url: &str| fs::exists(url.trim_start_matches('/')).unwrap();
+
+    // Al subir otra.
+    let first = upload().await;
+    let second = upload().await;
+    assert!(!exists(&first) && exists(&second));
+    // Guardar la misma no la borra; quitarla, sí.
+    set_cover(json!(second)).await;
+    assert!(exists(&second));
+    set_cover(Value::Null).await;
+    assert!(!exists(&second));
+
+    // Al borrar la entrada, salvo que otra persona también la use.
+    let shared = upload().await;
+    let (_, stranger) = api.sign_up().await;
+    let fields = [
+        ("title", "Prestada"),
+        ("type", "game"),
+        ("status", "watching"),
+        ("cover_image_url", shared.as_str()),
+    ];
+    let (status, borrowed) = api.create(&stranger.token, &fields).await;
+    assert_eq!(status, StatusCode::CREATED, "{borrowed}");
+    let borrowed = format!("/api/v1/entries/{}", borrowed["id"].as_str().unwrap());
+    for (path, token, remains) in [(&entry, token, true), (&borrowed, &stranger.token, false)] {
+        let response = api.request(Method::DELETE, path, token).send().await;
+        assert_eq!(response.unwrap().status(), StatusCode::NO_CONTENT);
+        assert_eq!(exists(&shared), remains);
+    }
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
 async fn borrar_la_cuenta_no_deja_filas_ni_archivos_y_respeta_los_ajenos() {
     let api = Api::start().await;
     let (email, browser) = api.sign_up().await;
@@ -457,6 +507,14 @@ async fn borrar_la_cuenta_no_deja_filas_ni_archivos_y_respeta_los_ajenos() {
         let request = api.request(Method::DELETE, ME, token).json(&body);
         assert_eq!(send(request).await.0, StatusCode::UNPROCESSABLE_ENTITY);
     }
+    // Sin sesión no se admite un cuerpo enorme: la confirmación ocupa unos bytes.
+    let huge = api
+        .request(Method::DELETE, ME, "")
+        .body(vec![b' '; 3 * 1024 * 1024]);
+    assert_eq!(
+        huge.send().await.unwrap().status(),
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
     assert!(fs::exists(file(&own_cover)).unwrap() && fs::exists(&avatar).unwrap());
 
     let response = api
