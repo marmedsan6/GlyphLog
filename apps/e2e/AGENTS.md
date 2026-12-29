@@ -15,9 +15,10 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
 | `/import` | Importar MAL | Sí |
 | `/recommendations` | Recomendaciones | Sí |
 | `/chat` | Chat IA | Sí |
+| `/glyphai/connect` | Conectar GlyphAI con tu asistente (token MCP) | Sí |
 | `/discover/youtube` | YouTube | Sí |
 | `/profile` | Perfil | Sí |
-| `/stats` | Estadísticas | Sí |
+| `/profile/simkl` | Conexión con Simkl | Sí |
 
 ## Stack
 

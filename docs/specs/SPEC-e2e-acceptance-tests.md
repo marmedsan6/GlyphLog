@@ -28,6 +28,8 @@ Ampliar la suite E2E de Playwright para que cubra el *happy path* de los flujos 
 
 En una segunda iteración (RF-8..RF-11) se amplió la cobertura a los flujos de progreso rápido/inline, historial y reset de progreso, búsqueda global y paginación, con criterios de aceptación extraídos de las HUs del GitHub Project #2.
 
+En una tercera iteración (RF-12..RF-14) se cubrieron tres funciones nuevas y actualizadas: volver a la página pedida después de iniciar sesión, conectar GlyphAI con el asistente propio (token MCP) y el filtro por estado de la biblioteca.
+
 ## Requisitos funcionales
 
 Los requisitos se agrupan por flujo. Cada uno se desglosará en un task doc derivado tras aprobar esta spec.
@@ -107,6 +109,32 @@ Los requisitos se agrupan por flujo. Cada uno se desglosará en un task doc deri
 
 - **RF-11.1** — Como usuario con más de 15 entradas, quiero ver controles de paginación y navegar entre páginas (Siguiente/Anterior) sin perder el contador total.
 
+### RF-12 — Volver a la página pedida después de iniciar sesión
+
+> Origen: PR #90 — «volver a la página pedida después de iniciar sesión».
+
+- **RF-12.1** — Como visitante sin sesión, quiero que al pedir una página protegida se me lleve al login y, después de entrar, volver a esa página con sus filtros (`/collection?status=completed`), no al inicio.
+- **RF-12.2** — Como visitante sin sesión, quiero volver al detalle concreto (`/entries/:id`) que había pedido.
+- **RF-12.3** — Como usuario que cierra sesión a propósito, no quiero que el siguiente acceso me devuelva a la página del anterior: al entrar de nuevo, inicio.
+- **RF-12.4** — Como usuario que vuelve de Simkl, el código de autorización (`?code=`) no se guarda: tras el login vuelvo a `/profile/simkl` sin el código en la dirección.
+
+### RF-13 — GlyphAI con el asistente propio (token MCP)
+
+> Origen: página `/glyphai/connect` y Perfil → Dispositivos.
+
+- **RF-13.1** — Como usuario, quiero crear un token de asistente desde `/glyphai/connect` dándole un nombre, y ver el aviso de que solo se muestra ahora.
+- **RF-13.2** — Como usuario, quiero que los ejemplos de Claude Code, Codex y `.mcp.json` lleven ese token dentro en vez del marcador `<tu_token>`, y poder copiarlos.
+- **RF-13.3** — Como usuario, quiero ver el token creado en Perfil → Dispositivos como «Asistente (MCP)» activo.
+- **RF-13.4** — Como usuario, quiero revocar el token con confirmación y que desaparezca de la lista de dispositivos emparejados.
+
+### RF-14 — Filtro por estado de la biblioteca
+
+> Origen: «biblioteca nueva» y `?status=` de `apps/web/src/utils/library-params.ts`.
+
+- **RF-14.1** — Como usuario, quiero elegir un estado en «Filtrar por estado» y ver solo esas entradas, con el estado en la URL (`/collection?status=…`).
+- **RF-14.2** — Como usuario con una sección de estado vacía, quiero un aviso claro («No tienes entradas en «Abandonado».») y el atajo «Ver todos los estados».
+- **RF-14.3** — Como usuario, quiero que el filtro de estado se mantenga al recargar la página.
+
 ## API contract
 
 Los tests E2E usan el frontend (`http://localhost:5173`) con proxy Vite a la API (`http://localhost:8000`, ruta `/api`). La interacción principal es a nivel de UI, no de API directa. No obstante, estos tests dependen de los siguientes contratos de API ya existentes (sin cambios en esta spec):
@@ -126,6 +154,9 @@ Los tests E2E usan el frontend (`http://localhost:5173`) con proxy Vite a la API
 | `/api/v1/import/execute` | POST | Ejecutar importación (mockeado en E2E) |
 | `/api/v1/recommendations/generate` | POST | Generar recomendaciones (mockeado en E2E) |
 | `/api/v1/chat` | POST | Chat GlyphAI (mockeado en E2E) |
+| `/api/v1/devices/assistant` | POST | Crear token de asistente (RF-13) |
+| `/api/v1/devices/` | GET | Listar dispositivos emparejados (RF-13) |
+| `/api/v1/devices/{id}` | DELETE | Revocar el token del asistente (RF-13) |
 
 > Los endpoints de LLM (`import/parse`, `import/execute`, `recommendations/generate`, `ai/chat`) se **mockean** mediante `page.route()` en los tests E2E (ver sección "Estrategia de mock del LLM").
 
@@ -178,7 +209,7 @@ Cada uno debe poder convertirse en test. Dado que el alcance es *happy path*, se
 
 ## Criterios de salida
 
-- [ ] Los 12 flujos (RF-0 a RF-11) están especificados a nivel de comportamiento con su happy path claro.
+- [ ] Los 15 flujos (RF-0 a RF-14) están especificados a nivel de comportamiento con su happy path claro.
 - [ ] La estrategia de mock del LLM queda definida para import, recomendaciones y chat.
 - [ ] El bug del token (sessionStorage + clave `glyphlog_access_token`) queda identificado como prerequisito RF-0.
 - [ ] Edge cases enumerados y convertibles en tests.

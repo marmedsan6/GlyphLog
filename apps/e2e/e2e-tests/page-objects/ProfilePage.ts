@@ -40,6 +40,19 @@ export class ProfilePage extends AppLayout {
     return this.page.getByText('Dispositivos emparejados', { exact: true });
   }
 
+  /** Botón de revocar de un dispositivo activo (uno por fila). */
+  get revokeButton() {
+    return this.page.getByRole('button', { name: 'Revocar' });
+  }
+
+  get revokeDialog() {
+    return this.page.getByRole('alertdialog');
+  }
+
+  get confirmRevokeButton() {
+    return this.page.getByRole('button', { name: 'Sí, revocar' });
+  }
+
   get importSectionHeading() {
     return this.page.getByText('Importaciones', { exact: true });
   }
