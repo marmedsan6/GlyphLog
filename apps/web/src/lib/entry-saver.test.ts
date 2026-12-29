@@ -405,4 +405,37 @@ describe('notas', () => {
       expected_updated_at: '2026-01-01T00:00:00.000Z',
     })
   })
+
+  it('holds the changes made during another write and sends them afterwards', async () => {
+    const { saver, save, drain, events } = setup()
+    let finish = (_entry: EntryResponse) => {}
+    const write = saver.exclusive(
+      makeEntry(),
+      () => new Promise<EntryResponse>((resolve) => (finish = resolve))
+    )
+
+    saver.change(makeEntry(), { current_progress: 18 })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(save).not.toHaveBeenCalled()
+    expect(saver.view(makeEntry()).current_progress).toBe(18)
+
+    finish(makeEntry({ progress_total: 30, updated_at: '2026-01-01T00:00:00.500Z' }))
+    await write
+    await drain()
+    expect(save).toHaveBeenCalledWith('a', {
+      current_progress: 18,
+      expected_updated_at: '2026-01-01T00:00:00.500Z',
+    })
+    expect(events.map((event) => event.type)).toEqual(['saved'])
+  })
+
+  it('sends what was waiting even if the other write fails', async () => {
+    const { saver, save, drain } = setup()
+    const write = saver.exclusive(makeEntry(), () => Promise.reject(new Error('sin red')))
+    saver.change(makeEntry(), { rating: 8 })
+
+    await expect(write).rejects.toThrow('sin red')
+    await drain()
+    expect(save).toHaveBeenCalledTimes(1)
+  })
 })

@@ -203,7 +203,10 @@ async fn igdb_gives_hours_ratings_stores_and_the_best_known_of_the_series() {
     let base = serve(app).await;
     let client = IgdbClient::new(&base, format!("{base}/token"), "c".into(), "s".into());
 
-    let work = client.work(&Client::new(), "113112").await.unwrap();
+    let work = client
+        .work(&Client::new(), "113112", &Work::default())
+        .await
+        .unwrap();
 
     let hours = work.hours.unwrap();
     assert_eq!(
@@ -238,6 +241,41 @@ async fn igdb_gives_hours_ratings_stores_and_the_best_known_of_the_series() {
             .all(|item| item.title != "Hades" && item.title != "Hades Deluxe")
     );
     assert!(bodies.lock().unwrap()[0].ends_with("where id = 113112;"));
+}
+
+#[tokio::test]
+async fn igdb_without_playtimes_keeps_the_known_ones_and_the_rest_of_the_work() {
+    let app = Router::new()
+        .route(
+            "/token",
+            post(|| async { Json(json!({"access_token": "t", "expires_in": 7200})) }),
+        )
+        .route(
+            "/games",
+            post(|| async {
+                Json(json!([{"id": 1, "name": "Hades", "url": "https://www.igdb.com/games/hades"}]))
+            }),
+        )
+        .route(
+            "/game_time_to_beats",
+            post(|| async { Status::INTERNAL_SERVER_ERROR }),
+        );
+    let base = serve(app).await;
+    let client = IgdbClient::new(&base, format!("{base}/token"), "c".into(), "s".into());
+    let hours = Some(PlayHours {
+        story: Some(20.0),
+        extras: None,
+        complete: None,
+    });
+    let known = Work {
+        hours,
+        ..Work::default()
+    };
+
+    let work = client.work(&Client::new(), "1", &known).await.unwrap();
+
+    assert!(work.url.is_some());
+    assert_eq!(work.hours, hours);
 }
 
 /// Simkl falso. Anota las rutas pedidas y con qué datos se identifica la aplicación.

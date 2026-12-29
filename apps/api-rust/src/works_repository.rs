@@ -42,8 +42,8 @@ pub(crate) async fn save(
     fetched_at: DateTime<Utc>,
 ) -> sqlx::Result<()> {
     let mut tx = db.begin().await?;
-    let previous: Option<Option<i32>> = sqlx::query_scalar(
-        "SELECT (data->>'total')::int FROM works WHERE source = $1 AND external_id = $2 FOR UPDATE",
+    let previous: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT (data->>'total')::bigint FROM works WHERE source = $1 AND external_id = $2 FOR UPDATE",
     )
     .bind(source.as_str())
     .bind(external_id)
@@ -61,7 +61,7 @@ pub(crate) async fn save(
     .await?;
     if let (Some(previous), Some(total), Some(kind)) =
         (previous.flatten(), work.total.map(i64::from), work.kind)
-        && total > i64::from(previous)
+        && total > previous
     {
         // No es actividad de la persona: `updated_at` se queda como estaba.
         sqlx::query(

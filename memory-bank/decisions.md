@@ -1448,7 +1448,8 @@ catálogo de `entries` (`external_source`, `external_id`, `genres`, `season`,
 `release_status` y la portada enlazada) se quedan donde están: moverlos
 arriesgaba una migración de datos sin ganancia para la ficha. `--purge-source
 <fuente>` retira una fuente: borra sus filas de `works` y limpia de las entradas
-lo que vino de ella.
+lo que vino de ella. Antes hay que dejar de usar esa fuente; si sigue activa,
+cada ficha que se abra vuelve a guardar su obra.
 
 Descartadas: hacer la media entre plataformas, que inventa una nota que ninguna
 fuente da; extraer datos de webs sin API, que se rompe con cualquier cambio de

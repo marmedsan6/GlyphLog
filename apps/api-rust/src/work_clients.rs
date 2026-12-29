@@ -240,7 +240,8 @@ const IGDB_RELATIONS: [(&str, Relation); 6] = [
 ];
 
 impl IgdbClient {
-    pub(crate) async fn work(&self, http: &Client, id: &str) -> Fetched {
+    /// Sin respuesta sobre las horas, valen las que ya se conocían: el resto de la ficha no espera.
+    pub(crate) async fn work(&self, http: &Client, id: &str, known: &Work) -> Fetched {
         if !id.bytes().all(|byte| byte.is_ascii_digit()) {
             return Ok(Work::default());
         }
@@ -274,7 +275,10 @@ impl IgdbClient {
             return Ok(Work::default());
         };
         let mut work = parse_igdb(game, id);
-        work.hours = times.ok_or(Unreachable)?.first().and_then(play_hours);
+        work.hours = match times {
+            Some(times) => times.first().and_then(play_hours),
+            None => known.hours,
+        };
         Ok(work)
     }
 }

@@ -200,7 +200,7 @@ impl ExternalSearchService {
         let fetched = match source {
             DetailSource::AniList => self.anilist.work(&client, id).await,
             DetailSource::Igdb if !self.igdb.has_credentials() => Err(Unreachable),
-            DetailSource::Igdb => self.igdb.work(&client, id).await,
+            DetailSource::Igdb => self.igdb.work(&client, id, known).await,
             DetailSource::Simkl => self.simkl.anime(&client, id, known.simkl_id).await,
             DetailSource::Steam => match known.steam_id {
                 Some(app) => self.steam.reviews(&client, app).await,

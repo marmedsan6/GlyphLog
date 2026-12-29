@@ -307,6 +307,7 @@ async fn load(
     let known = Work {
         steam_id,
         simkl_id: stored.as_ref().and_then(|row| row.work.simkl_id),
+        hours: stored.as_ref().and_then(|row| row.work.hours),
         ..Work::default()
     };
     let Ok(work) = catalog.work(source, id, &known).await else {

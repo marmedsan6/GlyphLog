@@ -21,8 +21,7 @@ export function TotalOffer({ entry, details, saver }: TotalOfferProps) {
 
   async function handleUpdate(progress_total: number) {
     try {
-      await saver.whenIdle(entry.id)
-      await mutateAsync({ progress_total })
+      await saver.exclusive(entry, () => mutateAsync({ progress_total }))
     } catch (error) {
       toast({
         variant: 'destructive',

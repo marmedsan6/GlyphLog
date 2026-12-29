@@ -476,6 +476,26 @@ export function createEntrySaver(deps: SaverDeps) {
       if (!state?.running) return Promise.resolve()
       return new Promise((resolve) => state.idleWaiters.push(resolve))
     },
+    // Una escritura ajena al seguimiento. Lo que se marque mientras tanto espera su turno
+    // y sale después, con el `updated_at` nuevo.
+    async exclusive(
+      entry: TrackedEntry,
+      write: () => Promise<EntryResponse>
+    ): Promise<EntryResponse> {
+      const state = ensure(entry)
+      while (state.running) {
+        await new Promise<void>((resolve) => state.idleWaiters.push(resolve))
+      }
+      state.running = true
+      try {
+        const saved = await write()
+        adopt(state, saved)
+        return saved
+      } finally {
+        state.running = false
+        void pump(state)
+      }
+    },
     forget(id: string): void {
       const state = states.get(id)
       if (!state) return
