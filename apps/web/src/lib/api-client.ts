@@ -1,6 +1,7 @@
 import axios, { type AxiosError } from 'axios'
 import { env } from '@/lib/env'
 import { getAccessToken } from '@/lib/auth-token'
+import { rememberReturnTo } from '@/lib/return-to'
 import { clearSession } from '@/lib/session'
 
 // Instancia única de Axios para toda la app.
@@ -46,6 +47,7 @@ apiClient.interceptors.response.use(
         // es inválida. Limpiamos el token y la caché de TanStack Query para
         // evitar que datos de una cuenta previa lleguen a la siguiente.
         clearSession()
+        rememberReturnTo(window.location)
         // Añadimos un query param para que LoginPage muestre un aviso claro
         // de que la sesión expiró, en lugar de un error silencioso.
         window.location.href = '/login?sessionExpired=1'

@@ -10,6 +10,7 @@ import { loginUser, loginWithGoogle } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
 import { env } from '@/lib/env'
+import { takeReturnTo } from '@/lib/return-to'
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -30,7 +31,7 @@ export function LoginPage() {
       try {
         const response = await loginWithGoogle(idToken)
         login(response.access_token)
-        navigate('/')
+        navigate(takeReturnTo(), { replace: true })
       } catch (err) {
         if (isAxiosError(err) && err.response?.data?.detail) {
           setError(err.response.data.detail)
@@ -68,7 +69,7 @@ export function LoginPage() {
     try {
       const response = await loginUser({ email, password })
       login(response.access_token)
-      navigate('/')
+      navigate(takeReturnTo(), { replace: true })
     } catch (err) {
       if (isAxiosError(err) && err.response?.data?.detail) {
         setError(err.response.data.detail)
