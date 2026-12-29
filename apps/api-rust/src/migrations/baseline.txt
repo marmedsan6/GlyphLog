@@ -1,0 +1,136 @@
+columna ai_calls.cost_usd numeric NOT NULL sin valor por defecto
+columna ai_calls.created_at timestamp with time zone NOT NULL now()
+columna ai_calls.id uuid NOT NULL sin valor por defecto
+columna ai_calls.input_tokens bigint NOT NULL sin valor por defecto
+columna ai_calls.kind character varying(30) NOT NULL sin valor por defecto
+columna ai_calls.model character varying NOT NULL sin valor por defecto
+columna ai_calls.output_tokens bigint NOT NULL sin valor por defecto
+columna ai_calls.user_id uuid NULL sin valor por defecto
+columna ai_usage.created_at timestamp with time zone NOT NULL now()
+columna ai_usage.id uuid NOT NULL sin valor por defecto
+columna ai_usage.kind character varying(30) NOT NULL sin valor por defecto
+columna ai_usage.user_id uuid NOT NULL sin valor por defecto
+columna chat_messages.content text NOT NULL sin valor por defecto
+columna chat_messages.conversation_id uuid NOT NULL sin valor por defecto
+columna chat_messages.created_at timestamp with time zone NOT NULL now()
+columna chat_messages.id uuid NOT NULL sin valor por defecto
+columna chat_messages.metadata json NULL sin valor por defecto
+columna chat_messages.role character varying(10) NOT NULL sin valor por defecto
+columna conversations.created_at timestamp with time zone NOT NULL now()
+columna conversations.id uuid NOT NULL sin valor por defecto
+columna conversations.title character varying(255) NOT NULL sin valor por defecto
+columna conversations.updated_at timestamp with time zone NOT NULL now()
+columna conversations.user_id uuid NOT NULL sin valor por defecto
+columna device_tokens.created_at timestamp with time zone NOT NULL now()
+columna device_tokens.device_name character varying(50) NOT NULL sin valor por defecto
+columna device_tokens.expires_at timestamp with time zone NOT NULL sin valor por defecto
+columna device_tokens.id uuid NOT NULL sin valor por defecto
+columna device_tokens.is_revoked boolean NOT NULL sin valor por defecto
+columna device_tokens.last_used_at timestamp with time zone NULL sin valor por defecto
+columna device_tokens.pairing_code character varying(10) NULL sin valor por defecto
+columna device_tokens.pairing_expires_at timestamp with time zone NULL sin valor por defecto
+columna device_tokens.scope character varying(20) NOT NULL 'companion'::character varying
+columna device_tokens.token_hash character varying(64) NOT NULL sin valor por defecto
+columna device_tokens.updated_at timestamp with time zone NOT NULL now()
+columna device_tokens.user_id uuid NOT NULL sin valor por defecto
+columna entries.cover_image character varying(500) NULL sin valor por defecto
+columna entries.created_at timestamp with time zone NOT NULL now()
+columna entries.current_progress numeric(10,2) NULL sin valor por defecto
+columna entries.external_id character varying(32) NULL sin valor por defecto
+columna entries.external_source character varying(10) NULL sin valor por defecto
+columna entries.genres json NULL sin valor por defecto
+columna entries.id uuid NOT NULL sin valor por defecto
+columna entries.notes text NULL sin valor por defecto
+columna entries.progress_total numeric(10,2) NULL sin valor por defecto
+columna entries.progress_unit progress_unit NULL sin valor por defecto
+columna entries.rating numeric(3,1) NULL sin valor por defecto
+columna entries.season character varying(6) NULL sin valor por defecto
+columna entries.status entry_status NOT NULL sin valor por defecto
+columna entries.title character varying(500) NOT NULL sin valor por defecto
+columna entries.type entry_type NOT NULL sin valor por defecto
+columna entries.updated_at timestamp with time zone NOT NULL now()
+columna entries.user_id uuid NOT NULL sin valor por defecto
+columna entries.year integer NULL sin valor por defecto
+columna progress_events.current_value numeric(10,2) NOT NULL sin valor por defecto
+columna progress_events.entry_id uuid NOT NULL sin valor por defecto
+columna progress_events.event_type progress_event_type NOT NULL sin valor por defecto
+columna progress_events.id uuid NOT NULL sin valor por defecto
+columna progress_events.note text NULL sin valor por defecto
+columna progress_events.previous_value numeric(10,2) NULL sin valor por defecto
+columna progress_events.recorded_at timestamp with time zone NOT NULL now()
+columna progress_events.source character varying(50) NOT NULL sin valor por defecto
+columna progress_events.unit progress_unit NOT NULL sin valor por defecto
+columna progress_events.user_id uuid NULL sin valor por defecto
+columna users.avatar_filename character varying(255) NULL sin valor por defecto
+columna users.bio character varying(500) NULL sin valor por defecto
+columna users.created_at timestamp with time zone NOT NULL now()
+columna users.email character varying(255) NOT NULL sin valor por defecto
+columna users.hashed_password character varying(255) NULL sin valor por defecto
+columna users.id uuid NOT NULL sin valor por defecto
+columna users.provider character varying(20) NOT NULL 'local'::character varying
+columna users.provider_id character varying(255) NULL sin valor por defecto
+columna users.updated_at timestamp with time zone NOT NULL now()
+columna users.username character varying(20) NULL sin valor por defecto
+enum entry_status {watching,completed,on_hold,dropped,plan_to_watch}
+enum entry_type {anime,manga,game}
+enum progress_event_type {update,reset}
+enum progress_unit {episodes,chapters,volumes,minutes,percentage,hours}
+extensión pg_trgm
+restricción ai_calls.ai_calls_pkey PRIMARY KEY (id)
+restricción ai_calls.ai_calls_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+restricción ai_usage.ai_usage_pkey PRIMARY KEY (id)
+restricción ai_usage.ai_usage_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+restricción chat_messages.chat_messages_conversation_id_fkey FOREIGN KEY (conversation_id) REFERENCES conversations(id) ON DELETE CASCADE
+restricción chat_messages.chat_messages_pkey PRIMARY KEY (id)
+restricción conversations.conversations_pkey PRIMARY KEY (id)
+restricción conversations.conversations_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+restricción device_tokens.device_tokens_pkey PRIMARY KEY (id)
+restricción device_tokens.device_tokens_token_hash_key UNIQUE (token_hash)
+restricción device_tokens.device_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+restricción entries.ck_entries_current_progress_ge_zero CHECK (((current_progress IS NULL) OR (current_progress >= (0)::numeric)))
+restricción entries.ck_entries_external_ref_pair CHECK (((external_source IS NULL) = (external_id IS NULL)))
+restricción entries.ck_entries_external_source_valid CHECK (((external_source IS NULL) OR ((external_source)::text = ANY (ARRAY['anilist'::character varying, 'igdb'::character varying]))))
+restricción entries.ck_entries_progress_lte_total CHECK (((progress_total IS NULL) OR (current_progress IS NULL) OR (current_progress <= (progress_total)::numeric)))
+restricción entries.ck_entries_progress_total_ge_zero CHECK (((progress_total IS NULL) OR (progress_total >= (0)::numeric)))
+restricción entries.ck_entries_season_only_anime CHECK (((season IS NULL) OR (type = 'anime'::entry_type)))
+restricción entries.ck_entries_season_valid CHECK (((season IS NULL) OR ((season)::text = ANY (ARRAY['winter'::character varying, 'spring'::character varying, 'summer'::character varying, 'fall'::character varying]))))
+restricción entries.entries_pkey PRIMARY KEY (id)
+restricción entries.entries_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+restricción progress_events.progress_events_entry_id_fkey FOREIGN KEY (entry_id) REFERENCES entries(id) ON DELETE CASCADE
+restricción progress_events.progress_events_pkey PRIMARY KEY (id)
+restricción progress_events.progress_events_user_id_fkey FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+restricción users.users_pkey PRIMARY KEY (id)
+tabla ai_calls r p
+tabla ai_usage r p
+tabla chat_messages r p
+tabla conversations r p
+tabla device_tokens r p
+tabla entries r p
+tabla progress_events r p
+tabla users r p
+índice ai_calls CREATE INDEX ix_ai_calls_created_at ON public.ai_calls USING btree (created_at) t
+índice ai_calls CREATE UNIQUE INDEX ai_calls_pkey ON public.ai_calls USING btree (id) t
+índice ai_usage CREATE INDEX ix_ai_usage_user_id_created_at ON public.ai_usage USING btree (user_id, created_at) t
+índice ai_usage CREATE UNIQUE INDEX ai_usage_pkey ON public.ai_usage USING btree (id) t
+índice chat_messages CREATE INDEX ix_chat_messages_conversation_id ON public.chat_messages USING btree (conversation_id) t
+índice chat_messages CREATE UNIQUE INDEX chat_messages_pkey ON public.chat_messages USING btree (id) t
+índice conversations CREATE INDEX ix_conversations_user_id ON public.conversations USING btree (user_id) t
+índice conversations CREATE UNIQUE INDEX conversations_pkey ON public.conversations USING btree (id) t
+índice device_tokens CREATE INDEX ix_device_tokens_user_id ON public.device_tokens USING btree (user_id) t
+índice device_tokens CREATE UNIQUE INDEX device_tokens_pkey ON public.device_tokens USING btree (id) t
+índice device_tokens CREATE UNIQUE INDEX device_tokens_token_hash_key ON public.device_tokens USING btree (token_hash) t
+índice device_tokens CREATE UNIQUE INDEX ix_device_tokens_pairing_code ON public.device_tokens USING btree (pairing_code) WHERE (pairing_code IS NOT NULL) t
+índice entries CREATE INDEX ix_entries_title_trigram ON public.entries USING gin (title gin_trgm_ops) t
+índice entries CREATE INDEX ix_entries_user_id ON public.entries USING btree (user_id) t
+índice entries CREATE INDEX ix_entries_user_id_created_at ON public.entries USING btree (user_id, created_at) t
+índice entries CREATE INDEX ix_entries_user_rating ON public.entries USING btree (user_id, rating) WHERE (rating IS NOT NULL) t
+índice entries CREATE INDEX ix_entries_user_title_lower ON public.entries USING btree (user_id, lower((title)::text)) t
+índice entries CREATE INDEX ix_entries_user_type_created ON public.entries USING btree (user_id, type, created_at) t
+índice entries CREATE UNIQUE INDEX entries_pkey ON public.entries USING btree (id) t
+índice entries CREATE UNIQUE INDEX uq_entries_user_title_type ON public.entries USING btree (user_id, title, type) t
+índice progress_events CREATE INDEX ix_progress_events_entry_id_recorded_at ON public.progress_events USING btree (entry_id, recorded_at) t
+índice progress_events CREATE UNIQUE INDEX progress_events_pkey ON public.progress_events USING btree (id) t
+índice users CREATE UNIQUE INDEX ix_users_email ON public.users USING btree (email) t
+índice users CREATE UNIQUE INDEX ix_users_provider_provider_id ON public.users USING btree (provider, provider_id) WHERE (provider_id IS NOT NULL) t
+índice users CREATE UNIQUE INDEX ix_users_username_lower ON public.users USING btree (lower((username)::text)) t
+índice users CREATE UNIQUE INDEX users_pkey ON public.users USING btree (id) t

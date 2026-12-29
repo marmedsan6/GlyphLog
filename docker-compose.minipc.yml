@@ -11,7 +11,7 @@
 #   - cloudflared corriendo como servicio (ver docs/deploy/minipc-cloudflare-tunnel.md)
 #
 # Uso:
-#   sudo docker compose --env-file .env.production -f docker-compose.minipc.yml up -d --build
+#   Consulta la secuencia de build, migración y arranque en docs/deploy/minipc-cloudflare-tunnel.md.
 
 # Rotación de logs para que ningún contenedor llene el disco del mini PC.
 x-logging: &logging
@@ -42,11 +42,13 @@ services:
   migrations:
     <<: *logging
     profiles: [migrations]
-    image: glyphlog-api-python:local
-    build:
-      context: ./apps/api
-    command: alembic upgrade head
-    env_file: .env.production
+    image: &api-image glyphlog-api-rust:minipc
+    pull_policy: never
+    command: ["glyphlog-api-rust", "--migrate"]
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Falta DATABASE_URL}
     depends_on:
       postgres:
         condition: service_healthy
@@ -55,6 +57,7 @@ services:
 
   api:
     <<: *logging
+    image: *api-image
     build:
       context: ./apps/api-rust
     container_name: glyphlog-api

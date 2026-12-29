@@ -32,6 +32,7 @@
 | [ADR-024](#adr-024) | Temas de color con variables CSS y tipografía M PLUS 1                 | Aceptada                | diciembre 2026 |
 | [ADR-025](#adr-025) | Reserva de gasto mensual de GlyphAI por llamada                       | Aceptada                | diciembre 2026 |
 | [ADR-026](#adr-026) | Tiempo de juego desde la API oficial de IGDB                         | Aceptada                | diciembre 2026 |
+| [ADR-027](#adr-027) | Migraciones SQL embebidas en la API de Rust                           | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -1357,3 +1358,19 @@ dato.
 
 **Alternativas:** mantener el *scraper* (incumple los términos del sitio) o quitar la
 sugerencia de horas (se pierde la función).
+
+## ADR-027
+
+### Migraciones SQL embebidas en la API de Rust
+
+**Estado:** aceptado, diciembre de 2026.
+
+La misma imagen ejecuta el servidor y las migraciones reversibles de SQLx. El despliegue
+lanza `--migrate` antes de sustituir la API, de modo que un fallo deja en marcha la versión
+anterior. El servidor nunca migra al arrancar.
+
+Una base vacía aplica la foto inicial. Para adoptar Alembic se exige la revisión
+`f8c4e6a1b3d5` y se comparan los catálogos con una referencia generada desde la foto
+en PostgreSQL 15. Bajo el bloqueo de SQLx se registra su checksum sin ejecutar la foto
+y se conserva `alembic_version`. `--migrate-revert` deshace solo la última migración
+y rechaza la foto inicial porque borraría todos los datos.

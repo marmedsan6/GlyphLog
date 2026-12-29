@@ -56,7 +56,7 @@ El estado del código manda sobre los documentos: si uno lo contradice, dilo.
 | Backend Rust | `cd apps/api-rust && cargo test --quiet`, o en Docker `bash scripts/migration/cargo.sh test --locked --manifest-path apps/api-rust/Cargo.toml` |
 | Backend Python | `cd apps/api && uv run ruff check app/` y `uv run pytest` (necesita PostgreSQL en `localhost:5432`) |
 | MCP y CLI | `pnpm --filter ./apps/mcp typecheck`, `pnpm --filter ./apps/mcp test`, `pnpm --filter ./apps/cli test` |
-| Stack local | `docker compose run --rm --build migrations`, luego `docker compose up -d --build` |
+| Stack local | `docker compose build && docker compose run --rm migrations && docker compose up -d` |
 
 Prioridad al escribir tests: lógica de negocio, luego hooks, componentes y E2E. En el backend: services, repositories y routers. No hacen falta tests de componentes sin lógica, del código generado ni de constantes.
 
