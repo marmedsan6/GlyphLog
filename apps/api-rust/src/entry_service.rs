@@ -1,15 +1,17 @@
 //! Casos de uso de lectura y actualización transaccional del progreso.
 
-use std::cmp::Ordering;
+use rust_decimal::Decimal;
 
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     auth::{self, JwtVerifier},
-    entry_repository::{self, Entry, EntryStatus},
+    collection::EntryUpdate,
+    entry_repository::{self, Entry, EntryType, ReleaseLookup, ReleaseStatus},
     error::ApiError,
-    progress::{ProgressUpdate, progress_unit},
+    external_search::ExternalSearchService,
+    progress::{ProgressUpdate, progress_unit, status_after_progress},
 };
 
 pub(crate) async fn get_entry(
@@ -28,54 +30,166 @@ pub(crate) async fn get_entry(
     Ok(entry)
 }
 
+pub(crate) enum ProgressChange<'a> {
+    Edit(&'a EntryUpdate),
+    Record(&'a ProgressUpdate),
+}
+
+/// Solo la lectura previa usa esta instantánea. No se retienen conexiones
+/// durante la llamada HTTP y la escritura vuelve a leer la fila con bloqueo.
+pub(crate) async fn lookup_release(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    catalog: &ExternalSearchService,
+    entry_id: Uuid,
+    change: ProgressChange<'_>,
+) -> Result<Option<ReleaseLookup>, ApiError> {
+    let current = match change {
+        ProgressChange::Edit(data) => data.current_progress.flatten(),
+        ProgressChange::Record(update) => update.decimal(),
+    };
+    let Some(value) = current else {
+        return Ok(None);
+    };
+    let entry = {
+        let mut db = pool.acquire().await?;
+        let owner = auth::lookup_owner(
+            &mut db,
+            jwt,
+            token,
+            matches!(change, ProgressChange::Edit(_)),
+        )
+        .await?;
+        entry_repository::find_owned(&mut db, entry_id, owner)
+            .await?
+            .ok_or(ApiError::NotFound)?
+    };
+    let total = match change {
+        ProgressChange::Edit(data) => {
+            if data.entry_type.is_some_and(|kind| kind != entry.r#type) {
+                return Ok(None);
+            }
+            data.progress_total.unwrap_or(entry.progress_total)
+        }
+        ProgressChange::Record(_) => entry.progress_total,
+    };
+    if total != Some(value)
+        || entry.current_progress == Some(value)
+        || entry.r#type == EntryType::Game
+        || entry.release_status == Some(ReleaseStatus::Finished)
+        || entry.external_source.as_deref() != Some("anilist")
+    {
+        return Ok(None);
+    }
+    let Some(id) = entry.external_id else {
+        return Ok(None);
+    };
+    let kind = entry.r#type;
+    let status = catalog.release(kind, &id).await;
+    Ok(Some(ReleaseLookup { kind, id, status }))
+}
+
+pub(crate) async fn refresh_locked(
+    db: &mut sqlx::PgConnection,
+    entry: &mut Entry,
+    lookup: Option<&ReleaseLookup>,
+    value: Option<Decimal>,
+    total: Option<Decimal>,
+) -> Result<(), ApiError> {
+    if let Some(release) = lookup
+        && entry.r#type == release.kind
+        && entry.external_id.as_ref() == Some(&release.id)
+        && entry.external_source.as_deref() == Some("anilist")
+        && entry.release_status != Some(ReleaseStatus::Finished)
+        && value == total
+        && value != entry.current_progress
+    {
+        entry_repository::save_release(db, entry, release).await?;
+        entry.release_status = release.status.or(entry.release_status);
+    }
+    Ok(())
+}
+
 pub(crate) async fn update_progress(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
     request: Result<(Uuid, ProgressUpdate), ApiError>,
+    catalog: &ExternalSearchService,
 ) -> Result<Entry, ApiError> {
+    let release = match &request {
+        Ok((id, update)) => {
+            lookup_release(
+                pool,
+                jwt,
+                token,
+                catalog,
+                *id,
+                ProgressChange::Record(update),
+            )
+            .await?
+        }
+        Err(_) => None,
+    };
     // El servicio posee la transacción y presta acceso mutable a los repositorios.
     // Así la renovación, el historial y la actualización se confirman juntos.
     // Lección de Aprende Rust en https://aprenderust.dev/referencias-y-prestamos
     let mut tx = pool.begin().await?;
     let user = auth::authenticate(&mut tx, jwt, token).await?;
     let (entry_id, update) = request?;
-    let entry = record_owned(&mut tx, user.id, user.source, entry_id, &update).await?;
+    let entry = record_owned(
+        &mut tx,
+        user.id,
+        user.source,
+        entry_id,
+        &update,
+        release.as_ref(),
+    )
+    .await?;
     tx.commit().await?;
     Ok(entry)
 }
 
 /// Registra un avance de progreso de una entrada del usuario dentro de la transacción
-/// del llamador: añade el evento al historial y completa la entrada si llega al total.
+/// del llamador, incluidas las propuestas de GlyphAI.
 pub(crate) async fn record_owned(
     tx: &mut sqlx::PgConnection,
     user_id: Uuid,
     source: &str,
     entry_id: Uuid,
     update: &ProgressUpdate,
+    release: Option<&ReleaseLookup>,
 ) -> Result<Entry, ApiError> {
     let mut entry = entry_repository::lock_owned(&mut *tx, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     let unit = progress_unit(entry.progress_unit).map_err(ApiError::Invalid)?;
-    let completes = update
-        .completes(unit, entry.progress_total)
+    let total = entry.progress_total;
+    let new_value = update
+        .validate(unit, entry.r#type, total)
         .map_err(ApiError::Invalid)?;
-    let new_value = update.decimal().ok_or(ApiError::Internal)?;
-    let new_status = if completes {
-        EntryStatus::Completed
-    } else {
-        entry.status
-    };
+    refresh_locked(tx, &mut entry, release, Some(new_value), total).await?;
+    let new_status = status_after_progress(
+        &entry,
+        entry.r#type,
+        Some(new_value),
+        total,
+        update.status,
+        update.wants_completion(total),
+    );
 
-    entry_repository::record_progress(&mut *tx, &entry, unit, update, new_value, source).await?;
-    // La escritura repetida crea historial, pero FastAPI deja el timestamp si el ORM
-    // considera iguales el valor y el estado. Compara los mismos tipos que el original.
-    if entry
-        .current_progress
-        .is_none_or(|value| update.compare(value) != Ordering::Equal)
-        || new_status != entry.status
-    {
+    entry_repository::record_progress(
+        &mut *tx,
+        &entry,
+        unit,
+        update.note.as_deref(),
+        new_value,
+        source,
+    )
+    .await?;
+    // POST admite repetir el valor para añadir una nota al historial.
+    if entry.current_progress != Some(new_value) || new_status != entry.status {
         entry_repository::update_progress(&mut *tx, entry_id, user_id, new_value, new_status)
             .await?;
         entry = entry_repository::find_owned(&mut *tx, entry_id, user_id)

@@ -1,6 +1,6 @@
 //! Validación del progreso y reglas compartidas de su registro.
 
-use std::cmp::Ordering;
+use crate::entry_repository::{Entry, EntryStatus, EntryType, ReleaseStatus};
 
 use rust_decimal::Decimal;
 use serde::Serialize;
@@ -9,7 +9,8 @@ use serde_json::Value;
 const PRECISION: &str = "Value error, El valor de progreso debe tener como máximo 2 decimales";
 const NONNEGATIVE: &str = "Input should be greater than or equal to 0";
 const NO_UNIT: &str = "Esta entrada no tiene configurado el seguimiento de progreso.";
-const WHOLE_UNIT: &str = "El progreso en episodios y capítulos debe ser un número entero";
+pub(crate) const WHOLE_UNIT: &str =
+    "El progreso en episodios y capítulos debe ser un número entero";
 
 #[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -34,6 +35,8 @@ pub(crate) struct ProgressUpdate {
     /// También se aceptan 0, 1 y las formas de texto de parse_bool.
     #[schema(required = false, default = false)]
     mark_completed: bool,
+    #[schema(nullable = false)]
+    pub(crate) status: Option<EntryStatus>,
 }
 
 impl ProgressUpdate {
@@ -50,6 +53,15 @@ impl ProgressUpdate {
         let number = parse_number(fields.get("new_value"));
         let note = parse_note(fields.remove("note"));
         let mark_completed = parse_bool(fields.get("mark_completed"));
+        let status = fields
+            .get("status")
+            .map(|value| {
+                value
+                    .as_str()
+                    .and_then(EntryStatus::parse)
+                    .ok_or("Estado no válido")
+            })
+            .transpose()?;
 
         // FastAPI reúne los errores de los campos, en el orden de su esquema.
         match (number, note, mark_completed) {
@@ -57,6 +69,7 @@ impl ProgressUpdate {
                 value,
                 note,
                 mark_completed,
+                status,
             }),
             (number, note, mark_completed) => {
                 let details = [number.err(), note.err(), mark_completed.err()];
@@ -65,34 +78,70 @@ impl ProgressUpdate {
         }
     }
 
-    pub(crate) fn completes(
+    pub(crate) fn validate(
         &self,
         unit: ProgressUnit,
+        kind: EntryType,
         total: Option<Decimal>,
-    ) -> Result<bool, String> {
+    ) -> Result<Decimal, String> {
         if unit != ProgressUnit::Hours && self.value.fract() != 0.0 {
             return Err(WHOLE_UNIT.into());
         }
-        let Some(total) = total else {
-            return Ok(false);
-        };
-        match self.compare(total) {
-            Ordering::Greater => Err(format!(
+        let value = self
+            .decimal()
+            .filter(|value| *value < Decimal::from(100_000_000))
+            .ok_or("El progreso supera el máximo permitido")?;
+        if kind != EntryType::Game
+            && let Some(total) = total
+            && value > total
+        {
+            return Err(format!(
                 "El progreso actual no puede ser mayor que el total de progreso ({total})"
-            )),
-            Ordering::Equal => Ok(self.mark_completed),
-            Ordering::Less => Ok(false),
+            ));
         }
+        Ok(value)
     }
 
-    pub(crate) fn compare(&self, stored: Decimal) -> Ordering {
-        // Python compara el float recibido con el Decimal de PostgreSQL, incluso cuando
-        // ambos se muestran igual. Conservamos esa regla en el límite para probar paridad.
-        Decimal::from_f64_retain(self.value).map_or(Ordering::Greater, |value| value.cmp(&stored))
+    pub(crate) fn wants_completion(&self, total: Option<Decimal>) -> bool {
+        self.mark_completed && total.is_some() && self.decimal() == total
     }
 
     pub(crate) fn decimal(&self) -> Option<Decimal> {
         Decimal::from_str_exact(&format!("{:.2}", self.value)).ok()
+    }
+}
+
+/// Todos los clientes pasan por aquí. Deshacer puede restaurar explícitamente
+/// el estado anterior y mark_completed sigue funcionando incluso al repetir valor.
+pub(crate) fn status_after_progress(
+    entry: &Entry,
+    kind: EntryType,
+    current: Option<Decimal>,
+    total: Option<Decimal>,
+    explicit: Option<EntryStatus>,
+    mark_completed: bool,
+) -> EntryStatus {
+    if let Some(status) = explicit {
+        return status;
+    }
+    if mark_completed {
+        return EntryStatus::Completed;
+    }
+    let Some(value) = current.filter(|_| current != entry.current_progress) else {
+        return entry.status;
+    };
+    if kind != EntryType::Game
+        && kind == entry.r#type
+        && entry.release_status == Some(ReleaseStatus::Finished)
+        && Some(value) == total
+    {
+        EntryStatus::Completed
+    } else if value > entry.current_progress.unwrap_or_default()
+        && matches!(entry.status, EntryStatus::PlanToWatch | EntryStatus::OnHold)
+    {
+        EntryStatus::Watching
+    } else {
+        entry.status
     }
 }
 
@@ -184,7 +233,7 @@ mod tests {
     fn rejects_fractional_episodes() {
         let progress = ProgressUpdate::parse(json!({"new_value": 1.25})).unwrap();
         assert_eq!(
-            progress.completes(ProgressUnit::Episodes, None),
+            progress.validate(ProgressUnit::Episodes, EntryType::Anime, None),
             Err(WHOLE_UNIT.into())
         );
     }
@@ -216,18 +265,11 @@ mod tests {
     fn matches_completion_and_precision_at_the_boundary() {
         let progress =
             ProgressUpdate::parse(json!({"new_value": 1.25, "mark_completed": true})).unwrap();
-        assert_eq!(
-            progress.completes(ProgressUnit::Hours, Some(Decimal::new(125, 2))),
-            Ok(true)
-        );
-        assert_eq!(progress.completes(ProgressUnit::Hours, None), Ok(false));
+        assert!(progress.wants_completion(Some(Decimal::new(125, 2))));
+        assert!(!progress.wants_completion(None));
         let progress =
             ProgressUpdate::parse(json!({"new_value": 1.1, "mark_completed": true})).unwrap();
-        assert!(
-            progress
-                .completes(ProgressUnit::Hours, Some(Decimal::new(110, 2)))
-                .is_err()
-        );
+        assert!(progress.wants_completion(Some(Decimal::new(110, 2))));
         assert_eq!(
             ProgressUpdate::parse(json!({"new_value": 1.234})).unwrap_err(),
             PRECISION

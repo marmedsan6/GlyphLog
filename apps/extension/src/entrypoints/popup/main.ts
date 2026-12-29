@@ -336,9 +336,8 @@ function openDetail(entry: EntryData): void {
   const unit = entry.progress_unit || '';
 
   progressValueInput.value = String(current);
-  if (total !== null && total !== undefined) {
-    progressValueInput.max = String(total);
-  }
+  progressValueInput.max = entry.type === 'game' || total == null ? '' : String(total);
+  progressValueInput.step = entry.type === 'game' ? '0.01' : '1';
   noteInput.value = '';
   detailError.style.display = 'none';
 
@@ -359,26 +358,26 @@ function updateProgressDisplay(current: number, total: number | undefined, unit:
 }
 
 btnIncrement.addEventListener('click', () => {
-  let val = parseInt(progressValueInput.value, 10) || 0;
+  let val = progressValueInput.valueAsNumber || 0;
   const max = state.currentEntry?.progress_total;
-  if (max === null || max === undefined || val < max) {
-    val += 1;
+  if (state.currentEntry?.type === 'game' || max == null || val < max) {
+    val = Number((val + 1).toFixed(2));
     progressValueInput.value = String(val);
     updateProgressDisplay(val, max, state.currentEntry?.progress_unit || '');
   }
 });
 
 btnDecrement.addEventListener('click', () => {
-  let val = parseInt(progressValueInput.value, 10) || 0;
+  let val = progressValueInput.valueAsNumber || 0;
   if (val > 0) {
-    val -= 1;
+    val = Math.max(0, Number((val - 1).toFixed(2)));
     progressValueInput.value = String(val);
     updateProgressDisplay(val, state.currentEntry?.progress_total, state.currentEntry?.progress_unit || '');
   }
 });
 
 progressValueInput.addEventListener('input', () => {
-  const val = parseInt(progressValueInput.value, 10) || 0;
+  const val = progressValueInput.valueAsNumber || 0;
   updateProgressDisplay(val, state.currentEntry?.progress_total, state.currentEntry?.progress_unit || '');
 });
 
@@ -389,7 +388,7 @@ btnUpdate.addEventListener('click', async () => {
   btnUpdate.disabled = true;
   btnUpdate.textContent = 'Guardando...';
 
-  const newValue = parseInt(progressValueInput.value, 10) || 0;
+  const newValue = progressValueInput.valueAsNumber || 0;
   const note = noteInput.value.trim() || null;
 
   try {

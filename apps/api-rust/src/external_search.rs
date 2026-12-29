@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use crate::{
     catalog_clients::{AniListClient, IgdbClient, SearchResult},
     collection::EntryUpdate,
-    entry_repository::EntryType,
+    entry_repository::{EntryType, ReleaseLookup, ReleaseStatus},
     import_input::python_trim,
 };
 
@@ -162,6 +162,11 @@ impl ExternalSearchService {
         response
     }
 
+    pub(crate) async fn release(&self, kind: EntryType, id: &str) -> Option<ReleaseStatus> {
+        let client = http_client(redirect::Policy::none())?;
+        self.anilist.release(&client, kind, id).await
+    }
+
     pub(crate) async fn enrichment(
         &self,
         title: &str,
@@ -182,12 +187,20 @@ impl ExternalSearchService {
             fields.insert("season".into(), Value::from(season.as_str()));
         }
         let mut update = EntryUpdate::parse(Value::Object(fields)).ok()?;
+        if let (Some(status), Some(id)) = (result.release_status, result.external_id) {
+            update.release = Some(ReleaseLookup {
+                kind,
+                id,
+                status: Some(status),
+            });
+        }
         update.external_ref = external_ref.map(Some);
         update.keep_unknown_catalog_fields(kind, stored.season, stored.external_ref);
         let changes_something = update.genres.is_some()
             || update.cover_image.is_some()
             || update.season.is_some()
-            || update.external_ref.is_some();
+            || update.external_ref.is_some()
+            || update.release.is_some();
         changes_something.then_some(update)
     }
 
@@ -303,7 +316,7 @@ mod tests {
             post(|| async {
                 Json(json!({"data": {"Page": {"media": [
                     {"id": 154587, "title": {"english": "Frieren", "romaji": "Sousou no Frieren"},
-                     "season": "FALL", "seasonYear": 2023, "genres": ["Adventure", "Drama"]}
+                     "status": "FINISHED", "season": "FALL", "seasonYear": 2023, "genres": ["Adventure", "Drama"]}
                 ]}}}))
             }),
         ))
@@ -355,6 +368,10 @@ mod tests {
 
         assert_eq!(update.season, Some(Some(Season::Fall)));
         assert_eq!(update.external_ref, anilist_ref("154587"));
+        assert_eq!(
+            update.release.unwrap().status,
+            Some(ReleaseStatus::Finished)
+        );
         assert_eq!(
             update.genres,
             Some(Some(vec!["Adventure".to_owned(), "Drama".to_owned()]))

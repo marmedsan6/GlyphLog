@@ -46,7 +46,7 @@ use crate::{
     entry_form::{EntryForm, MAX_BODY_SIZE},
     entry_repository::{Entry, EntryType},
     entry_service,
-    error::{ApiError, ErrorBody},
+    error::{ApiError, EntryConflict, ErrorBody},
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
     glyphai_input,
     glyphai_proposals::{self, Proposal},
@@ -565,7 +565,7 @@ async fn get_entry(
         (status = 200, description = "OK", body = Entry),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
-        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 409, description = "Edición desactualizada (code = entry_modified), historial incompatible o título duplicado", body = EntryConflict),
         (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
@@ -580,7 +580,7 @@ async fn update_entry(
     let content = parse_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let fields = with_entry_id(&id, EntryUpdate::parse(content));
-    collection_service::update_entry(&state.pool, &state.jwt, token, fields)
+    collection_service::update_entry(&state.pool, &state.jwt, token, fields, &state.catalog)
         .await
         .map(Json)
 }
@@ -673,7 +673,7 @@ async fn update_progress(
         &id,
         ProgressUpdate::parse(content).map_err(ApiError::Invalid),
     );
-    entry_service::update_progress(&state.pool, &state.jwt, token, fields)
+    entry_service::update_progress(&state.pool, &state.jwt, token, fields, &state.catalog)
         .await
         .map(Json)
 }

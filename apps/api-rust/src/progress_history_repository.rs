@@ -88,10 +88,11 @@ pub(crate) async fn reset_entry(
     sqlx::query(
         "UPDATE entries SET current_progress = 0, type = $3, progress_unit = $4,
             progress_total = $5,
+            release_status = CASE WHEN type = $3 THEN release_status END,
             season = CASE WHEN $3 = 'anime'::entry_type THEN season END,
             external_source = CASE WHEN external_source = $6 THEN external_source END,
             external_id = CASE WHEN external_source = $6 THEN external_id END,
-            updated_at = now()
+            updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
          WHERE id = $1 AND user_id = $2",
     )
     .bind(entry_id)

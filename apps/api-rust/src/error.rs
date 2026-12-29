@@ -12,6 +12,7 @@ pub(crate) enum ApiError {
     GlyphAiPaused,
     BadRequest(&'static str),
     Conflict(&'static str),
+    EntryModified,
     Unauthorized(&'static str),
     Missing(&'static str),
     Gone(&'static str),
@@ -29,6 +30,14 @@ pub(crate) enum ApiError {
 #[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct ErrorBody<'a> {
     detail: &'a str,
+}
+
+#[derive(utoipa::ToSchema, Serialize)]
+pub(crate) struct EntryConflict {
+    detail: &'static str,
+    /// Solo se envía al fallar la comprobación de expected_updated_at.
+    #[schema(nullable = false)]
+    code: Option<&'static str>,
 }
 
 impl IntoResponse for ApiError {
@@ -51,6 +60,13 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, *detail),
+            Self::EntryModified => return (
+                StatusCode::CONFLICT,
+                Json(EntryConflict {
+                    code: Some("entry_modified"),
+                    detail: "La entrada ha cambiado desde que la abriste. Recárgala antes de volver a guardar.",
+                }),
+            ).into_response(),
             Self::Conflict(detail) => (StatusCode::CONFLICT, *detail),
             Self::Unauthorized(detail) => (StatusCode::UNAUTHORIZED, *detail),
             Self::Missing(detail) => (StatusCode::NOT_FOUND, *detail),

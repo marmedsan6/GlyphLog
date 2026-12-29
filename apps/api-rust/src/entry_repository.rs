@@ -7,8 +7,8 @@ use sqlx::{Encode, PgConnection, PgPool, Postgres, QueryBuilder, Type, types::Js
 use uuid::Uuid;
 
 use crate::{
-    collection::{EntryCreate, EntryUpdate, ListQuery, SortField, SortOrder},
-    progress::{ProgressUnit, ProgressUpdate},
+    collection::{EntryCreate, EntryUpdate, ListQuery, SortField, SortOrder, StatusCounts},
+    progress::ProgressUnit,
 };
 
 #[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
@@ -29,6 +29,21 @@ pub(crate) enum EntryType {
     Anime,
     Manga,
     Game,
+}
+
+#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(type_name = "text", rename_all = "lowercase")]
+pub(crate) enum ReleaseStatus {
+    Finished,
+    Ongoing,
+}
+
+/// Conservamos la identidad consultada para descartar respuestas de una obra anterior.
+pub(crate) struct ReleaseLookup {
+    pub(crate) kind: EntryType,
+    pub(crate) id: String,
+    pub(crate) status: Option<ReleaseStatus>,
 }
 
 impl EntryType {
@@ -162,7 +177,9 @@ pub(crate) struct Entry {
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
     #[serde(serialize_with = "serialize_timestamp")]
-    updated_at: DateTime<Utc>,
+    pub(crate) updated_at: DateTime<Utc>,
+    #[schema(required)]
+    pub(crate) release_status: Option<ReleaseStatus>,
 }
 
 pub(crate) async fn enrich_owned(
@@ -171,15 +188,49 @@ pub(crate) async fn enrich_owned(
     entry_id: Uuid,
     mut update: EntryUpdate,
 ) -> Result<(), sqlx::Error> {
-    if let Some(entry) = find_owned(db, entry_id, user_id).await? {
+    use sqlx::Connection;
+    let mut tx = db.begin().await?;
+    if let Some(entry) = lock_owned(&mut tx, entry_id, user_id).await? {
         // El catálogo se consultó sin bloqueo: la entrada pudo cambiar mientras tanto.
         update.keep_unknown_catalog_fields(
             entry.r#type,
             entry.season.is_some(),
             entry.external_id.is_some(),
         );
-        modify_entry(db, &entry, update).await?;
+        let release = update.release.take();
+        write_changes(&mut tx, &entry, update, false).await?;
+        if let Some(release) = release {
+            save_release(&mut tx, &entry, &release).await?;
+        }
     }
+    tx.commit().await
+}
+
+/// Los metadatos de AniList no son actividad del usuario. Un refresco tardío
+/// tampoco puede deshacer un final ya confirmado.
+pub(crate) async fn save_release(
+    db: &mut PgConnection,
+    entry: &Entry,
+    release: &ReleaseLookup,
+) -> sqlx::Result<()> {
+    // Una consulta fallida no desmiente lo que ya sabíamos.
+    if release.status.is_none() {
+        return Ok(());
+    }
+    sqlx::query(
+        "UPDATE entries SET release_status = $3
+        WHERE id = $1 AND user_id = $2 AND type = $4
+        AND external_source = 'anilist' AND external_id = $5
+        AND release_status IS DISTINCT FROM 'finished'
+        AND release_status IS DISTINCT FROM $3",
+    )
+    .bind(entry.id)
+    .bind(entry.user_id)
+    .bind(release.status)
+    .bind(release.kind)
+    .bind(&release.id)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -206,6 +257,10 @@ pub(crate) struct EntryListItem {
     pub(crate) current_progress: Option<Decimal>,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
+    #[serde(serialize_with = "serialize_timestamp")]
+    updated_at: DateTime<Utc>,
+    #[schema(required)]
+    release_status: Option<ReleaseStatus>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -275,6 +330,7 @@ pub(crate) async fn list_owned(
 ) -> Result<Vec<EntryListItem>, sqlx::Error> {
     let order = match params.sort_by {
         SortField::CreatedAt => "created_at",
+        SortField::UpdatedAt => "updated_at",
         SortField::Title => "lower(title)",
         SortField::Rating => "rating",
     };
@@ -285,14 +341,19 @@ pub(crate) async fn list_owned(
     let mut query = QueryBuilder::new(
         "SELECT id, title, type, status, rating, cover_image,
             NULLIF(genres::jsonb, 'null'::jsonb) AS genres, progress_unit, progress_total,
-            current_progress, created_at FROM entries",
+            current_progress, created_at, updated_at, release_status::text FROM entries",
     );
     filter_owned(&mut query, user_id, params);
+    if let Some(status) = params.status {
+        query.push(" AND status = ").push_bind(status);
+    }
     query.push(" ORDER BY ").push(order).push(direction);
     if matches!(params.sort_by, SortField::Rating) {
         query.push(" NULLS LAST");
     }
     query
+        .push(", id")
+        .push(direction)
         .push(" LIMIT ")
         .push_bind(params.limit)
         .push(" OFFSET ")
@@ -302,14 +363,21 @@ pub(crate) async fn list_owned(
         .await
 }
 
-pub(crate) async fn count_owned(
+pub(crate) async fn status_counts(
     db: &mut PgConnection,
     user_id: Uuid,
     params: &ListQuery,
-) -> Result<i64, sqlx::Error> {
-    let mut query = QueryBuilder::new("SELECT count(id) FROM entries");
+) -> Result<StatusCounts, sqlx::Error> {
+    let mut query = QueryBuilder::new(
+        "SELECT
+        count(*) FILTER (WHERE status = 'watching') AS watching,
+        count(*) FILTER (WHERE status = 'completed') AS completed,
+        count(*) FILTER (WHERE status = 'on_hold') AS on_hold,
+        count(*) FILTER (WHERE status = 'dropped') AS dropped,
+        count(*) FILTER (WHERE status = 'plan_to_watch') AS plan_to_watch FROM entries",
+    );
     filter_owned(&mut query, user_id, params);
-    query.build_query_scalar().fetch_one(db).await
+    query.build_query_as().fetch_one(db).await
 }
 
 fn filter_owned(query: &mut QueryBuilder<'_, Postgres>, user_id: Uuid, params: &ListQuery) {
@@ -408,13 +476,31 @@ pub(crate) async fn modify_entry(
     entry: &Entry,
     update: EntryUpdate,
 ) -> Result<(), sqlx::Error> {
+    write_changes(db, entry, update, true).await
+}
+
+/// `is_activity` distingue lo que cambia el usuario de lo que completa el catálogo:
+/// lo segundo no reordena la biblioteca ni invalida una edición abierta.
+async fn write_changes(
+    db: &mut PgConnection,
+    entry: &Entry,
+    update: EntryUpdate,
+    is_activity: bool,
+) -> Result<(), sqlx::Error> {
     let start = "UPDATE entries SET ";
     let mut query = QueryBuilder::new(start);
+    if update.entry_type.is_some_and(|kind| kind != entry.r#type)
+        || update.external_ref.as_ref().is_some_and(|external| {
+            external.as_ref().map(|reference| reference.id.as_str()) != entry.external_id.as_deref()
+        })
+    {
+        query.push("release_status = NULL, ");
+    }
     push_change(
         &mut query,
         "title",
         "",
-        changed(update.title, Some(&entry.title)),
+        update.title.filter(|title| *title != entry.title),
     );
     push_change(
         &mut query,
@@ -497,18 +583,24 @@ pub(crate) async fn modify_entry(
     push_change(
         &mut query,
         "progress_total",
-        "::text::numeric",
-        changed_numeric(update.progress_total, entry.progress_total),
+        "",
+        changed(update.progress_total, entry.progress_total.as_ref()),
     );
     push_change(
         &mut query,
         "current_progress",
-        "::text::numeric",
-        changed_numeric(update.current_progress, entry.current_progress),
+        "",
+        changed(update.current_progress, entry.current_progress.as_ref()),
     );
     if query.sql() != start {
         query
-            .push("updated_at = now() WHERE id = ")
+            .push("updated_at = ")
+            .push(if is_activity {
+                "GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')"
+            } else {
+                "updated_at"
+            })
+            .push(" WHERE id = ")
             .push_bind(entry.id)
             .push(" AND user_id = ")
             .push_bind(entry.user_id)
@@ -567,7 +659,7 @@ pub(crate) async fn update_cover(
     path: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE entries SET cover_image = $3, updated_at = now()
+        "UPDATE entries SET cover_image = $3, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
          WHERE id = $1 AND user_id = $2 AND cover_image IS DISTINCT FROM $3",
     )
     .bind(entry_id)
@@ -596,7 +688,7 @@ const OWNED_ENTRY: &str = "
         e.cover_image, NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres,
         e.season, e.external_source, e.external_id, e.progress_unit, e.progress_total, e.current_progress,
         EXISTS (SELECT 1 FROM progress_events p WHERE p.entry_id = e.id) AS has_history,
-        e.created_at, e.updated_at
+        e.created_at, e.updated_at, e.release_status::text
     FROM entries e WHERE e.id = $1 AND e.user_id = $2";
 
 pub(crate) async fn find_owned(
@@ -628,14 +720,14 @@ pub(crate) async fn record_progress(
     db: &mut PgConnection,
     entry: &Entry,
     unit: ProgressUnit,
-    update: &ProgressUpdate,
+    note: Option<&str>,
     new_value: Decimal,
     source: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO progress_events
-            (id, entry_id, user_id, previous_value, current_value, unit, note, source, event_type)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'update')",
+            (id, entry_id, user_id, previous_value, current_value, unit, note, source, event_type, recorded_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'update', clock_timestamp())",
     )
     .bind(Uuid::new_v4())
     .bind(entry.id)
@@ -643,7 +735,7 @@ pub(crate) async fn record_progress(
     .bind(entry.current_progress)
     .bind(new_value)
     .bind(unit)
-    .bind(update.note.as_deref())
+    .bind(note)
     .bind(source)
     .execute(db)
     .await?;
@@ -658,7 +750,7 @@ pub(crate) async fn update_progress(
     status: EntryStatus,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE entries SET current_progress = $3, status = $4, updated_at = now()
+        "UPDATE entries SET current_progress = $3, status = $4, updated_at = GREATEST(clock_timestamp(), updated_at + interval '1 microsecond')
          WHERE id = $1 AND user_id = $2",
     )
     .bind(entry_id)
@@ -716,6 +808,7 @@ mod tests {
             has_history: false,
             created_at: now,
             updated_at: now,
+            release_status: None,
         }
     }
 
