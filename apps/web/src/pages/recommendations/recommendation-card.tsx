@@ -75,7 +75,9 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
       </div>
       <CardHeader className="flex-1 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <Badge variant="secondary">{typeLabel}</Badge>
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+            {typeLabel}
+          </span>
           {recommendation.year && (
             <span className="text-xs text-muted-foreground">{recommendation.year}</span>
           )}
@@ -85,13 +87,7 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
       </CardHeader>
       <CardContent className="space-y-3 p-4 pt-0">
         {recommendation.genres.length > 0 && (
-          <div className="flex flex-wrap gap-1">
-            {recommendation.genres.map((genre) => (
-              <Badge key={genre} variant="outline" className="text-xs">
-                {genre}
-              </Badge>
-            ))}
-          </div>
+          <p className="text-xs text-muted-foreground">{recommendation.genres.join(' · ')}</p>
         )}
         {recommendation.similar_to.length > 0 && (
           <p className="text-xs text-muted-foreground">

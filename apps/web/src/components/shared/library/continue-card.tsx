@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/shared/skeleton'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -107,5 +108,26 @@ export function ContinueCard({ entry, selecting, selected, onToggle, onStep }: C
         )}
       </Button>
     </article>
+  )
+}
+
+// Mismo hueco y mismo alto que la tarjeta real: al llegar los datos no salta la lista.
+export function ContinueCardSkeleton() {
+  return (
+    <div
+      aria-hidden="true"
+      className={cn(
+        CARD_CLASS,
+        'grid-cols-[56px_minmax(0,1fr)_72px] items-center sm:grid-cols-[76px_minmax(0,1fr)] sm:grid-rows-[1fr_auto] sm:items-stretch'
+      )}
+    >
+      <Skeleton className="aspect-[2/3] w-14 self-center sm:row-span-2 sm:w-[76px] sm:self-start" />
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-3 w-1/2" />
+        <Skeleton className="h-2 w-full" />
+      </div>
+      <Skeleton className="h-full min-h-[56px] sm:col-start-2 sm:min-h-11" />
+    </div>
   )
 }
