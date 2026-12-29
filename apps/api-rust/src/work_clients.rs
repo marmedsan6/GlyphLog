@@ -12,7 +12,6 @@ use serde_json::{Value, json};
 
 use crate::{
     catalog_clients::{AniListClient, IgdbClient},
-    entry_repository::EntryType,
     work::{
         Airing, Link, NextEpisode, Person, PlayHours, Rating, RatingProvider, RelatedWork,
         Relation, Work, WorkKind,
@@ -31,9 +30,9 @@ pub(crate) struct Unreachable;
 pub(crate) type Fetched = Result<Work, Unreachable>;
 
 const ANILIST_WORK: &str = r#"
-query ($id: Int!, $type: MediaType!) {
-    Media(id: $id, type: $type) {
-        idMal siteUrl status format source season seasonYear startDate { year }
+query ($id: Int!) {
+    Media(id: $id) {
+        type idMal siteUrl status format source season seasonYear startDate { year }
         episodes chapters volumes duration genres averageScore bannerImage coverImage { large }
         description(asHtml: false)
         nextAiringEpisode { episode airingAt }
@@ -52,7 +51,7 @@ query ($id: Int!, $type: MediaType!) {
 }"#;
 
 impl AniListClient {
-    pub(crate) async fn work(&self, http: &Client, kind: EntryType, id: &str) -> Fetched {
+    pub(crate) async fn work(&self, http: &Client, id: &str) -> Fetched {
         let Ok(id) = id.parse::<i32>() else {
             return Ok(Work::default());
         };
@@ -61,26 +60,26 @@ impl AniListClient {
             .timeout(TIMEOUT)
             .json(&json!({
                 "query": ANILIST_WORK,
-                "variables": {"id": id, "type": kind.as_str().to_ascii_uppercase()},
+                "variables": {"id": id},
             }))
             .send()
             .await
             .map_err(|_| Unreachable)?;
-        // AniList responde 404 a un id que no existe o que es de otro tipo.
+        // AniList responde 404 a un id que no existe.
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(Work::default());
         }
         let body = json_body(response).await?;
         match &body["data"]["Media"] {
-            media @ Value::Object(_) => Ok(parse_anilist(media, kind)),
+            media @ Value::Object(_) => Ok(parse_anilist(media)),
             _ => Err(Unreachable),
         }
     }
 }
 
-fn parse_anilist(media: &Value, kind: EntryType) -> Work {
+fn parse_anilist(media: &Value) -> Work {
     let staff = || media["staff"]["edges"].as_array().into_iter().flatten();
-    let is_anime = kind == EntryType::Anime;
+    let is_anime = media["type"] == "ANIME";
     let people = if is_anime {
         list(&media["characters"]["edges"], |edge| {
             Some(Person {
@@ -111,6 +110,11 @@ fn parse_anilist(media: &Value, kind: EntryType) -> Work {
     }
     Work {
         url: web_url(&media["siteUrl"]),
+        kind: Some(if is_anime {
+            WorkKind::Anime
+        } else {
+            WorkKind::Manga
+        }),
         cover_image: web_url(&media["coverImage"]["large"]),
         banner_image: web_url(&media["bannerImage"]),
         synopsis: text(&media["description"]).and_then(|html| plain_text(&html)),
@@ -153,7 +157,10 @@ fn parse_anilist(media: &Value, kind: EntryType) -> Work {
         pages: positive(&media["idMal"])
             .map(|id| Link {
                 name: "MyAnimeList".into(),
-                url: format!("https://myanimelist.net/{}/{id}", kind.as_str()),
+                url: format!(
+                    "https://myanimelist.net/{}/{id}",
+                    if is_anime { "anime" } else { "manga" }
+                ),
             })
             .into_iter()
             .collect(),

@@ -302,21 +302,33 @@ async fn load(
     if stored.as_ref().is_some_and(|row| {
         is_fresh(row, now) && (steam_id.is_none() || row.work.steam_id == steam_id)
     }) {
-        return Ok(stored);
+        return Ok(stored.map(|row| of_kind(row, kind)));
     }
     let known = Work {
         steam_id,
         simkl_id: stored.as_ref().and_then(|row| row.work.simkl_id),
         ..Work::default()
     };
-    let Ok(work) = catalog.work(source, kind, id, &known).await else {
-        return Ok(stored);
+    let Ok(work) = catalog.work(source, id, &known).await else {
+        return Ok(stored.map(|row| of_kind(row, kind)));
     };
     works_repository::save(pool, source, id, &work, now).await?;
-    Ok(Some(StoredWork {
+    let row = StoredWork {
         work,
         fetched_at: now,
-    }))
+    };
+    Ok(Some(of_kind(row, kind)))
+}
+
+/// Una entrada que pasó de anime a manga conserva el id: esa obra ya no es la suya.
+fn of_kind(row: StoredWork, kind: EntryType) -> StoredWork {
+    match row.work.kind {
+        Some(found) if EntryType::from(found) != kind => StoredWork {
+            work: Work::default(),
+            ..row
+        },
+        _ => row,
+    }
 }
 
 fn is_fresh(row: &StoredWork, now: DateTime<Utc>) -> bool {

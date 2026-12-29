@@ -13,7 +13,7 @@ use crate::support_tests::serve;
 
 fn anilist_media() -> Value {
     json!({
-        "idMal": 52991, "siteUrl": "https://anilist.co/anime/154587", "status": "RELEASING",
+        "type": "ANIME", "idMal": 52991, "siteUrl": "https://anilist.co/anime/154587", "status": "RELEASING",
         "format": "TV", "source": "MANGA", "season": "FALL", "seasonYear": 2023,
         "episodes": 28, "chapters": null, "volumes": null, "duration": 24,
         "genres": ["Adventure", "Drama"], "averageScore": 90,
@@ -55,7 +55,7 @@ fn anilist_media() -> Value {
 
 #[test]
 fn anilist_gives_every_block_of_an_anime() {
-    let work = parse_anilist(&anilist_media(), EntryType::Anime);
+    let work = parse_anilist(&anilist_media());
 
     assert_eq!(
         work.synopsis.as_deref(),
@@ -100,8 +100,9 @@ fn anilist_gives_every_block_of_an_anime() {
 #[test]
 fn a_manga_lists_its_authors_and_chapters() {
     let mut media = anilist_media();
+    media["type"] = json!("MANGA");
     media["chapters"] = json!(140);
-    let work = parse_anilist(&media, EntryType::Manga);
+    let work = parse_anilist(&media);
 
     assert_eq!(work.total, Some(140));
     assert_eq!(work.people.len(), 1);
@@ -111,12 +112,13 @@ fn a_manga_lists_its_authors_and_chapters() {
 
 #[test]
 fn an_almost_empty_answer_is_still_a_work() {
-    let media = json!({"siteUrl": "https://anilist.co/anime/1"});
-    let work = parse_anilist(&media, EntryType::Anime);
+    let media = json!({"type": "ANIME", "siteUrl": "https://anilist.co/anime/1"});
+    let work = parse_anilist(&media);
     assert_eq!(
         work,
         Work {
             url: Some("https://anilist.co/anime/1".into()),
+            kind: Some(WorkKind::Anime),
             ..Work::default()
         }
     );
@@ -141,7 +143,7 @@ async fn anilist_tells_a_missing_work_from_an_outage() {
         let client = AniListClient {
             url: serve(app).await,
         };
-        let work = client.work(&Client::new(), EntryType::Anime, "1").await;
+        let work = client.work(&Client::new(), "1").await;
         assert_eq!(work, expected, "{status}");
     }
 }

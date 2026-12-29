@@ -59,19 +59,21 @@ pub(crate) async fn save(
     .bind(fetched_at)
     .execute(&mut *tx)
     .await?;
-    if let (Some(previous), Some(total)) = (previous.flatten(), work.total.map(i64::from))
+    if let (Some(previous), Some(total), Some(kind)) =
+        (previous.flatten(), work.total.map(i64::from), work.kind)
         && total > i64::from(previous)
     {
         // No es actividad de la persona: `updated_at` se queda como estaba.
         sqlx::query(
             "UPDATE entries SET progress_total = $3
              WHERE external_source = $1 AND external_id = $2 AND progress_total = $4
-             AND type <> 'game'",
+             AND type = $5",
         )
         .bind(source.as_str())
         .bind(external_id)
         .bind(total)
         .bind(previous)
+        .bind(EntryType::from(kind))
         .execute(&mut *tx)
         .await?;
     }

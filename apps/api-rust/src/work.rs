@@ -159,6 +159,8 @@ pub(crate) struct NextEpisode {
 pub(crate) struct Work {
     /// Página de la obra en la fuente. Sin ella, la fuente no tiene la obra.
     pub(crate) url: Option<String>,
+    /// Anime y manga comparten la numeración de AniList: dice de cuál es este id.
+    pub(crate) kind: Option<WorkKind>,
     pub(crate) cover_image: Option<String>,
     pub(crate) banner_image: Option<String>,
     pub(crate) synopsis: Option<String>,

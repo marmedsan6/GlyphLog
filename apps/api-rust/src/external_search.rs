@@ -191,20 +191,14 @@ impl ExternalSearchService {
     }
 
     /// Pide la obra a una fuente. Tras un fallo no se insiste durante un minuto.
-    pub(crate) async fn work(
-        &self,
-        source: DetailSource,
-        kind: EntryType,
-        id: &str,
-        known: &Work,
-    ) -> Fetched {
+    pub(crate) async fn work(&self, source: DetailSource, id: &str, known: &Work) -> Fetched {
         let key = format!("{id}::{}::work", source.as_str());
         if self.failures.get(&key).is_some() {
             return Err(Unreachable);
         }
         let client = http_client(redirect::Policy::none()).ok_or(Unreachable)?;
         let fetched = match source {
-            DetailSource::AniList => self.anilist.work(&client, kind, id).await,
+            DetailSource::AniList => self.anilist.work(&client, id).await,
             DetailSource::Igdb if !self.igdb.has_credentials() => Err(Unreachable),
             DetailSource::Igdb => self.igdb.work(&client, id).await,
             DetailSource::Simkl => self.simkl.anime(&client, id, known.simkl_id).await,

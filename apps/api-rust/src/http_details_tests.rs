@@ -37,7 +37,7 @@ impl FakeAniList {
                     hits.fetch_add(1, Ordering::Relaxed);
                     let id = &body["variables"]["id"];
                     let media = json!({
-                        "siteUrl": format!("https://anilist.co/anime/{id}"), "status": "RELEASING",
+                        "type": "ANIME", "siteUrl": format!("https://anilist.co/anime/{id}"), "status": "RELEASING",
                         "episodes": episodes.load(Ordering::Relaxed), "averageScore": 90,
                         "season": "FALL", "seasonYear": 2023, "genres": ["Drama"],
                         "coverImage": {"large": "https://s4.anilist.co/c.jpg"},
@@ -152,6 +152,44 @@ async fn a_work_is_downloaded_once_for_every_user_and_marks_what_each_one_has() 
         details(&api, &other, &catalog, entry).await,
         Err(ApiError::NotFound)
     ));
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_anime_turned_into_a_manga_loses_the_work_but_not_the_shared_copy() {
+    let api = Api::start().await;
+    let (anilist, work) = (FakeAniList::start().await, new_work_id());
+    let (user, other) = (api.session().await, api.session().await);
+    let changed = anime(&api, &user, "Ahora es manga", Some(&work)).await;
+    let intact = anime(&api, &other, "Frieren", Some(&work)).await;
+    sqlx::query("UPDATE entries SET type = 'manga', progress_unit = 'chapters' WHERE id = $1")
+        .bind(changed)
+        .execute(&api.db)
+        .await
+        .unwrap();
+    let catalog = anilist.catalog();
+
+    let manga = details(&api, &user, &catalog, changed).await.unwrap();
+    assert!(manga["overview"].is_null());
+    assert_eq!(
+        manga["unavailable"],
+        json!([]),
+        "se puede volver a vincular"
+    );
+    let link = CatalogLink::parse(json!({"external_id": work}));
+    let linked = details_service::link(
+        &api.db,
+        &verifier(),
+        &user.token,
+        &catalog,
+        link.map(|link| (changed, link)),
+    )
+    .await;
+    assert!(matches!(linked, Err(ApiError::Missing(_))));
+
+    let anime = details(&api, &other, &catalog, intact).await.unwrap();
+    assert_eq!(anime["overview"]["total"], 12);
+    assert_eq!(anilist.hits.load(Ordering::Relaxed), 1);
 }
 
 #[tokio::test]
