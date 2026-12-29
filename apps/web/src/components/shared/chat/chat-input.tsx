@@ -114,7 +114,7 @@ export function ChatInput({
               size="icon"
               variant="outline"
               disabled={disabled}
-              className="h-9 w-9 shrink-0"
+              className="h-11 w-11 shrink-0"
               aria-label="Abrir funciones"
             >
               <Plus className="h-4 w-4" />
@@ -202,7 +202,7 @@ export function ChatInput({
         onClick={onSend}
         disabled={disabled || !value.trim()}
         size="icon"
-        className="h-9 w-9 shrink-0"
+        className="h-11 w-11 shrink-0"
         aria-label="Enviar mensaje"
       >
         <Send className="h-4 w-4" />

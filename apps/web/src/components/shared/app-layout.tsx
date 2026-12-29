@@ -1,6 +1,7 @@
 import { Suspense, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Bot, ChevronDown, Compass, House, Library, LogOut, Menu, Plus, User } from 'lucide-react'
+import { BottomNav } from '@/components/shared/bottom-nav'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { PageSkeleton } from '@/components/shared/page-skeleton'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
@@ -156,8 +157,6 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
 
 export function AppLayout() {
   const [menuOpen, setMenuOpen] = useState(false)
-  const { pathname } = useLocation()
-  const isLibrary = pathname === '/collection' || pathname.startsWith('/entries/')
 
   return (
     <div className="min-h-screen bg-background">
@@ -173,7 +172,7 @@ export function AppLayout() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9 lg:hidden"
+              className="h-11 w-11 lg:hidden"
               onClick={() => setMenuOpen(true)}
               aria-label="Abrir menú de navegación"
             >
@@ -182,7 +181,9 @@ export function AppLayout() {
             <Link
               to="/collection"
               aria-label="Ir a mi colección"
-              className="font-display text-xl font-extrabold leading-none text-foreground lg:hidden"
+              // En 360 px el nombre recortaba el hueco del buscador: se queda en la barra
+            // inferior y en el cajón, donde ya se lee.
+            className="hidden font-display text-xl font-extrabold leading-none text-foreground sm:block lg:hidden"
             >
               <span aria-hidden="true">GlyphLog</span>
             </Link>
@@ -193,7 +194,7 @@ export function AppLayout() {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
+        <main className="flex-1 px-4 pb-28 pt-6 sm:px-6 sm:pt-8 lg:px-10 lg:pb-8">
           <div className="mx-auto w-full max-w-6xl">
             <Suspense fallback={<PageSkeleton />}>
               <Outlet />
@@ -201,7 +202,7 @@ export function AppLayout() {
           </div>
         </main>
 
-        <footer className="border-t border-border px-6 py-4">
+        <footer className="border-t border-border px-6 py-4 pb-24 lg:pb-4">
           <p className="text-center text-[11px] text-muted-foreground">
             GlyphLog — tu biblioteca de anime, manga y videojuegos
           </p>
@@ -218,9 +219,12 @@ export function AppLayout() {
         </DialogContent>
       </Dialog>
 
-      {/* Widget de chat flotante: visible en todas las páginas protegidas
-          salvo que el servidor no tenga modelo (VITE_ENABLE_GLYPHAI=false). */}
-      {env.glyphaiEnabled && <ChatWidget hiddenOnMobile={isLibrary} />}
+      {/* Barra inferior en móvil: los cinco destinos de uso diario a un toque. */}
+      <BottomNav />
+
+      {/* Widget de chat flotante: solo en pantallas grandes, donde no hay barra
+          inferior. En el móvil se llega a GlyphAI desde la barra. */}
+      {env.glyphaiEnabled && <ChatWidget />}
     </div>
   )
 }

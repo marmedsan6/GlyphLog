@@ -138,7 +138,7 @@ export function ChatPage() {
             <Button
               variant="ghost"
               size="icon"
-              className="h-9 w-9 md:hidden"
+              className="h-11 w-11 md:hidden"
               onClick={() => setIsSidebarOpen(true)}
               aria-label="Abrir conversaciones"
             >
