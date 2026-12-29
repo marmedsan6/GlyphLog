@@ -108,6 +108,7 @@ async fn catalog() -> ExternalSearchService {
         twitch_token_url: format!("{url}/token"),
         igdb_client_id: "id".into(),
         igdb_client_secret: "secret".into(),
+        ..CatalogSettings::default()
     })
 }
 

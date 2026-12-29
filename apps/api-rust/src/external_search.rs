@@ -16,6 +16,8 @@ use crate::{
     collection::EntryUpdate,
     entry_repository::{EntryType, ReleaseLookup, ReleaseStatus},
     import_input::python_trim,
+    work::{DetailSource, Work},
+    work_clients::{Fetched, SimklClient, SteamClient, Unreachable},
 };
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -27,6 +29,8 @@ pub(crate) struct ExternalSearchService {
     search_cache: TtlCache<Vec<SearchResult>>,
     failures: TtlCache<()>,
     playtime_cache: TtlCache<GamePlaytime>,
+    simkl: SimklClient,
+    steam: SteamClient,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -50,12 +54,17 @@ pub(crate) struct StoredCatalogFields {
     pub(crate) external_ref: bool,
 }
 
+#[derive(Default)]
 pub(crate) struct CatalogSettings {
     pub(crate) anilist_url: String,
     pub(crate) igdb_base_url: String,
     pub(crate) twitch_token_url: String,
     pub(crate) igdb_client_id: String,
     pub(crate) igdb_client_secret: String,
+    pub(crate) simkl_url: String,
+    /// Sin él no se pregunta a Simkl y sus notas no aparecen.
+    pub(crate) simkl_client_id: String,
+    pub(crate) steam_url: String,
 }
 
 impl ExternalSearchService {
@@ -66,6 +75,9 @@ impl ExternalSearchService {
             twitch_token_url: setting("TWITCH_TOKEN_URL", "https://id.twitch.tv/oauth2/token"),
             igdb_client_id: setting("IGDB_CLIENT_ID", ""),
             igdb_client_secret: setting("IGDB_CLIENT_SECRET", ""),
+            simkl_url: setting("SIMKL_BASE_URL", "https://api.simkl.com"),
+            simkl_client_id: setting("SIMKL_CLIENT_ID", ""),
+            steam_url: setting("STEAM_BASE_URL", "https://api.steampowered.com"),
         })
     }
 
@@ -83,6 +95,13 @@ impl ExternalSearchService {
             search_cache: TtlCache::new(1000, HOUR),
             failures: TtlCache::new(1000, MINUTE),
             playtime_cache: TtlCache::new(500, HOUR),
+            simkl: SimklClient {
+                base_url: settings.simkl_url,
+                client_id: settings.simkl_client_id,
+            },
+            steam: SteamClient {
+                base_url: settings.steam_url,
+            },
         }
     }
 
@@ -165,6 +184,40 @@ impl ExternalSearchService {
     pub(crate) async fn release(&self, kind: EntryType, id: &str) -> Option<ReleaseStatus> {
         let client = http_client(redirect::Policy::none())?;
         self.anilist.release(&client, kind, id).await
+    }
+
+    pub(crate) fn has_simkl(&self) -> bool {
+        self.simkl.is_configured()
+    }
+
+    /// Pide la obra a una fuente. Tras un fallo no se insiste durante un minuto.
+    pub(crate) async fn work(
+        &self,
+        source: DetailSource,
+        kind: EntryType,
+        id: &str,
+        known: &Work,
+    ) -> Fetched {
+        let key = format!("{id}::{}::work", source.as_str());
+        if self.failures.get(&key).is_some() {
+            return Err(Unreachable);
+        }
+        let client = http_client(redirect::Policy::none()).ok_or(Unreachable)?;
+        let fetched = match source {
+            DetailSource::AniList => self.anilist.work(&client, kind, id).await,
+            DetailSource::Igdb if !self.igdb.has_credentials() => Err(Unreachable),
+            DetailSource::Igdb => self.igdb.work(&client, id).await,
+            DetailSource::Simkl => self.simkl.anime(&client, id, known.simkl_id).await,
+            DetailSource::Steam => match known.steam_id {
+                Some(app) => self.steam.reviews(&client, app).await,
+                None => Ok(Work::default()),
+            },
+        };
+        if fetched.is_err() {
+            eprintln!("Fallo al pedir la ficha de una obra a {}", source.as_str());
+            self.failures.insert(key, ());
+        }
+        fetched
     }
 
     pub(crate) async fn enrichment(
@@ -342,6 +395,7 @@ mod tests {
             twitch_token_url: format!("{igdb}/token"),
             igdb_client_id: "client".into(),
             igdb_client_secret: "secret".into(),
+            ..CatalogSettings::default()
         })
     }
 
@@ -499,6 +553,7 @@ mod tests {
             twitch_token_url: format!("{igdb}/token"),
             igdb_client_id: client_id.into(),
             igdb_client_secret: "secret".into(),
+            ..CatalogSettings::default()
         });
         (service, queries)
     }
@@ -637,6 +692,7 @@ mod tests {
             twitch_token_url: format!("{url}/token"),
             igdb_client_id: "client".into(),
             igdb_client_secret: "secret".into(),
+            ..CatalogSettings::default()
         });
         (service, calls)
     }
@@ -704,6 +760,7 @@ mod tests {
                 twitch_token_url: format!("{igdb}/token"),
                 igdb_client_id: "client".into(),
                 igdb_client_secret: "secret".into(),
+                ..CatalogSettings::default()
             })
         };
         let enrich = |service: ExternalSearchService, cover| async move {

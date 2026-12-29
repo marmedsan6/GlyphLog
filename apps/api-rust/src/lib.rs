@@ -15,6 +15,7 @@ mod collection_service;
 mod conversation_repository;
 mod conversation_service;
 mod cover;
+mod details_service;
 mod device_repository;
 mod device_service;
 mod discover_cache;
@@ -57,6 +58,9 @@ mod stats_service;
 #[cfg(test)]
 mod support_tests;
 mod title_match;
+mod work;
+mod work_clients;
+mod works_repository;
 mod youtube_client;
 mod youtube_service;
 mod youtube_transcript;

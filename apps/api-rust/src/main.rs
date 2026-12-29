@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod migrations;
+mod purge;
 
 use std::{
     env,
@@ -37,6 +38,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
         Some("--migrate") => return migrations::run(&database_url, migrations::Command::Up).await,
         Some("--migrate-revert") => {
             return migrations::run(&database_url, migrations::Command::Revert).await;
+        }
+        Some("--purge-source") => {
+            return purge::run(&database_url, env::args().nth(2).as_deref()).await;
         }
         _ => {}
     }

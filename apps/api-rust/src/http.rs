@@ -40,6 +40,7 @@ use crate::{
     chat_bedrock::ChatBedrock,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
     collection_service, conversation_service, cover,
+    details_service::{self, CatalogLink, EntryDetails},
     device_service::{self, ActivationResponse, DeviceList, PairingResponse},
     discover_clients::MangaList,
     discover_service::{DiscoverService, SeasonPeriod},
@@ -158,6 +159,8 @@ fn api_routes() -> OpenApiRouter<AppState> {
         )
         .routes(routes!(list_entries, create_entry).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
         .routes(routes!(get_entry, update_entry, delete_entry))
+        .routes(routes!(entry_details))
+        .routes(routes!(link_entry))
         .routes(routes!(upload_cover).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
         .routes(routes!(update_progress))
         .routes(routes!(reset_progress))
@@ -608,6 +611,64 @@ async fn delete_entry(
     let entry_id = parse_id(&id).map_err(ApiError::Invalid);
     collection_service::delete_entry(&state.pool, &state.jwt, token, entry_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/entries/{entry_id}/details", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 200, description = "Bloques de catálogo disponibles. Los que no aporta ninguna fuente van vacíos", body = EntryDetails),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn entry_details(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<EntryDetails>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let entry_id = parse_id(&id).map_err(ApiError::Invalid);
+    details_service::entry_details(&state.pool, &state.jwt, token, &state.catalog, entry_id)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/entries/{entry_id}/catalog-link", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    request_body = CatalogLink,
+    responses(
+        (status = 200, description = "Entrada vinculada. Solo se completan los datos que estaban vacíos", body = Entry),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "La entrada no existe o el catálogo no tiene esa obra", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 503, description = "El catálogo no responde", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn link_entry(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<Entry>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let request = with_entry_id(
+        &id,
+        parse_json(&headers, &body).and_then(CatalogLink::parse),
+    );
+    details_service::link(&state.pool, &state.jwt, token, &state.catalog, request)
+        .await
+        .map(Json)
 }
 
 #[utoipa::path(

@@ -287,6 +287,9 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3]);
+        // La 0003 solo guarda caché: se baja sin condiciones y deja la 0002 al descubierto.
+        success(command(url, "--migrate-revert").output().unwrap());
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2]);
         db.execute("INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'game@example.invalid');
             INSERT INTO entries (id, user_id, title, type, status, progress_total, current_progress)
@@ -308,4 +311,62 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         db.execute("UPDATE entries SET type = 'anime', release_status = 'ongoing'").await.unwrap();
         assert!(db.execute("UPDATE entries SET release_status = 'other'").await.is_err());
     }).await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        db.execute(
+            "INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'purge@example.invalid');
+            INSERT INTO entries (id, user_id, title, type, status, cover_image, genres, season, year,
+                progress_total, current_progress, release_status, external_source, external_id)
+            SELECT gen_random_uuid(), u.id, v.title, v.type::entry_type, 'watching', v.cover,
+                '[\"Drama\"]', v.season, 2023, 28, 17, v.release, v.source, v.external_id
+            FROM users u, (VALUES
+                ('Frieren', 'anime', 'https://s4.anilist.co/f.jpg', 'fall', 'ongoing', 'anilist', '1'),
+                ('Corregida', 'anime', '/uploads/covers/a.png', 'spring', 'ongoing', 'anilist', '1'),
+                ('Hades', 'game', 'https://images.igdb.com/h.jpg', NULL, NULL, 'igdb', '1')
+            ) AS v(title, type, cover, season, release, source, external_id);
+            INSERT INTO works (source, external_id, data) VALUES
+                ('anilist', '1', '{\"season\": \"fall\"}'), ('simkl', '1', '{}'), ('igdb', '1', '{}')",
+        )
+        .await
+        .unwrap();
+        let purge = |source: &str| {
+            let mut purge = command(url, "--purge-source");
+            purge.arg(source);
+            purge
+        };
+        assert!(!purge("otra").output().unwrap().status.success());
+        success(purge("anilist").output().unwrap());
+
+        type Row = (String, Option<String>, Option<String>, bool, bool);
+        let rows: Vec<Row> = sqlx::query_as(
+            "SELECT title, cover_image, season, genres IS NULL,
+                year = 2023 AND progress_total = 28 AND current_progress = 17
+             FROM entries ORDER BY title",
+        )
+        .fetch_all(&mut *db)
+        .await
+        .unwrap();
+        let row = |title: &str, cover: Option<&str>, season: Option<&str>, no_genres| {
+            (title.to_owned(), cover.map(str::to_owned), season.map(str::to_owned), no_genres, true)
+        };
+        assert_eq!(
+            rows,
+            [
+                row("Corregida", Some("/uploads/covers/a.png"), Some("spring"), true),
+                row("Frieren", None, None, true),
+                row("Hades", Some("https://images.igdb.com/h.jpg"), None, false),
+            ]
+        );
+        let left: Vec<String> = sqlx::query_scalar("SELECT source::text FROM works ORDER BY 1")
+            .fetch_all(&mut *db)
+            .await
+            .unwrap();
+        assert_eq!(left, ["igdb", "simkl"]);
+    })
+    .await;
 }
