@@ -1502,3 +1502,45 @@ Descartadas: un disparador o una cola en cada escritura, que mete a Simkl en tod
 los caminos de guardado y en sus transacciones; copiar los borrados, que destruye
 historial ajeno sin vuelta atrás; y sincronizar en temporizador contra Simkl, que
 gasta cuota y trae cambios que nadie ha pedido.
+
+## ADR-032
+
+### Web instalable y copia de la biblioteca en el dispositivo
+
+**Estado:** aceptado, diciembre de 2026.
+
+La web se instala como app (etapa 4 del plan). Tres decisiones y ninguna librería
+nueva.
+
+**Service worker escrito a mano, sin `vite-plugin-pwa`.** Lo único que hace falta
+es guardar la interfaz para que abra sin cobertura; workbox traería un grafo de
+dependencias y reglas de caché que aquí no se usan. Los ficheros de Vite llevan
+hash en el nombre, así que la lista no se puede escribir a mano: un plugin de
+veinte líneas en `vite.config.ts` emite `sw-assets.json` al compilar y el service
+worker lo precarga al instalarse. La caché se versiona (`glyphlog-v1`) y se borra
+entera al activar una versión nueva.
+
+**La API no se cachea nunca.** `/api/` y `/uploads/` quedan fuera del service
+worker. La caché de un service worker no se borra al cerrar sesión, y en julio ya
+hubo una fuga de datos entre cuentas por la caché de consultas: repetir ese error
+con el almacenamiento del navegador sería el doble de difícil de ver. Lo que se
+enseña sin conexión lo guarda la app aparte, en IndexedDB, con una lista blanca de
+consultas (`entries`, `home`, `entry-details`, `profile`, `stats`,
+`progress-history`) y se vacía en `clearSession`. Las conversaciones de GlyphAI y
+los dispositivos emparejados, que llevan tokens, nunca se guardan.
+
+**IndexedDB y no localStorage,** porque la copia de una biblioteca mediana pasa de
+los 5 MB de localStorage y porque IndexedDB conserva los tipos, sin convertir todo
+a texto.
+
+Dos trampas que costaron encontrar y conviene no repetir: `event.waitUntil` hay
+que registrarlo antes del primer `await` del manejador de `fetch`, o el navegador
+lanza `InvalidStateError` y da la petición por fallida aunque la copia esté; y la
+búsqueda en la caché necesita `ignoreVary`, porque el servidor manda
+`Vary: Origin` y la petición que guardó el fichero y la que lo busca no llevan las
+mismas cabeceras, así que la copia está pero no se encuentra.
+
+**Lo que falta para que la promesa se cumpla del todo.** Hoy la copia solo sirve a
+quien ya tiene sesión abierta en esa pestaña: al abrir la app instalada de cero, el
+token de `sessionStorage` no está y la pantalla de acceso no funciona sin red. Eso
+lo arregla la sesión duradera de la etapa 4, que va en su propio cambio.

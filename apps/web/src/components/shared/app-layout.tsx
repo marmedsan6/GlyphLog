@@ -2,6 +2,7 @@ import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Bot, ChevronDown, Compass, House, Library, LogOut, Menu, Plus, User } from 'lucide-react'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
+import { ConnectionBanner } from '@/components/shared/connection-banner'
 import { PageSkeleton } from '@/components/shared/page-skeleton'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
 import { SearchBar } from '@/components/shared/search-bar'
@@ -192,6 +193,8 @@ export function AppLayout() {
             <ThemeToggle />
           </div>
         </header>
+
+        <ConnectionBanner />
 
         <main className="flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-10">
           <div className="mx-auto w-full max-w-6xl">

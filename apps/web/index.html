@@ -2,9 +2,22 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover deja que la app use toda la pantalla del móvil y que
+         el CSS pueda respetar el notch con env(safe-area-inset-*). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content="GlyphLog — Registra, organiza y sigue tu colección de anime, manga y videojuegos." />
     <title>GlyphLog</title>
+    <meta name="theme-color" content="#24252d" />
+    <!-- Web instalable (etapa 4): Android y escritorio leen el manifiesto; iOS
+         sigue necesitando sus propios metadatos para abrir sin barra. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icons/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="GlyphLog" />
     <!-- Preload de recursos críticos para optimizar performance -->
     <link rel="dns-prefetch" href="https://api.anilist.co">
     <link rel="dns-prefetch" href="https://api.rawg.io">
