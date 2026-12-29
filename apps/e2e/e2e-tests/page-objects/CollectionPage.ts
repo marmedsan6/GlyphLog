@@ -32,6 +32,11 @@ export class CollectionPage extends AppLayout {
     return this.page.getByRole('button', { name: /ordenar por/i });
   }
 
+  /** Selector de estado de la biblioteca («Todos los estados», En curso, …). */
+  get statusFilter() {
+    return this.page.getByLabel('Filtrar por estado');
+  }
+
   /** Tarjetas de «Sigue por aquí» y portadas de las secciones. */
   get entryCards() {
     return this.page.getByTestId('entry-card');
@@ -96,6 +101,12 @@ export class CollectionPage extends AppLayout {
       game: 'Juego',
     };
     await this.filterGroup.getByRole('button', { name: labels[type], exact: true }).click();
+  }
+
+  async filterByStatus(
+    status: 'watching' | 'plan_to_watch' | 'completed' | 'on_hold' | 'dropped'
+  ) {
+    await this.statusFilter.selectOption(status);
   }
 
   async sortBy(label: 'Más reciente' | 'Más antiguo' | 'Título A-Z' | 'Título Z-A') {
