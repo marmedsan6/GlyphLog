@@ -243,7 +243,7 @@ impl Simkl {
         }
         Ok(t)
     }
-    async fn revoke(&self, user: Uuid, old: Option<Vec<u8>>) {
+    pub(crate) async fn revoke(&self, user: Uuid, old: Option<Vec<u8>>) {
         if let Some(t) = old.and_then(|data| self.tokens(user, data).ok()) {
             let _ = self.oauth("revoke", &[("token", &t.refresh_token)]).await;
         }

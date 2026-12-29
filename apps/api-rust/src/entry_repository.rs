@@ -158,7 +158,7 @@ pub(crate) struct Entry {
     #[schema(required)]
     pub(crate) notes: Option<String>,
     #[schema(required)]
-    cover_image: Option<String>,
+    pub(crate) cover_image: Option<String>,
     #[schema(required, value_type = Option<Vec<String>>)]
     pub(crate) genres: Option<Json<Vec<String>>>,
     #[schema(required, value_type = Option<Season>)]
@@ -674,17 +674,19 @@ pub(crate) async fn update_cover(
     Ok(())
 }
 
+/// `None` si la entrada no existe. Si existe, devuelve la portada que tenía.
 pub(crate) async fn delete_owned(
     db: &mut PgConnection,
     entry_id: Uuid,
     user_id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    let result = sqlx::query("DELETE FROM entries WHERE id = $1 AND user_id = $2")
-        .bind(entry_id)
-        .bind(user_id)
-        .execute(db)
-        .await?;
-    Ok(result.rows_affected() != 0)
+) -> Result<Option<Option<String>>, sqlx::Error> {
+    sqlx::query_scalar(
+        "DELETE FROM entries WHERE id = $1 AND user_id = $2 RETURNING cover_image::text",
+    )
+    .bind(entry_id)
+    .bind(user_id)
+    .fetch_optional(db)
+    .await
 }
 
 const OWNED_ENTRY: &str = "

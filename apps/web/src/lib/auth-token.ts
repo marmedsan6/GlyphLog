@@ -1,27 +1,40 @@
-// Gestión del token de acceso JWT en sessionStorage.
+// Gestión del token de acceso.
 //
-// Decisión de seguridad (ADR-004):
-// - sessionStorage persiste dentro de la misma pestaña del navegador.
-// - Se pierde al cerrar la pestaña (más seguro que localStorage).
-// - No es accesible desde otras pestañas ni ventanas.
-// - Es vulnerable a XSS igual que localStorage, pero limita el alcance del ataque.
+// Decisión de seguridad (ADR-033, que sustituye a ADR-004): el token vive solo
+// en memoria. Antes se guardaba en `sessionStorage`, donde cualquier XSS podía
+// leerlo y sobrevivía a una recarga; ahora un F5 lo pierde, pero se recupera
+// pidiendo uno nuevo con la cookie de refresco `HttpOnly`, que el JavaScript no
+// puede leer. La sesión aguanta 90 días sin volver a escribir la contraseña.
 //
-// Evolución prevista (post-MVP):
-// Cuando el backend implemente refresh tokens con httpOnly cookies,
-// migrar a: access token en memoria + silent refresh via cookie httpOnly.
-//
-// NUNCA almacenar en sessionStorage otros datos sensibles más allá del token.
+// NUNCA guardar aquí nada más que el token de acceso.
 
-const TOKEN_KEY = 'glyphlog_access_token'
+let accessToken: string | null = null
 
 export function getAccessToken(): string | null {
-  return sessionStorage.getItem(TOKEN_KEY)
+  return accessToken
 }
 
 export function setAccessToken(token: string): void {
-  sessionStorage.setItem(TOKEN_KEY, token)
+  accessToken = token
 }
 
 export function clearAccessToken(): void {
-  sessionStorage.removeItem(TOKEN_KEY)
+  accessToken = null
+}
+
+/**
+ * Cuenta a la que pertenece el token, o `null` sin sesión. Solo sirve para no
+ * mezclar datos en el dispositivo: la firma la comprueba el servidor.
+ */
+export function getAccountId(): string | null {
+  try {
+    const payload = accessToken?.split('.')[1]
+    if (!payload) return null
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
+      sub?: unknown
+    }
+    return typeof claims.sub === 'string' ? claims.sub : null
+  } catch {
+    return null
+  }
 }

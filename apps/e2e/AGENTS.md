@@ -15,16 +15,30 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
 | `/import` | Importar MAL | Sí |
 | `/recommendations` | Recomendaciones | Sí |
 | `/chat` | Chat IA | Sí |
+| `/glyphai/connect` | Conectar GlyphAI con tu asistente (token MCP) | Sí |
 | `/discover/youtube` | YouTube | Sí |
 | `/profile` | Perfil | Sí |
-| `/stats` | Estadísticas | Sí |
+| `/profile/simkl` | Conexión con Simkl | Sí |
 
 ## Stack
 
 - **Playwright Test** v1.58+ · TypeScript · dotenv
 - Frontend: React 18 + Vite (puerto 5173)
 - Backend: Rust (`apps/api-rust`, puerto 8000, proxy `/api` vía Vite)
-- Auth: Google OAuth (`@react-oauth/google`)
+- Auth: Google OAuth (`@react-oauth/google`) y, desde la etapa 4, sesión con
+  cookie de refresco `HttpOnly` (ADR-033)
+
+## Entorno local
+
+- La API tiene que estar levantada: la suite crea usuarios y entradas por HTTP
+  antes de abrir el navegador.
+- `E2E_API_BASE_URL` dice a qué API llama `page.request` (por defecto
+  `http://localhost:8000/api/v1`); el frontend lleva la misma en `VITE_API_URL`.
+- Sobre http, la API tiene que arrancar con `REFRESH_COOKIE_SECURE=false`. Si la
+  cookie sale con `Secure`, el navegador no la guarda, la app no recupera la
+  sesión al cargar y todas las páginas protegidas acaban en `/login`.
+- `auth-helper.ts` registra el usuario por API y deja la cookie en el contexto:
+  el test no inyecta ningún token, la app pide el suyo al arrancar.
 
 ## Comandos
 

@@ -7,6 +7,8 @@ import { App } from './App'
 import { queryClient } from './lib/query-client'
 import { persistQueryCache, restoreQueryCache } from './lib/query-persist'
 import { registerServiceWorker } from './lib/service-worker'
+import { restoreSession } from './lib/session-refresh'
+import { useAuthStore } from './stores/auth.store'
 
 const rootElement = document.getElementById('root')
 
@@ -14,20 +16,30 @@ if (!rootElement) {
   throw new Error('[GlyphLog] No se encontró el elemento #root en el DOM. Verifica index.html.')
 }
 
-const root = createRoot(rootElement)
+// El token de acceso vive solo en memoria (ADR-033), así que una recarga lo
+// pierde. Antes de pintar se pregunta por la cookie de refresco `HttpOnly`: si
+// sigue valiendo, se entra sin pasar por la pantalla de acceso. Es una petición
+// corta; si falla (no había sesión o no hay red), la app arranca como invitada.
+//
+// El contenedor llega ya comprobado: el estrechamiento de `rootElement` no
+// viaja al cuerpo de una función.
+async function bootstrap(root: HTMLElement): Promise<void> {
+  const token = await restoreSession()
+  if (token) {
+    useAuthStore.getState().login(token)
+  }
 
-// La copia de la biblioteca se lee antes de pintar: si se pinta primero, quien
-// abre la app sin cobertura ve el esqueleto de carga y luego los datos aparecen
-// de golpe, que es peor que esperar unos milisegundos.
-async function start(): Promise<void> {
+  // Después de la sesión, porque la copia de la biblioteca solo se lee si es de la
+  // misma cuenta. Y antes de pintar, para que los datos no aparezcan de golpe.
   await restoreQueryCache(queryClient)
   persistQueryCache(queryClient)
-  root.render(
+
+  createRoot(root).render(
     <StrictMode>
       <App />
     </StrictMode>
   )
 }
 
-void start()
+void bootstrap(rootElement)
 registerServiceWorker()

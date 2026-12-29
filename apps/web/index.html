@@ -34,9 +34,21 @@
           colorTheme === 'metro' || colorTheme === 'sala-de-cine' ? colorTheme : 'mando';
       })();
     </script>
+    <style>
+      /* Se ve mientras la app comprueba si hay sesión (ADR-033). React lo sustituye. */
+      .boot {
+        margin: 0;
+        padding: 2rem 1.5rem;
+        font-family: system-ui, -apple-system, sans-serif;
+        font-size: 0.875rem;
+        color: #4b5563;
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <p class="boot" role="status">Cargando GlyphLog…</p>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

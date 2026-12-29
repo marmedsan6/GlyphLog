@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+mod account_data_repository;
+mod account_data_service;
 mod account_input;
 mod account_service;
 mod ai_quota;
@@ -52,9 +54,13 @@ mod progress_history_repository;
 mod proxy_headers;
 mod rate_limit;
 mod recommendation_service;
+mod recovery_service;
 mod season;
+mod session_repository;
+mod session_service;
 mod simkl_repository;
 mod simkl_service;
+pub use session_service::run_cleanup as run_session_cleanup;
 pub use simkl_service::run_simkl;
 mod stats_repository;
 mod stats_service;
@@ -82,6 +88,12 @@ pub struct AccountConfig {
     pub rate_limit_login: String,
     pub google_client_id: String,
     pub google_jwks_url: String,
+    /// La cookie de refresco viaja con `Secure`. Se apaga en desarrollo sobre http.
+    pub refresh_cookie_secure: bool,
+    /// Días que dura la sesión desde el último uso (RF-5: 90).
+    pub refresh_ttl_days: i64,
+    /// Segundos de gracia para dos pestañas que renuevan a la vez (RF-5: 60).
+    pub refresh_reuse_grace_seconds: i64,
 }
 
 impl Default for AccountConfig {
@@ -92,6 +104,9 @@ impl Default for AccountConfig {
             rate_limit_login: "5/minute".into(),
             google_client_id: String::new(),
             google_jwks_url: google_auth::DEFAULT_JWKS_URL.into(),
+            refresh_cookie_secure: true,
+            refresh_ttl_days: 90,
+            refresh_reuse_grace_seconds: 60,
         }
     }
 }
@@ -141,10 +156,16 @@ pub fn router_with_account_config(
     allowed_origins: Vec<HeaderValue>,
     account: AccountConfig,
 ) -> Router {
+    let sessions = session_service::SessionService::new(session_service::SessionConfig {
+        cookie_secure: account.refresh_cookie_secure,
+        ttl_days: account.refresh_ttl_days,
+        reuse_grace_seconds: account.refresh_reuse_grace_seconds,
+    });
     http::router(
         pool,
         auth::JwtVerifier::new(signing_key, algorithm),
         allowed_origins,
         account_service::AccountService::new(signing_key, algorithm, account),
+        sessions,
     )
 }

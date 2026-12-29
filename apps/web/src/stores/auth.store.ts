@@ -1,6 +1,8 @@
 import { create } from 'zustand'
-import { getAccessToken, setAccessToken } from '@/lib/auth-token'
+import { setAccessToken } from '@/lib/auth-token'
+import { exitSavesSettled } from '@/lib/exit-saves'
 import { clearSession } from '@/lib/session'
+import { logoutSession } from '@/services/auth.service'
 
 /**
  * Store global de autenticación con Zustand.
@@ -11,8 +13,8 @@ import { clearSession } from '@/lib/session'
  * - API más simple para estado global compartido entre componentes no relacionados.
  * - Facilita escalar a más slices de estado global en el futuro (UI, colección, etc.).
  *
- * El token sigue almacenado en sessionStorage por seguridad (ADR-004).
- * Zustand solo mantiene el estado derivado `isAuthenticated` en memoria.
+ * El token de acceso vive en memoria (ADR-033): al arrancar, la app lo recupera
+ * con la cookie de refresco `HttpOnly` antes de pintar (ver main.tsx).
  */
 export interface AuthState {
   isAuthenticated: boolean
@@ -21,9 +23,9 @@ export interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set) => ({
-  // Inicializa desde sessionStorage para que un F5 no cierre la sesión
-  // dentro de la misma pestaña del navegador.
-  isAuthenticated: getAccessToken() !== null,
+  // Arranca sin token: main.tsx pregunta por la cookie antes de renderizar y,
+  // si hay sesión, entra por `login` sin que se vea la pantalla de acceso.
+  isAuthenticated: false,
 
   login: (token: string) => {
     setAccessToken(token)
@@ -31,7 +33,14 @@ export const useAuthStore = create<AuthState>((set) => ({
   },
 
   logout: () => {
+    // `clearSession` manda lo que quedara por guardar, y va con el token de esta
+    // sesión: el servidor no la cierra hasta que eso ha llegado.
     clearSession()
+    // La cookie deja de valer aunque alguien la copie. Si la red falla, la sesión
+    // local se cierra igual.
+    void exitSavesSettled()
+      .then(logoutSession)
+      .catch(() => undefined)
     set({ isAuthenticated: false })
   },
 }))

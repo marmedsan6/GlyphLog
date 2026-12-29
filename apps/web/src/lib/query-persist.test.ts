@@ -1,5 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearAccessToken, setAccessToken } from '@/lib/auth-token'
 import { idbDelete, idbGet, idbSet } from '@/lib/idb-store'
 import {
   clearPersistedQueryCache,
@@ -21,8 +22,13 @@ function newClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
+function signIn(account: string): void {
+  setAccessToken(`cabecera.${btoa(JSON.stringify({ sub: account }))}.firma`)
+}
+
 describe('query-persist', () => {
   beforeEach(() => {
+    signIn('ana')
     vi.useFakeTimers()
     vi.clearAllMocks()
     mockedSet.mockResolvedValue(undefined)
@@ -82,9 +88,38 @@ describe('query-persist', () => {
     expect(client.getQueryData(['entries'])).toEqual([{ id: 7 }])
   })
 
+  it.each([
+    ['otra cuenta', () => signIn('eva')],
+    ['nadie', clearAccessToken],
+  ])('no enseña la copia a %s y la borra', async (_, enter) => {
+    const client = newClient()
+    const stop = persistQueryCache(client)
+    client.setQueryData(['entries'], [{ id: 7 }])
+    vi.advanceTimersByTime(1000)
+    stop()
+    mockedGet.mockResolvedValue(mockedSet.mock.calls[0][1])
+
+    enter()
+    const next = newClient()
+    await restoreQueryCache(next)
+
+    expect(next.getQueryData(['entries'])).toBeUndefined()
+    expect(mockedDelete).toHaveBeenCalled()
+  })
+
+  it('sin sesión no guarda nada', () => {
+    clearAccessToken()
+    const client = newClient()
+    const stop = persistQueryCache(client)
+    client.setQueryData(['entries'], [{ id: 7 }])
+    vi.advanceTimersByTime(1000)
+    expect(mockedSet).not.toHaveBeenCalled()
+    stop()
+  })
+
   it('tira la copia si tiene más de una semana', async () => {
     const client = newClient()
-    mockedGet.mockResolvedValue({ savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000, state: {} })
+    mockedGet.mockResolvedValue({ account: 'ana', savedAt: Date.now() - 8 * 24 * 60 * 60 * 1000, state: {} })
 
     await restoreQueryCache(client)
 

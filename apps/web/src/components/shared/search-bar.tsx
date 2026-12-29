@@ -96,7 +96,7 @@ export function SearchBar() {
         {query && (
           <button
             onClick={handleClear}
-            className="absolute right-3 rounded-full p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="absolute right-1 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Limpiar búsqueda"
           >
             <X className="h-3.5 w-3.5" />
@@ -169,7 +169,7 @@ export function SearchBar() {
               <div className="border-border/50 mt-1.5 border-t px-1 pb-1 pt-1.5">
                 <button
                   onClick={() => handleSearchSubmit(query)}
-                  className="h-8 w-full rounded-md text-center text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary hover:text-primary-foreground"
+                  className="h-11 w-full rounded-md text-center text-xs font-medium text-primary transition-colors duration-150 hover:bg-primary hover:text-primary-foreground"
                 >
                   Ver todos los resultados para "{query.trim()}"
                 </button>

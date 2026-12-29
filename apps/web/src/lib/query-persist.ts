@@ -1,4 +1,5 @@
 import { dehydrate, hydrate, type QueryClient } from '@tanstack/react-query'
+import { getAccountId } from '@/lib/auth-token'
 import { idbDelete, idbGet, idbSet } from '@/lib/idb-store'
 
 // Copia en el dispositivo de la biblioteca, para que la app abra sin cobertura
@@ -29,15 +30,21 @@ function isPersistable(queryKey: readonly unknown[]): boolean {
 }
 
 interface PersistedCache {
+  /** Cuenta de la que son los datos: nunca se enseñan a otra. */
+  account: string
   savedAt: number
   state: ReturnType<typeof dehydrate>
 }
 
+/**
+ * Lee la copia si es de la cuenta que tiene la sesión abierta; si no, la borra. No basta
+ * con vaciarla al cerrar sesión: también se cierra a distancia o desde otra pestaña.
+ */
 export async function restoreQueryCache(client: QueryClient): Promise<void> {
   try {
     const saved = await idbGet<PersistedCache>(STORAGE_KEY)
     if (!saved) return
-    if (Date.now() - saved.savedAt > MAX_AGE) {
+    if (saved.account !== getAccountId() || Date.now() - saved.savedAt > MAX_AGE) {
       await idbDelete(STORAGE_KEY)
       return
     }
@@ -52,13 +59,15 @@ export function persistQueryCache(client: QueryClient): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
 
   const save = (): void => {
+    const account = getAccountId()
+    if (!account) return
     const state = dehydrate(client, {
       shouldDehydrateQuery: (query) =>
         query.state.status === 'success' &&
         isPersistable(query.queryKey) &&
         query.state.data !== undefined,
     })
-    void idbSet(STORAGE_KEY, { savedAt: Date.now(), state }).catch(() => undefined)
+    void idbSet(STORAGE_KEY, { account, savedAt: Date.now(), state }).catch(() => undefined)
   }
 
   const unsubscribe = client.getQueryCache().subscribe((event) => {

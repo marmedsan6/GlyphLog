@@ -37,6 +37,9 @@
 | [ADR-029](#adr-029) | Estado de publicación y progreso de la biblioteca | Aceptada | diciembre 2026 |
 | [ADR-030](#adr-030) | Ficha de entrada con datos de catálogo compartidos | Aceptada | diciembre 2026 |
 | [ADR-031](#adr-031) | Conexión opcional con Simkl | Aceptada | diciembre 2026 |
+| [ADR-032](#adr-032) | Web instalable y copia de la biblioteca en el dispositivo | Aceptada | diciembre 2026 |
+| [ADR-033](#adr-033) | Sesión que dura 90 días y token de acceso en memoria | Aceptada | diciembre 2026 |
+| [ADR-034](#adr-034) | Recuperar la cuenta sin correo y cerrar sesiones al momento | Aceptada | diciembre 2026 |
 
 ---
 
@@ -1540,7 +1543,140 @@ búsqueda en la caché necesita `ignoreVary`, porque el servidor manda
 `Vary: Origin` y la petición que guardó el fichero y la que lo busca no llevan las
 mismas cabeceras, así que la copia está pero no se encuentra.
 
-**Lo que falta para que la promesa se cumpla del todo.** Hoy la copia solo sirve a
-quien ya tiene sesión abierta en esa pestaña: al abrir la app instalada de cero, el
-token de `sessionStorage` no está y la pantalla de acceso no funciona sin red. Eso
-lo arregla la sesión duradera de la etapa 4, que va en su propio cambio.
+**La copia tiene dueño.** Se guarda con la cuenta a la que pertenece y solo se lee si
+coincide con la de la sesión recuperada al arrancar (ADR-033); si no, se borra. Vaciarla
+al cerrar sesión no bastaba: una sesión cerrada a distancia (ADR-034) no pasa por ahí, y
+otra pestaña con la sesión anterior podía volver a escribirla.
+
+**Lo que falta para que la promesa se cumpla del todo.** La copia sirve a quien pierde la
+red con la app ya abierta. Al abrirla sin red no se puede renovar la sesión, así que se
+ve la pantalla de acceso y no la biblioteca.
+
+## ADR-033
+
+### Sesión que dura 90 días y token de acceso en memoria
+
+**Estado:** aceptado, diciembre de 2026. **Sustituye a ADR-004** en lo que toca
+al token de acceso.
+
+Hoy la sesión dura 60 minutos y el token vive en `sessionStorage`: cerrar la app
+instalada obligaba a escribir la contraseña otra vez. La etapa 4 la alarga a 90
+días desde el último uso, que es lo que hace usable una app en el móvil.
+
+**Cómo.** Al entrar, el servidor abre una fila en `auth_sessions` y manda el
+token de refresco en una cookie `HttpOnly`, `SameSite=Lax`, `Secure` (salvo en
+desarrollo sobre http) y con `Path=/api/v1/auth`, así que no viaja en el resto de
+la API. El token en claro no se guarda: en la tabla queda su SHA-256. El token de
+acceso sigue siendo un JWT de una hora y ahora vive **solo en memoria**: un F5 lo
+pierde y la app lo recupera al arrancar pidiéndolo con la cookie. Eso es lo que
+sustituye a `sessionStorage`, donde cualquier XSS podía leerlo.
+
+**Rotación y robo.** Cada `/auth/refresh` marca la fila como rotada y crea otra en
+la misma familia (`family_id`), las dos cosas en una sola sentencia: si el INSERT
+fallara después del UPDATE, la familia se quedaría sin ningún token vivo. Si llega
+un token ya rotado, se cierra la familia entera: es la firma de un token copiado.
+La excepción es la ventana de gracia de 60 segundos, porque dos pestañas que
+renuevan a la vez no son un robo (EC-2), y una pestaña en segundo plano puede
+tardar en despertar. Dentro de esa ventana el token rotado sirve para pedir otro:
+es el precio de no cerrarle la sesión al que tiene dos pestañas abiertas. El token
+de la cookie no sirve como `Bearer`, y el 401 se resuelve renovando una vez y
+reintentando; solo si eso falla se cierra la sesión.
+
+**CSRF.** `SameSite=Lax` más una comprobación de `Origin` en los dos endpoints de
+cookie: si el navegador manda un origen que no está en `ALLOWED_ORIGINS`, se
+responde 403. Las herramientas de línea de comandos no mandan `Origin` y siguen
+funcionando con su `Bearer`.
+
+**Cierre de sesión.** `/auth/logout` revoca la familia en la base de datos antes
+de borrar la cookie, así que copiar la cookie no sirve después. Repetirlo no da
+error.
+
+**Limpieza.** Cada renovación deja una fila rotada atrás: una tarea diaria borra
+lo caducado y lo revocado hace más de 120 días.
+
+**Fuera del navegador no cambia nada.** La extensión usa su `device_token`, y la
+CLI y el MCP siguen con el `access_token` del cuerpo de `/auth/login`; el
+`Set-Cookie` extra no les afecta. `web-leptos`, que sigue en piloto, guarda el
+token en `sessionStorage` con otra clave: entrar por la web React no le sirve, y
+tendrá que hacer su propio login cuando se decida si sigue.
+
+**Marcha atrás.** El FastAPI antiguo no tiene `/auth/refresh` ni `/auth/logout`:
+si se vuelve a él con la web nueva, cada renovación da 404 y la sesión se acaba al
+expirar el JWT de 60 minutos. Es una degradación aceptable y solo afecta a quien
+haga el rollback.
+
+**Lo que esto no arregla.** La pantalla de sesiones abiertas con su botón de cerrar a
+distancia (RF-6) llega con ADR-034, y el `Origin` protege de un sitio ajeno, no de un
+XSS en el propio. `/auth/refresh` no tiene cuota por IP: el token tiene
+256 bits y el hash va indexado, así que no es adivinable, pero un flood sin cookie
+es un SELECT barato por petición. Y sin red al arrancar la app no puede saber que
+había sesión: pinta el acceso en vez de la copia sin conexión de la biblioteca,
+que habrá que resolver cuando esa copia tenga su propia ruta.
+
+## ADR-034
+
+### Recuperar la cuenta sin correo y cerrar sesiones al momento
+
+**Estado:** aceptado, diciembre de 2026.
+
+Quien olvidaba la contraseña se quedaba fuera: no había correo de recuperación ni
+ninguna otra llave. Montarlo obliga a elegir quién manda el correo, y eso cuesta o
+depende de un tercero. La salida es un código que se entrega al registrarse y que la
+persona guarda donde quiera.
+
+**Por qué un código y no un correo.** Descartadas dos vías: mandar el enlace desde un
+Gmail personal, que ata la recuperación a una cuenta ajena al proyecto y a sus
+condiciones, y un servicio de correo transaccional con plan gratuito, que trae cuota,
+otra credencial que guardar y un tercero que puede cambiar las reglas. El código no
+cuesta nada, no depende de nadie y no necesita que el correo de la cuenta exista de
+verdad, que hoy nadie comprueba.
+
+**Cómo es el código.** 28 símbolos de base32 de Crockford, sin las letras que se
+confunden al copiar (I, L, O y U), agrupados de cuatro en cuatro con guiones: 140 bits
+de azar. Se acepta en minúsculas, con espacios, sin guiones y con la O, la I o la L
+leídas como su dígito. Sirve una sola vez: al canjearlo se entrega otro y el usado deja
+de valer. En `users.recovery_code_hash` (migración 0006) queda su SHA-256. Aquí basta
+un hash rápido porque nadie elige el código: no hay diccionario que probar contra 140
+bits, y bcrypt, que es caro a propósito, solo se paga cuando el código ya es bueno.
+`/auth/recover` y las dos rutas de contraseña comparten la cuota del login, y un correo
+sin cuenta, una cuenta de Google y un código usado reciben la misma respuesta: desde
+fuera no se puede averiguar qué correos tienen cuenta.
+
+**Cambiar la contraseña cierra lo demás.** Da igual la vía, el código o la contraseña
+actual: la misma transacción revoca las sesiones web y todos los tokens de dispositivo,
+así que la extensión y los asistentes MCP pierden el acceso en ese momento. Al canjear
+el código no queda ninguna sesión viva; al cambiarla con la sesión abierta, solo
+sobrevive la que lo pide.
+
+**Cerrar una sesión vale al momento.** El token de acceso lleva ahora `sid`, la familia
+de `auth_sessions` de la que sale, y cada petición comprueba que esa familia siga
+abierta. Antes, cerrar sesión solo revocaba la cookie y el token seguía valiendo hasta
+una hora, que es justo lo que estorba al cerrar a distancia. Los tokens sin `sid` se
+aceptan: son anteriores al despliegue y caducan solos.
+
+**Ver y cerrar sesiones a distancia.** `GET /auth/sessions` devuelve una fila por
+familia viva, con la fecha de entrada, el último uso, el `User-Agent` y cuál es la que
+pregunta. `DELETE /auth/sessions/{session_id}` cierra una, con el bloqueo de `users` de
+por medio y sin tocar las demás. Solo salen las sesiones web: la extensión y los
+asistentes se revocan desde la lista de dispositivos.
+
+**El orden de los bloqueos.** Lo que cambia credenciales, cierra sesiones o borra la
+cuenta bloquea primero `users` con `FOR UPDATE` y después toca `auth_sessions`. Abrir o
+renovar una sesión toma `FOR KEY SHARE` sobre esa misma fila. Sin ese orden, una
+renovación simultánea podría dejar viva una sesión que se acaba de mandar cerrar.
+
+**Borrar la cuenta.** Primero la base de datos y después los archivos: al revés, un
+fallo a medias dejaría una cuenta viva sin sus portadas. La cascada se lleva lo que
+cuelga de `users`; los archivos se anotan antes de borrar. Para que esa lista esté
+completa, sustituir una portada o borrar su entrada elimina también el archivo. Una portada que también usa
+la entrada de otra persona no se toca, porque el campo es texto libre y sin esa
+comprobación cualquiera podría borrar la de al lado. `ai_calls` conserva el gasto sin
+la persona: la fila se queda con `user_id` a NULL. La limpieza va en su propia tarea,
+así que termina aunque el navegador corte, y lo que falle se anota en el registro.
+
+**Lo que queda fuera.** Si se pierden la contraseña y el código, la cuenta no se
+recupera sola: no hay otra llave, y una cuenta que entra con Google no tiene ninguna de
+las dos. Cambiar la contraseña con la sesión abierta no anula el código, que se renueva
+aparte; el formulario lo avisa. El borrado no pide la contraseña: basta la sesión abierta
+y escribir `BORRAR`. Y las portadas sustituidas antes de este cambio siguen en el disco
+sin dueño conocido: habrá que limpiarlas una vez a mano.

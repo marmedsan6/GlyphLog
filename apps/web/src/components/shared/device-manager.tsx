@@ -123,9 +123,14 @@ export function DeviceManager() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="flex items-center justify-between text-xl">
+        {/* A 360 px el título y el botón no caben en la misma fila: se apilan. */}
+        <CardTitle className="flex flex-col gap-3 text-xl sm:flex-row sm:items-center sm:justify-between">
           <h2>Dispositivos emparejados</h2>
-          <Button onClick={handleGenerateCode} disabled={generateMutation.isPending} size="sm">
+          <Button
+            onClick={handleGenerateCode}
+            disabled={generateMutation.isPending}
+            className="w-full sm:w-auto"
+          >
             {generateMutation.isPending ? 'Generando...' : 'Emparejar nuevo dispositivo'}
           </Button>
         </CardTitle>

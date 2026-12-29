@@ -18,6 +18,7 @@ erDiagram
         UUID id PK
         VARCHAR email UK
         VARCHAR hashed_password "NULL"
+        BYTEA recovery_code_hash "NULL"
         VARCHAR provider
         VARCHAR provider_id "NULL"
         VARCHAR username "NULL"
@@ -25,6 +26,19 @@ erDiagram
         VARCHAR bio "NULL"
         TIMESTAMP created_at
         TIMESTAMP updated_at
+    }
+
+    auth_sessions {
+        UUID id PK
+        UUID user_id FK
+        UUID family_id
+        BYTEA token_hash UK
+        TIMESTAMP created_at
+        TIMESTAMP last_used_at
+        TIMESTAMP expires_at
+        TIMESTAMP rotated_at "NULL"
+        TIMESTAMP revoked_at "NULL"
+        TEXT user_agent "NULL"
     }
 
     entries {
@@ -116,6 +130,7 @@ erDiagram
     users ||--o{ conversations : "chats"
     conversations ||--o{ chat_messages : "mensajes"
     users ||--o{ device_tokens : "empareja"
+    users ||--o{ auth_sessions : "sesiones"
     users ||--o{ ai_usage : "cuota"
     users ||--o{ ai_calls : "gasto"
 ```
@@ -133,6 +148,7 @@ Almacena las cuentas de usuario. Admite registro/login local y login social (Goo
 | `id` | `UUID` | PK | Identificador único del usuario |
 | `email` | `VARCHAR(255)` | NOT NULL, UNIQUE INDEX | Dirección de email, usada como identificador de login |
 | `hashed_password` | `VARCHAR(255)` | NULL | Contraseña hasheada con bcrypt (NULL para usuarios OAuth) |
+| `recovery_code_hash` | `BYTEA` | NULL | SHA-256 del código de recuperación (migración `0006_recovery_code`, ADR-034); NULL si la cuenta no tiene |
 | `provider` | `VARCHAR(20)` | NOT NULL, default `'local'` | Proveedor de identidad: `'local'`, `'google'`, etc. |
 | `provider_id` | `VARCHAR(255)` | NULL | ID único en el proveedor OAuth (`sub` de Google) |
 | `username` | `VARCHAR(20)` | NULL, único case-insensitive | Identidad pública; se guarda en minúsculas |
@@ -261,6 +277,23 @@ Tokens de acceso limitado para dispositivos externos (extensión Chrome y MCP, A
 | `is_revoked` | `BOOLEAN` | NOT NULL | Si fue revocado manualmente |
 | `created_at`, `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Alta y última modificación |
 
+### `auth_sessions`
+
+Sesiones web con token de refresco (migración `0005_auth_sessions`, ADR-033 y ADR-034). Una fila por token emitido; el token en claro no se guarda nunca, solo su SHA-256. Al renovar, la fila queda marcada con `rotated_at` y nace otra con el mismo `family_id`. El `sid` del JWT de acceso es esa familia, y cada petición comprueba que siga abierta.
+
+| Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|
+| `id` | `UUID` | PK | Identificador de la fila |
+| `user_id` | `UUID` | NOT NULL, FK → `users.id` ON DELETE CASCADE | Propietario de la sesión |
+| `family_id` | `UUID` | NOT NULL | Sesión a la que pertenece la fila; sobrevive a las renovaciones |
+| `token_hash` | `BYTEA` | NOT NULL, UNIQUE | SHA-256 del token de refresco (nunca el token plano) |
+| `created_at` | `TIMESTAMPTZ` | NOT NULL, default `clock_timestamp()` | Alta de la fila |
+| `last_used_at` | `TIMESTAMPTZ` | NOT NULL, default `clock_timestamp()` | Último uso |
+| `expires_at` | `TIMESTAMPTZ` | NOT NULL | Caducidad de la fila, 90 días desde que se creó |
+| `rotated_at` | `TIMESTAMPTZ` | NULL | Momento en que se cambió por otra fila; delata la reutilización |
+| `revoked_at` | `TIMESTAMPTZ` | NULL | Sesión cerrada a mano o por seguridad |
+| `user_agent` | `TEXT` | NULL | Cabecera `User-Agent` con la que se abrió |
+
 ### `ai_usage` y `ai_calls`
 
 Control del gasto de GlyphAI (ADR-025).
@@ -338,6 +371,9 @@ Control del gasto de GlyphAI (ADR-025).
 | `device_tokens` | `device_tokens_token_hash_key` | `token_hash` | UNIQUE | Un token por dispositivo |
 | `device_tokens` | `ix_device_tokens_pairing_code` | `pairing_code` | UNIQUE PARTIAL INDEX | Un código de emparejamiento vivo |
 | `device_tokens` | `ix_device_tokens_user_id` | `user_id` | INDEX | Listado de dispositivos |
+| `auth_sessions` | `auth_sessions_token_hash_key` | `token_hash` | UNIQUE | Un token de refresco por fila |
+| `auth_sessions` | `auth_sessions_user_alive` | `user_id` | PARTIAL INDEX | Sesiones vivas de una persona (`revoked_at IS NULL`) |
+| `auth_sessions` | `auth_sessions_family` | `family_id` | INDEX | Renovar y cerrar por familia |
 | `conversations` | `ix_conversations_user_id` | `user_id` | INDEX | Listado de conversaciones |
 | `chat_messages` | `ix_chat_messages_conversation_id` | `conversation_id` | INDEX | Mensajes del hilo |
 | `ai_usage` | `ix_ai_usage_user_id_created_at` | `user_id`, `created_at` | COMPOSITE INDEX | Cuotas por ventana |

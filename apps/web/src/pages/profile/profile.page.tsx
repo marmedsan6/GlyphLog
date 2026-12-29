@@ -14,6 +14,9 @@ import { useToast } from '@/hooks/use-toast'
 import { env } from '@/lib/env'
 import { validateAvatarFile } from '@/utils/avatar-validation'
 import { getApiErrorMessage } from '@/utils/api-errors'
+import { AccountDataCard } from './account-data-card'
+import { SecurityCard } from './security-card'
+import { SessionsCard } from './sessions-card'
 import { SimklCard } from './simkl-card'
 
 export function ProfilePage() {
@@ -248,7 +251,7 @@ export function ProfilePage() {
                   placeholder="Cuéntanos sobre ti..."
                   maxLength={500}
                   rows={4}
-                  className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                 />
                 <p className="text-xs text-muted-foreground">{bio.length}/500</p>
               </div>
@@ -348,6 +351,12 @@ export function ProfilePage() {
       <SimklCard />
 
       <DeviceManager />
+
+      {profile.has_password && <SecurityCard hasRecoveryCode={profile.has_recovery_code} />}
+
+      <SessionsCard />
+
+      <AccountDataCard />
     </div>
   )
 }

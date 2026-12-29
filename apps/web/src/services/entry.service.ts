@@ -1,5 +1,6 @@
 import { apiClient } from '@/lib/api-client'
 import { getAccessToken } from '@/lib/auth-token'
+import { trackExitSave } from '@/lib/exit-saves'
 import { env } from '@/lib/env'
 import type {
   EntryCorrection,
@@ -58,12 +59,13 @@ export async function updateEntry(id: string, body: EntryUpdateBody): Promise<En
 export function updateEntryOnExit(id: string, body: EntryUpdateBody): void {
   const token = getAccessToken()
   if (!token) return
-  void fetch(`${env.apiUrl}/entries/${id}`, {
+  const save = fetch(`${env.apiUrl}/entries/${id}`, {
     method: 'PUT',
     keepalive: true,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body: JSON.stringify(body),
-  }).catch(() => undefined)
+  })
+  trackExitSave(save)
 }
 
 export async function correctEntry(id: string, data: EntryCorrection): Promise<EntryResponse> {

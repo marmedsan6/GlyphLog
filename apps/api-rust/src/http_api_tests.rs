@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, http::HeaderValue, routing::get};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -26,8 +26,14 @@ mod details;
 #[path = "http_account_tests.rs"]
 mod account;
 
+#[path = "http_credentials_tests.rs"]
+mod credentials;
+
 #[path = "http_ai_tests.rs"]
 mod ai;
+
+#[path = "http_session_tests.rs"]
+mod sessions;
 
 const KEY: &str = "glyphlog-testing-only-secret-no-production";
 
@@ -67,8 +73,13 @@ impl Api {
     }
 
     async fn with(account: AccountConfig) -> Self {
+        Self::with_origins(account, vec![]).await
+    }
+
+    /// Igual que `with`, pero declarando orígenes permitidos.
+    async fn with_origins(account: AccountConfig, origins: Vec<HeaderValue>) -> Self {
         let db = database().await;
-        let app = router_with_account_config(db.clone(), KEY, Algorithm::HS256, vec![], account);
+        let app = router_with_account_config(db.clone(), KEY, Algorithm::HS256, origins, account);
         Self {
             url: serve(app).await,
             db,
@@ -226,6 +237,16 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::GET, &format!("{entry}/progress/history"), Web),
         route(Method::GET, "/api/v1/users/me", Assistant),
         route(Method::PATCH, "/api/v1/users/me", Web),
+        route(Method::DELETE, "/api/v1/users/me", Web),
+        route(Method::GET, "/api/v1/users/me/export", Web),
+        route(Method::PUT, "/api/v1/users/me/password", Web),
+        route(Method::POST, "/api/v1/users/me/recovery-code", Web),
+        route(Method::GET, "/api/v1/auth/sessions", Web),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/auth/sessions/{SOME_ID}"),
+            Web,
+        ),
         route(Method::POST, "/api/v1/users/me/avatar", Web),
         route(Method::DELETE, "/api/v1/users/me/avatar", Web),
         route(Method::GET, "/api/v1/stats/overview", AnyDevice),
