@@ -8,7 +8,7 @@ use uuid::Uuid;
 use crate::{
     auth::{self, JwtVerifier},
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, PROGRESS_LIMIT, unit_label},
-    cover::PendingCover,
+    cover::{self, PendingCover},
     entry_repository::{self, Entry, EntryType, ExternalSource},
     entry_service::{self, ProgressChange},
     error::ApiError,
@@ -133,8 +133,16 @@ pub(crate) async fn update_entry(
     let mut tx = pool.begin().await?;
     let user = auth::authenticate_assistant(&mut tx, jwt, token).await?;
     let (entry_id, data) = request?;
+    let previous_cover = if data.cover_image.is_some() {
+        entry_repository::lock_owned(&mut tx, entry_id, user.id)
+            .await?
+            .and_then(|entry| entry.cover_image)
+    } else {
+        None
+    };
     let entry = update_owned(&mut tx, user.id, user.source, entry_id, data).await?;
     tx.commit().await?;
+    cover::discard(pool, previous_cover).await;
     Ok(entry)
 }
 
@@ -240,10 +248,11 @@ pub(crate) async fn delete_entry(
 ) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
     let user_id = auth::authenticate_assistant(&mut tx, jwt, token).await?.id;
-    if !entry_repository::delete_owned(&mut tx, entry_id?, user_id).await? {
-        return Err(ApiError::NotFound);
-    }
+    let cover = entry_repository::delete_owned(&mut tx, entry_id?, user_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
     tx.commit().await?;
+    cover::discard(pool, cover).await;
     Ok(())
 }
 

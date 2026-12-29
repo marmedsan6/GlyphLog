@@ -48,13 +48,15 @@ test.describe('Register Page', () => {
     await expect(registerPage.errorMessage).toContainText(/no coinciden/i);
   });
 
-  test('should register successfully with valid data and land on the homepage', async ({ page }) => {
+  test('should show the recovery code after registering and then land on the homepage', async ({ page }) => {
     // ARRANGE
     const email = testEmail();
     const password = 'TestPass123!';
 
     // ACT
     await registerPage.register(email, password);
+    await expect(registerPage.recoveryCode).toHaveText(/^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/);
+    await registerPage.confirmRecoveryCode();
 
     // ASSERT
     await expect(page).toHaveURL('/');

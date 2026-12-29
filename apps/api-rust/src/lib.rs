@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+mod account_data_repository;
+mod account_data_service;
 mod account_input;
 mod account_service;
 mod ai_quota;
@@ -52,6 +54,7 @@ mod progress_history_repository;
 mod proxy_headers;
 mod rate_limit;
 mod recommendation_service;
+mod recovery_service;
 mod season;
 mod session_repository;
 mod session_service;

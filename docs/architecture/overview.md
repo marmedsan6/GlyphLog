@@ -68,7 +68,7 @@ sequenceDiagram
     API->>DB: SELECT user WHERE email = ?
     DB-->>API: User row
     API-->>SPA: 200 OK { access_token }
-    SPA->>SPA: Guarda token en sessionStorage
+    SPA->>SPA: Guarda el token en memoria y lo renueva con la cookie (ADR-033)
 
     Note over Usuario, DB: Flujo: Crear entrada
     Usuario->>SPA: Rellena formulario nueva entrada

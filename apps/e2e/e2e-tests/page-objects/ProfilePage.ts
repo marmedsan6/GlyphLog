@@ -85,6 +85,21 @@ export class ProfilePage extends AppLayout {
     return this.page.getByRole('button', { name: 'Aplicar recorte' });
   }
 
+  // --- Cuenta ---
+
+  /** Navegadores con la sesión abierta, uno por fila. */
+  get sessions() {
+    return this.page.getByRole('listitem').filter({ hasText: /Esta sesión|Último uso/ });
+  }
+
+  closeSessionButton(client: string) {
+    return this.page.getByRole('button', { name: `Cerrar la sesión de ${client}` });
+  }
+
+  get exportButton() {
+    return this.page.getByRole('button', { name: 'Descargar mis datos' });
+  }
+
   // --- Actions ---
 
   async navigate() {
@@ -109,5 +124,19 @@ export class ProfilePage extends AppLayout {
 
   async cancel() {
     await this.cancelButton.click();
+  }
+
+  async changePassword(current: string, next: string) {
+    await this.page.getByRole('button', { name: 'Cambiar contraseña' }).click();
+    await this.page.getByLabel('Contraseña actual').fill(current);
+    await this.page.getByLabel('Contraseña nueva', { exact: true }).fill(next);
+    await this.page.getByLabel('Repite la contraseña nueva').fill(next);
+    await this.page.getByRole('button', { name: 'Guardar contraseña' }).click();
+  }
+
+  async deleteAccount(confirmation: string) {
+    await this.page.getByRole('button', { name: 'Borrar mi cuenta' }).click();
+    await this.page.getByLabel('Escribe BORRAR para confirmar').fill(confirmation);
+    await this.page.getByRole('button', { name: 'Borrar cuenta' }).click();
   }
 }

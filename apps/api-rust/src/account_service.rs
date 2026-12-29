@@ -12,6 +12,7 @@ use crate::{
     error::ApiError,
     google_auth::{GoogleVerifier, INVALID_GOOGLE_TOKEN},
     rate_limit::RateLimiter,
+    recovery_service,
 };
 
 const DUPLICATE_EMAIL: &str = "Ya existe una cuenta con este email";
@@ -38,6 +39,10 @@ pub(crate) struct RegisterResponse {
     user: UserResponse,
     #[serde(flatten)]
     token: TokenResponse,
+    /// Código de recuperación. Solo al registrarse con contraseña, y solo esta vez.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    recovery_code: Option<String>,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -46,15 +51,11 @@ struct UserResponse {
     email: String,
 }
 
-impl RegisterResponse {
-    pub(crate) fn user_id(&self) -> Uuid {
-        self.user.id
-    }
-}
-
 #[derive(Serialize)]
 struct Claims {
     sub: Uuid,
+    /// Sesión de la que sale: al cerrarla, el token deja de valer.
+    sid: Uuid,
     exp: i64,
     iat: i64,
 }
@@ -78,78 +79,65 @@ impl AccountService {
         &self,
         pool: &PgPool,
         credentials: Credentials,
-    ) -> Result<RegisterResponse, ApiError> {
+    ) -> Result<(Account, String), ApiError> {
         if auth_repository::account_by_email(pool, &credentials.email)
             .await?
             .is_some()
         {
             return Err(ApiError::Conflict(DUPLICATE_EMAIL));
         }
-        // bcrypt ocupa CPU. spawn_blocking permite seguir atendiendo I/O durante el hash.
-        let hash = tokio::task::spawn_blocking(move || {
-            bcrypt::hash(bcrypt_bytes(&credentials.password), bcrypt::DEFAULT_COST)
-        })
+        let hash = hash_password(credentials.password).await?;
+        let (code, code_hash) = recovery_service::new_code()?;
+        let user = auth_repository::insert_account(
+            pool,
+            &credentials.email,
+            Some(&hash),
+            "local",
+            None,
+            Some(&code_hash),
+        )
         .await
-        .map_err(|_| ApiError::Internal)?
-        .map_err(|_| ApiError::Internal)?;
-        let user =
-            auth_repository::insert_account(pool, &credentials.email, Some(&hash), "local", None)
-                .await
-                .map_err(|error| map_integrity(error, false))?;
-        self.register_response(user)
+        .map_err(|error| map_integrity(error, false))?;
+        Ok((user, code))
     }
 
-    /// Devuelve el token de acceso y el id de la persona, que la ruta necesita
-    /// para abrir la sesión con cookie de refresco.
+    /// Devuelve la cuenta con el hash que se ha comprobado: la sesión solo se abre si
+    /// la contraseña sigue siendo esa.
     pub(crate) async fn login(
         &self,
         pool: &PgPool,
         credentials: Credentials,
-    ) -> Result<(TokenResponse, Uuid), ApiError> {
+    ) -> Result<Account, ApiError> {
         let user = auth_repository::account_by_email(pool, &credentials.email).await?;
         let hash = user.as_ref().and_then(|user| user.hashed_password.clone());
         let has_password = hash.is_some();
         // Mismo trabajo de bcrypt para una cuenta inexistente o sin contraseña.
-        let verified = tokio::task::spawn_blocking(move || {
-            bcrypt::verify(
-                bcrypt_bytes(&credentials.password),
-                hash.as_deref().unwrap_or(DUMMY_HASH),
-            )
-        })
-        .await
-        .map_err(|_| ApiError::Internal)?
-        .map_err(|_| ApiError::Internal)?;
-        let user = user
-            .filter(|_| has_password && verified)
-            .ok_or(WRONG_CREDENTIALS)?;
-        Ok((self.issue_token(user.id)?, user.id))
+        let hash = hash.unwrap_or_else(|| DUMMY_HASH.to_owned());
+        let verified = verify_password(credentials.password, hash).await?;
+        user.filter(|_| has_password && verified)
+            .ok_or(WRONG_CREDENTIALS)
     }
 
-    pub(crate) async fn google(
-        &self,
-        pool: &PgPool,
-        token: &str,
-    ) -> Result<RegisterResponse, ApiError> {
+    pub(crate) async fn google(&self, pool: &PgPool, token: &str) -> Result<Account, ApiError> {
         let identity = self.google.verify(token).await?;
         let email = normalize_email(&identity.email).ok_or(INVALID_GOOGLE_TOKEN)?;
         // El email se lee antes que la identidad: si otra petición crea esta misma cuenta
         // entre las dos lecturas, la segunda la encuentra.
         let same_email = auth_repository::account_by_email(pool, &email).await?;
         if let Some(user) = auth_repository::google_account(pool, &identity.sub).await? {
-            return self.register_response(user);
+            return Ok(user);
         }
         if let Some(user) = same_email {
             return Err(google_email_conflict(&user));
         }
-        match auth_repository::insert_account(pool, &email, None, "google", Some(&identity.sub))
-            .await
-        {
-            Ok(user) => self.register_response(user),
+        let sub = Some(identity.sub.as_str());
+        match auth_repository::insert_account(pool, &email, None, "google", sub, None).await {
+            Ok(user) => Ok(user),
             Err(error) if duplicate_email(&error) => {
                 // El INSERT falló en su propia transacción. La consulta puede leer al ganador,
                 // que puede ser otra petición de la misma persona (un doble clic).
                 if let Some(user) = auth_repository::google_account(pool, &identity.sub).await? {
-                    return self.register_response(user);
+                    return Ok(user);
                 }
                 let user = auth_repository::account_by_email(pool, &email)
                     .await?
@@ -162,23 +150,37 @@ impl AccountService {
         }
     }
 
-    fn register_response(&self, user: Account) -> Result<RegisterResponse, ApiError> {
-        let token = self.issue_token(user.id)?;
+    pub(crate) fn register_response(
+        &self,
+        user: Account,
+        session: Uuid,
+        recovery_code: Option<String>,
+    ) -> Result<RegisterResponse, ApiError> {
+        let token = self.issue_token(user.id, session)?;
         let user = UserResponse {
             id: user.id,
             email: user.email,
         };
-        Ok(RegisterResponse { user, token })
+        Ok(RegisterResponse {
+            user,
+            token,
+            recovery_code,
+        })
     }
 
-    pub(crate) fn issue_token(&self, id: Uuid) -> Result<TokenResponse, ApiError> {
+    pub(crate) fn issue_token(&self, id: Uuid, session: Uuid) -> Result<TokenResponse, ApiError> {
         let iat = Utc::now().timestamp();
         let exp = self
             .expiry_minutes
             .checked_mul(60)
             .and_then(|seconds| iat.checked_add(seconds))
             .ok_or(ApiError::Internal)?;
-        let claims = Claims { sub: id, exp, iat };
+        let claims = Claims {
+            sub: id,
+            sid: session,
+            exp,
+            iat,
+        };
         let access_token = encode(&Header::new(self.algorithm), &claims, &self.key)
             .map_err(|_| ApiError::Internal)?;
         Ok(TokenResponse {
@@ -186,6 +188,21 @@ impl AccountService {
             token_type: "bearer",
         })
     }
+}
+
+// bcrypt ocupa CPU. spawn_blocking permite seguir atendiendo I/O durante el hash.
+pub(crate) async fn hash_password(password: String) -> Result<String, ApiError> {
+    tokio::task::spawn_blocking(move || bcrypt::hash(bcrypt_bytes(&password), bcrypt::DEFAULT_COST))
+        .await
+        .map_err(|_| ApiError::Internal)?
+        .map_err(|_| ApiError::Internal)
+}
+
+pub(crate) async fn verify_password(password: String, hash: String) -> Result<bool, ApiError> {
+    tokio::task::spawn_blocking(move || bcrypt::verify(bcrypt_bytes(&password), &hash))
+        .await
+        .map_err(|_| ApiError::Internal)?
+        .map_err(|_| ApiError::Internal)
 }
 
 fn bcrypt_bytes(password: &str) -> &[u8] {

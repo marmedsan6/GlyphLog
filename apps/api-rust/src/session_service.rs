@@ -13,11 +13,17 @@
 //!    porque dos pestañas que renuevan a la vez no son un robo (EC-2).
 
 use chrono::{DateTime, TimeDelta, Utc};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{error::ApiError, session_repository};
+use crate::{
+    auth::{self, JwtVerifier},
+    auth_repository,
+    error::ApiError,
+    session_repository::{self, SessionRow},
+};
 
 pub(crate) struct SessionConfig {
     /// La cookie lleva `Secure`. Se apaga solo en desarrollo sobre http.
@@ -48,10 +54,29 @@ pub(crate) struct SessionService {
     grace: TimeDelta,
 }
 
-/// Lo que el servidor devuelve tras renovar: el token nuevo y de quién es.
-pub(crate) struct Rotated {
+/// Una sesión abierta o renovada: el token de refresco, de quién es y qué sesión es.
+pub(crate) struct Opened {
     pub(crate) token: String,
     pub(crate) user_id: Uuid,
+    pub(crate) session_id: Uuid,
+}
+
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = SessionListResponse)]
+pub(crate) struct SessionList {
+    sessions: Vec<SessionResponse>,
+}
+
+#[derive(utoipa::ToSchema, Serialize)]
+struct SessionResponse {
+    id: Uuid,
+    /// Cabecera `User-Agent` del navegador, tal como llegó.
+    #[schema(required)]
+    user_agent: Option<String>,
+    created_at: DateTime<Utc>,
+    last_used_at: DateTime<Utc>,
+    /// Es la sesión que hace la petición.
+    current: bool,
 }
 
 impl SessionService {
@@ -71,27 +96,39 @@ impl SessionService {
         self.ttl.num_seconds()
     }
 
-    /// Abre una sesión nueva y devuelve el token de refresco en claro.
+    /// Abre una sesión nueva y devuelve el token de refresco en claro. `password` es el
+    /// hash con el que se ha entrado: si cambió mientras tanto, no se abre.
     pub(crate) async fn start(
         &self,
         pool: &PgPool,
         user_id: Uuid,
+        password: Option<&str>,
         user_agent: Option<&str>,
-    ) -> Result<String, ApiError> {
+    ) -> Result<Opened, ApiError> {
         let now = Utc::now();
         let token = refresh_token()?;
         let id = Uuid::new_v4();
-        session_repository::insert(
-            pool,
+        let opened = session_repository::insert(
+            &mut *pool.acquire().await?,
             id,
             user_id,
             id,
             &hash_token(&token),
             now + self.ttl,
             user_agent,
+            password,
         )
         .await?;
-        Ok(token)
+        if !opened {
+            return Err(ApiError::Unauthorized(
+                "Los datos de acceso acaban de cambiar. Vuelve a entrar.",
+            ));
+        }
+        Ok(Opened {
+            token,
+            user_id,
+            session_id: id,
+        })
     }
 
     /// Renueva la sesión a partir del token que llega en la cookie.
@@ -100,7 +137,7 @@ impl SessionService {
         pool: &PgPool,
         presented: &str,
         user_agent: Option<&str>,
-    ) -> Result<Rotated, ApiError> {
+    ) -> Result<Opened, ApiError> {
         let now = Utc::now();
         let hash = hash_token(presented);
         let row = session_repository::by_hash(pool, &hash)
@@ -118,9 +155,7 @@ impl SessionService {
             return Err(expired_session());
         }
         if let Some(rotated_at) = row.rotated_at {
-            return self
-                .replay(pool, row.family_id, rotated_at, now, user_agent)
-                .await;
+            return self.replay(pool, &row, rotated_at, now, user_agent).await;
         }
 
         // Solo quien consigue marcar la rotación se queda con el relevo: dos
@@ -128,8 +163,12 @@ impl SessionService {
         // guarda en la misma sentencia, así que no hay hueco entre marcar y
         // insertar.
         let token = refresh_token()?;
+        let mut tx = pool.begin().await?;
+        if !session_repository::hold_user(&mut tx, row.user_id).await? {
+            return Err(expired_session());
+        }
         let rotated = session_repository::rotate(
-            pool,
+            &mut tx,
             row.id,
             &hash,
             Uuid::new_v4(),
@@ -139,54 +178,30 @@ impl SessionService {
             user_agent,
         )
         .await?;
+        tx.commit().await?;
         if !rotated {
             let again = session_repository::by_hash(pool, &hash)
                 .await?
                 .ok_or(expired_session())?;
             return match again.rotated_at {
-                Some(rotated_at) => {
-                    self.replay(pool, again.family_id, rotated_at, now, user_agent)
-                        .await
-                }
+                Some(rotated_at) => self.replay(pool, &again, rotated_at, now, user_agent).await,
                 None => Err(expired_session()),
             };
         }
 
-        Ok(Rotated {
+        Ok(Opened {
             token,
             user_id: row.user_id,
+            session_id: row.family_id,
         })
     }
 
     /// Cierra la sesión del token presentado. Repetirlo no es un error.
     pub(crate) async fn end(&self, pool: &PgPool, presented: &str) -> Result<(), ApiError> {
-        let now = Utc::now();
         if let Some(row) = session_repository::by_hash(pool, &hash_token(presented)).await? {
-            session_repository::revoke_family(pool, row.family_id, now).await?;
+            close(pool, row.user_id, row.family_id).await?;
         }
         Ok(())
-    }
-
-    async fn grow(
-        &self,
-        pool: &PgPool,
-        user_id: Uuid,
-        family_id: Uuid,
-        now: DateTime<Utc>,
-        user_agent: Option<&str>,
-    ) -> Result<String, ApiError> {
-        let token = refresh_token()?;
-        session_repository::insert(
-            pool,
-            Uuid::new_v4(),
-            user_id,
-            family_id,
-            &hash_token(&token),
-            now + self.ttl,
-            user_agent,
-        )
-        .await?;
-        Ok(token)
     }
 
     /// Llega un token ya rotado. Dentro de la ventana de gracia se reparte otro
@@ -194,27 +209,89 @@ impl SessionService {
     async fn replay(
         &self,
         pool: &PgPool,
-        family_id: Uuid,
+        used: &SessionRow,
         rotated_at: DateTime<Utc>,
         now: DateTime<Utc>,
         user_agent: Option<&str>,
-    ) -> Result<Rotated, ApiError> {
+    ) -> Result<Opened, ApiError> {
         if now - rotated_at > self.grace {
-            session_repository::revoke_family(pool, family_id, now).await?;
+            close(pool, used.user_id, used.family_id).await?;
             return Err(ApiError::Unauthorized(
                 "La sesión se cerró por seguridad. Vuelve a entrar.",
             ));
         }
-        let row = session_repository::alive_in_family(pool, family_id)
+        // Bloquear, mirar e insertar en la misma transacción: si no, alguien podría cerrar
+        // la sesión justo después de mirarla y el token nuevo nacería ya fuera de control.
+        let mut tx = pool.begin().await?;
+        if !session_repository::hold_user(&mut tx, used.user_id).await? {
+            return Err(expired_session());
+        }
+        session_repository::alive_in_family(&mut tx, used.family_id)
             .await?
             .ok_or(expired_session())?;
-        let token = self
-            .grow(pool, row.user_id, family_id, now, user_agent)
-            .await?;
-        Ok(Rotated {
+        let token = refresh_token()?;
+        session_repository::insert(
+            &mut tx,
+            Uuid::new_v4(),
+            used.user_id,
+            used.family_id,
+            &hash_token(&token),
+            now + self.ttl,
+            user_agent,
+            None,
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Opened {
             token,
-            user_id: row.user_id,
+            user_id: used.user_id,
+            session_id: used.family_id,
         })
+    }
+}
+
+/// Cierra una sesión. `false` si no es de esa persona o ya estaba cerrada.
+async fn close(pool: &PgPool, user: Uuid, session: Uuid) -> Result<bool, ApiError> {
+    let mut tx = pool.begin().await?;
+    auth_repository::lock_user(&mut tx, user).await?;
+    let closed = session_repository::revoke_family(&mut tx, user, session).await?;
+    tx.commit().await?;
+    Ok(closed)
+}
+
+pub(crate) async fn list(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<SessionList, ApiError> {
+    let mut db = pool.acquire().await?;
+    let asking = auth::authenticate_session(&mut db, jwt, token).await?;
+    let sessions = session_repository::open_sessions(&mut db, asking.user_id)
+        .await?
+        .into_iter()
+        .map(|session| SessionResponse {
+            current: Some(session.id) == asking.session_id,
+            id: session.id,
+            user_agent: session.user_agent,
+            created_at: session.created_at,
+            last_used_at: session.last_used_at,
+        })
+        .collect();
+    Ok(SessionList { sessions })
+}
+
+/// Cierra a distancia una sesión propia (RF-6).
+pub(crate) async fn revoke(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    session: Result<Uuid, ApiError>,
+) -> Result<(), ApiError> {
+    let user = auth::authenticate_jwt(&mut *pool.acquire().await?, jwt, token).await?;
+    if close(pool, user, session?).await? {
+        Ok(())
+    } else {
+        Err(ApiError::Missing("Sesión no encontrada"))
     }
 }
 

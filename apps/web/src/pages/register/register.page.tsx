@@ -9,7 +9,9 @@ import { useAuth } from '@/hooks/useAuth'
 import { registerUser } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
+import { RecoveryCode } from '@/components/shared/recovery-code'
 import { env } from '@/lib/env'
+import { newPasswordError } from '@/utils/new-password'
 
 export function RegisterPage() {
   const navigate = useNavigate()
@@ -19,22 +21,16 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
   const showGoogleButton = Boolean(env.googleClientId)
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
 
-    if (password.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres')
-      return
-    }
-    if (password.length > 128) {
-      setError('La contraseña no puede superar los 128 caracteres')
-      return
-    }
-    if (password !== confirmPassword) {
-      setError('Las contraseñas no coinciden')
+    const invalid = newPasswordError(password, confirmPassword)
+    if (invalid) {
+      setError(invalid)
       return
     }
 
@@ -42,7 +38,8 @@ export function RegisterPage() {
     try {
       const response = await registerUser({ email, password })
       login(response.access_token)
-      navigate('/')
+      if (response.recovery_code) setRecoveryCode(response.recovery_code)
+      else navigate('/')
     } catch (err) {
       if (isAxiosError(err) && err.response?.data?.detail) {
         setError(err.response.data.detail)
@@ -52,6 +49,30 @@ export function RegisterPage() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  if (recoveryCode) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
+        <Card className="w-full max-w-sm border-border/90 shadow-card">
+          <CardHeader className="items-center text-center">
+            <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight">
+              Guarda este código
+            </h1>
+            <p role="status" className="text-sm text-muted-foreground">
+              Tu cuenta ya está creada.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <RecoveryCode
+              code={recoveryCode}
+              doneLabel="Entrar en GlyphLog"
+              onDone={() => navigate('/')}
+            />
+          </CardContent>
+        </Card>
+      </main>
+    )
   }
 
   return (

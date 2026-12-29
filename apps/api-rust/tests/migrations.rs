@@ -140,7 +140,8 @@ async fn adoption_preserves_rows_and_alembic_revision() {
         )
         .await
         .unwrap();
-        let row = "SELECT row_to_json(u)::text, xmin::text FROM users u";
+        // La columna que añade la 0006 no cuenta: lo que se comprueba es lo que ya había.
+        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash')::text, xmin::text FROM users u";
         let before: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
         success(command(url, "--migrate").output().unwrap());
         let after: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
@@ -287,6 +288,8 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
+        success(command(url, "--migrate-revert").output().unwrap());
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5]);
         // La 0005 solo añade la tabla de sesiones: se baja sin condiciones.
         success(command(url, "--migrate-revert").output().unwrap());
