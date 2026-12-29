@@ -20,7 +20,7 @@ roles y permisos de la API aplican exactamente igual.
 | `delete_entry`    | Elimina una entrada                                                      |
 | `update_progress` | Registra progreso (episodios/capítulos/horas) y opcionalmente completa   |
 | `stats_overview`  | Métricas del dashboard                                                   |
-| `search_catalog`  | Busca en AniList / IGDB / HowLongToBeat                                  |
+| `search_catalog`  | Busca en AniList / IGDB                                           |
 | `game_playtime`   | Horas aproximadas de un juego                                            |
 
 ## Uso local (stdio) — recomendado para un usuario

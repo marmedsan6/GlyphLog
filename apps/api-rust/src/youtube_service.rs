@@ -11,6 +11,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    ai_quota::{self, RequestBudget},
     collection::repr,
     entry_repository::{self, EntryType},
     error::ApiError,
@@ -133,6 +134,7 @@ pub(crate) async fn analyze(
     user: Uuid,
     channels: Vec<String>,
 ) -> Result<Response, ApiError> {
+    let usage = ai_quota::count_youtube(db, user).await?;
     let mut analyzed = 0;
     let mut videos = Vec::new();
     for channel in channels {
@@ -169,7 +171,16 @@ pub(crate) async fn analyze(
                 video.id
             );
         }
-        let mentions = mentions(llm, &text).await;
+        let mentions = mentions(
+            llm,
+            &text,
+            &mut RequestBudget::new(db, user, ai_quota::YOUTUBE).already_counted(),
+        )
+        .await;
+        if matches!(mentions, Err(ApiError::GlyphAiPaused)) {
+            ai_quota::refund(db, usage).await?;
+        }
+        let mentions = mentions?;
         if !mentions.is_empty() {
             let titles = entry_repository::youtube_collection_titles(db, user)
                 .await
@@ -213,12 +224,19 @@ struct Mention {
     opinion: String,
 }
 
-async fn mentions(llm: &JsonLlm, videos: &str) -> Vec<Mention> {
-    let result = llm.invoke_json(&prompt(videos), 0.3, Some(SYSTEM)).await;
-    match result {
+async fn mentions(
+    llm: &JsonLlm,
+    videos: &str,
+    budget: &mut RequestBudget,
+) -> Result<Vec<Mention>, ApiError> {
+    let result = llm
+        .invoke_json(budget, &prompt(videos), 0.3, Some(SYSTEM))
+        .await;
+    Ok(match result {
+        Err(crate::llm::LlmError::Quota(error)) => return Err(error),
         Ok(Value::Array(items)) => items.into_iter().filter_map(Mention::parse).collect(),
         _ => Vec::new(),
-    }
+    })
 }
 
 impl Mention {

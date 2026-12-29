@@ -164,8 +164,8 @@ export function ProgressConfigSelector({
               >
                 {progressTotalSource === 'manual'
                   ? 'Manual'
-                  : progressTotalSource === 'HLTB'
-                    ? `Sugerido: ${progressTotal} h (HLTB)`
+                  : progressTotalSource === 'IGDB'
+                    ? `Sugerido: ${progressTotal} h (IGDB)`
                     : `Sugerido: ${progressTotal} (AniList)`}
               </Badge>
             )}

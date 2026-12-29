@@ -48,7 +48,7 @@ export function ExternalSearchAutocomplete({
   const dropdownRef = useRef<HTMLDivElement>(null)
   const [selectedItem, setSelectedItem] = useState<ExternalSearchResult | null>(null)
 
-  // Lazy fetch del playtime de HLTB: solo cuando el usuario selecciona un juego.
+  // Lazy fetch del playtime de IGDB: solo cuando el usuario selecciona un juego.
   const [pendingGameTitle, setPendingGameTitle] = useState<string | null>(null)
   const { data: gamePlaytime, isLoading: isGamePlaytimeLoading } =
     useGetGamePlaytime(pendingGameTitle)
@@ -64,13 +64,13 @@ export function ExternalSearchAutocomplete({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [])
 
-  // Aplicar playtime de HLTB cuando llegue el detalle del juego seleccionado.
+  // Aplicar playtime de IGDB cuando llegue el detalle del juego seleccionado.
   useEffect(() => {
     if (!pendingGameTitle || !gamePlaytime) return
 
     if (gamePlaytime.playtime_hours != null) {
       setValue('progress_total', String(gamePlaytime.playtime_hours), { shouldValidate: true })
-      onProgressTotalSource?.('HLTB')
+      onProgressTotalSource?.('IGDB')
     }
 
     setPendingGameTitle(null)
@@ -97,7 +97,7 @@ export function ExternalSearchAutocomplete({
 
   function applyProgressTotal(item: ExternalSearchResult) {
     if (item.type === 'game') {
-      // Los juegos no traen playtime en el listado de IGDB; lo pedimos lazy a HLTB.
+      // Los juegos no traen playtime en el listado de búsqueda; el tiempo se pide lazy a IGDB.
       if (item.title) {
         setPendingGameTitle(item.title)
       }

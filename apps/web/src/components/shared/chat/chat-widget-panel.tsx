@@ -1,3 +1,4 @@
+import { GlyphAiError } from '@/components/shared/glyphai-error'
 import { useEffect, useRef } from 'react'
 import { Bot } from 'lucide-react'
 import { useAIChat } from '@/hooks/useAIChat'
@@ -5,7 +6,7 @@ import { ChatInput } from './chat-input'
 import { ChatMessage } from './chat-message'
 
 export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
-  const { messages, input, setInput, isStreaming, error, sendMessage, decideProposal } =
+  const { messages, input, setInput, isStreaming, error, paused, sendMessage, decideProposal } =
     useAIChat()
   const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -44,7 +45,7 @@ export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
         ))}
         {error && (
           <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
-            {error}
+            <GlyphAiError message={error} paused={paused} />
           </p>
         )}
       </div>

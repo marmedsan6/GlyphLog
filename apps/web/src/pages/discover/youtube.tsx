@@ -5,6 +5,7 @@
  * para descubrir nuevos animes, mangas y juegos recomendados.
  */
 
+import { GlyphAiError } from '@/components/shared/glyphai-error'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -14,6 +15,7 @@ import { YoutubeSuggestionCard } from '@/components/youtube/youtube-suggestion-c
 import { AnalysisMetadataPanel } from '@/components/youtube/analysis-metadata'
 import { useYoutubeChannels } from '@/hooks/useYoutubeChannels'
 import { useAnalyzeChannels } from '@/hooks/useAnalyzeChannels'
+import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
 
 export function YoutubeDiscoveryPage() {
   const { channels } = useYoutubeChannels()
@@ -109,9 +111,13 @@ export function YoutubeDiscoveryPage() {
           {analyzeMutation.isError && (
             <Alert variant="destructive">
               <AlertDescription>
-                {analyzeMutation.error instanceof Error
-                  ? analyzeMutation.error.message
-                  : 'Error al analizar canales. Verifica las URLs e inténtalo de nuevo.'}
+                <GlyphAiError
+                  message={getApiErrorMessage(
+                    analyzeMutation.error,
+                    'Error al analizar canales. Verifica las URLs e inténtalo de nuevo.'
+                  )}
+                  paused={isGlyphAiPaused(analyzeMutation.error)}
+                />
               </AlertDescription>
             </Alert>
           )}

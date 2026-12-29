@@ -10,6 +10,7 @@ use std::{cmp::Reverse, collections::HashMap, fmt::Write};
 use uuid::Uuid;
 
 use crate::{
+    ai_quota::{self, RequestBudget},
     entry_repository::{self, EntryStatus, EntryType},
     error::ApiError,
     external_search::ExternalSearchService,
@@ -275,7 +276,12 @@ pub(crate) async fn generate(
     }
     let prompt = prompt(&request, &metadata, &formatted, average);
     let result = llm
-        .invoke_json(&prompt, 0.8, Some(SYSTEM))
+        .invoke_json(
+            &mut RequestBudget::new(db, user_id, ai_quota::RECOMMENDATIONS),
+            &prompt,
+            0.8,
+            Some(SYSTEM),
+        )
         .await
         .map_err(map_llm_error)?;
     let mut recommendations = result
@@ -379,6 +385,7 @@ fn unexpected_response() -> ApiError {
 
 fn map_llm_error(error: LlmError) -> ApiError {
     let detail = match error {
+        LlmError::Quota(error) => return error,
         LlmError::BedrockService(code) => match code.as_str() {
             "ThrottlingException" | "ProvisionedThroughputExceededException" | "ServiceUnavailable"
             | "TooManyRequestsException" | "SlowDown" =>

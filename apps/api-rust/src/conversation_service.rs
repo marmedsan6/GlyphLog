@@ -41,7 +41,7 @@ pub(crate) struct Detail {
     messages: Vec<Message>,
 }
 
-async fn find(db: &PgPool, user: Uuid, id: Uuid) -> Result<Conversation, ApiError> {
+pub(crate) async fn find(db: &PgPool, user: Uuid, id: Uuid) -> Result<Conversation, ApiError> {
     conversation_repository::find(db, user, id)
         .await?
         .ok_or(NOT_FOUND)

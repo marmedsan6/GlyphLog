@@ -39,7 +39,7 @@ describe('useGetGamePlaytime', () => {
   })
 
   it('exposes error state when the service fails', async () => {
-    mockGetGamePlaytime.mockRejectedValue(new Error('HLTB unavailable'))
+    mockGetGamePlaytime.mockRejectedValue(new Error('IGDB unavailable'))
 
     const { result } = renderHook(() => useGetGamePlaytime('Witcher 3'), {
       wrapper: TestQueryProvider,
@@ -49,7 +49,7 @@ describe('useGetGamePlaytime', () => {
     expect(result.current.error).toBeInstanceOf(Error)
   })
 
-  it('returns empty playtime when HLTB has no data', async () => {
+  it('returns empty playtime when IGDB has no data', async () => {
     mockGetGamePlaytime.mockResolvedValue({
       title: 'Unknown Game',
       playtime_hours: null,

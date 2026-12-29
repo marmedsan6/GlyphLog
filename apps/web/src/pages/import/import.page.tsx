@@ -13,7 +13,8 @@ import { Label } from '@/components/ui/label'
 import { useParseImport } from '@/hooks/useParseImport'
 import { useExecuteImport } from '@/hooks/useExecuteImport'
 import { useToast } from '@/hooks/use-toast'
-import { getApiErrorMessage } from '@/utils/api-errors'
+import { GlyphAiError } from '@/components/shared/glyphai-error'
+import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
 import { readImportFile } from '@/utils/import-file'
 import { ImportPreview } from './import-preview'
 import type { ImportSource, ParsedEntry } from '@/services/import.service'
@@ -66,7 +67,9 @@ export function ImportPage() {
           toast({
             variant: 'destructive',
             title: 'Error al parsear',
-            description: getApiErrorMessage(error),
+            description: (
+              <GlyphAiError message={getApiErrorMessage(error)} paused={isGlyphAiPaused(error)} />
+            ),
           })
         },
       }

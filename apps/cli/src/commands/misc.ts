@@ -73,7 +73,7 @@ export function registerMiscCommands(program: Command, deps: CliDeps): void {
   program
     .command("search")
     .description(
-      "Busca anime, manga o juegos en los catálogos externos (AniList, IGDB, HowLongToBeat)",
+      "Busca anime, manga o juegos en los catálogos externos (AniList, IGDB)",
     )
     .argument("<query>", "texto de búsqueda (mínimo 3 caracteres)")
     .option("--type <type>", `limitar a: ${ENTRY_TYPES.join(", ")}`)
@@ -97,7 +97,7 @@ export function registerMiscCommands(program: Command, deps: CliDeps): void {
   program
     .command("playtime")
     .description(
-      "Consulta las horas aproximadas de un videojuego (HowLongToBeat)",
+      "Consulta las horas aproximadas de un videojuego (IGDB)",
     )
     .argument("<title>", "título del juego")
     .option("--json", "salida JSON")

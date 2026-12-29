@@ -15,7 +15,6 @@ use crate::{
     catalog_clients::{AniListClient, IgdbClient, SearchResult},
     collection::EntryUpdate,
     entry_repository::EntryType,
-    hltb::HltbClient,
     import_input::python_trim,
 };
 
@@ -25,7 +24,6 @@ const MINUTE: Duration = Duration::from_secs(60);
 pub(crate) struct ExternalSearchService {
     anilist: AniListClient,
     igdb: IgdbClient,
-    hltb: HltbClient,
     search_cache: TtlCache<Vec<SearchResult>>,
     failures: TtlCache<()>,
     playtime_cache: TtlCache<GamePlaytime>,
@@ -55,7 +53,6 @@ pub(crate) struct CatalogSettings {
     pub(crate) twitch_token_url: String,
     pub(crate) igdb_client_id: String,
     pub(crate) igdb_client_secret: String,
-    pub(crate) hltb_base_url: String,
 }
 
 impl ExternalSearchService {
@@ -66,7 +63,6 @@ impl ExternalSearchService {
             twitch_token_url: setting("TWITCH_TOKEN_URL", "https://id.twitch.tv/oauth2/token"),
             igdb_client_id: setting("IGDB_CLIENT_ID", ""),
             igdb_client_secret: setting("IGDB_CLIENT_SECRET", ""),
-            hltb_base_url: setting("HLTB_BASE_URL", "https://howlongtobeat.com/"),
         })
     }
 
@@ -81,7 +77,6 @@ impl ExternalSearchService {
                 settings.igdb_client_id,
                 settings.igdb_client_secret,
             ),
-            hltb: HltbClient::new(settings.hltb_base_url),
             search_cache: TtlCache::new(1000, HOUR),
             failures: TtlCache::new(1000, MINUTE),
             playtime_cache: TtlCache::new(500, HOUR),
@@ -141,15 +136,26 @@ impl ExternalSearchService {
         if let Some(response) = self.playtime_cache.get(&key) {
             return response;
         }
-        let playtime_hours = match http_client(redirect::Policy::limited(30)) {
-            Some(client) => self.hltb.search(&client, title).await,
+        let mut response = GamePlaytime {
+            title: title.into(),
+            playtime_hours: None,
+        };
+        // Las claves de búsqueda acaban en el tipo, así que este sufijo no choca con ellas.
+        let failure_key = format!("{key}::playtime");
+        if self.failures.get(&failure_key).is_some() {
+            return response;
+        }
+        let playtime = match http_client(redirect::Policy::none()) {
+            Some(client) => self.igdb.playtime(&client, title).await,
             None => None,
         };
-        let response = GamePlaytime {
-            title: title.into(),
-            playtime_hours,
-        };
-        self.playtime_cache.insert(key, response.clone());
+        if let Some(hours) = playtime {
+            response.playtime_hours = hours;
+            self.playtime_cache.insert(key, response.clone());
+        } else {
+            eprintln!("Fallo al consultar el tiempo de juego en IGDB");
+            self.failures.insert(failure_key, ());
+        }
         response
     }
 
@@ -320,7 +326,6 @@ mod tests {
             twitch_token_url: format!("{igdb}/token"),
             igdb_client_id: "client".into(),
             igdb_client_secret: "secret".into(),
-            hltb_base_url: "http://127.0.0.1:9/".into(),
         })
     }
 
@@ -420,5 +425,143 @@ mod tests {
             .await;
 
         assert!(update.is_none());
+    }
+
+    type Queries = std::sync::Arc<Mutex<Vec<String>>>;
+
+    /// IGDB falso: `/games` devuelve «The Witcher 3» y `/game_time_to_beats`, lo que se pida.
+    /// Con `failures` > 0, las primeras consultas de tiempo responden 500.
+    async fn playtime_service(
+        times: Value,
+        failures: usize,
+        client_id: &str,
+    ) -> (ExternalSearchService, Queries) {
+        let queries = Queries::default();
+        let remaining = std::sync::Arc::new(Mutex::new(failures));
+        let app = Router::new()
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post({
+                    let queries = queries.clone();
+                    move |body: String| async move {
+                        queries.lock().unwrap().push(body);
+                        Json(json!([
+                            {"id": 1, "name": "The Witcher 3: Blood and Wine"},
+                            {"id": 1942, "name": "The Witcher 3"},
+                            {"id": 7, "name": "The Witcher 3"}
+                        ]))
+                    }
+                }),
+            )
+            .route(
+                "/game_time_to_beats",
+                post({
+                    let queries = queries.clone();
+                    move |body: String| async move {
+                        queries.lock().unwrap().push(body);
+                        let mut remaining = remaining.lock().unwrap();
+                        if *remaining > 0 {
+                            *remaining -= 1;
+                            return Err(axum::http::StatusCode::INTERNAL_SERVER_ERROR);
+                        }
+                        Ok(Json(times))
+                    }
+                }),
+            );
+        let igdb = serve(app).await;
+        let service = ExternalSearchService::new(CatalogSettings {
+            anilist_url: "http://127.0.0.1:9/".into(),
+            igdb_base_url: igdb.clone(),
+            twitch_token_url: format!("{igdb}/token"),
+            igdb_client_id: client_id.into(),
+            igdb_client_secret: "secret".into(),
+        });
+        (service, queries)
+    }
+
+    #[tokio::test]
+    async fn playtime_uses_the_hastily_time_of_the_game_with_the_same_title() {
+        let times = json!([{"game_id": 1942, "hastily": 185400, "normally": 370800}]);
+        let (service, queries) = playtime_service(times, 0, "client").await;
+
+        let response = service.playtime("  the  WITCHER 3 ").await;
+
+        assert_eq!(response.playtime_hours.as_deref(), Some("51.50"));
+        assert_eq!(
+            queries.lock().unwrap()[1],
+            "fields hastily,count; where game_id = (1942,7);"
+        );
+        service.playtime("  the  WITCHER 3 ").await;
+        assert_eq!(queries.lock().unwrap().len(), 2, "la respuesta se cachea");
+    }
+
+    #[tokio::test]
+    async fn playtime_prefers_the_homonym_timed_by_more_players() {
+        let times = json!([
+            {"game_id": 7, "hastily": 3600, "count": 1},
+            {"game_id": 1942, "hastily": 185400, "count": 34},
+            {"game_id": 8, "count": 90}
+        ]);
+        let (service, _) = playtime_service(times, 0, "client").await;
+
+        let response = service.playtime("The Witcher 3").await;
+
+        assert_eq!(response.playtime_hours.as_deref(), Some("51.50"));
+    }
+
+    #[tokio::test]
+    async fn playtime_is_null_without_an_equal_title() {
+        let (service, queries) = playtime_service(json!([{"hastily": 3600}]), 0, "client").await;
+
+        let response = service.playtime("The Witcher").await;
+
+        assert_eq!(response.playtime_hours, None);
+        assert_eq!(queries.lock().unwrap().len(), 1, "no se pide ningún tiempo");
+    }
+
+    #[tokio::test]
+    async fn playtime_is_null_when_the_time_is_missing_or_zero() {
+        for times in [
+            json!([]),
+            json!([{"game_id": 1942, "normally": 3600}]),
+            json!([{"game_id": 1942, "hastily": 0}]),
+        ] {
+            let (service, _) = playtime_service(times.clone(), 0, "client").await;
+
+            let response = service.playtime("The Witcher 3").await;
+
+            assert_eq!(response.playtime_hours, None, "{times}");
+        }
+    }
+
+    #[tokio::test]
+    async fn playtime_failure_is_not_cached_as_an_answer() {
+        let (mut service, queries) =
+            playtime_service(json!([{"hastily": 3600}]), 1, "client").await;
+
+        assert_eq!(service.playtime("The Witcher 3").await.playtime_hours, None);
+        assert!(service.playtime_cache.get("the witcher 3").is_none());
+        // Mientras dura la caché de fallos no se insiste contra IGDB.
+        assert_eq!(service.playtime("The Witcher 3").await.playtime_hours, None);
+        assert_eq!(queries.lock().unwrap().len(), 2);
+
+        service.failures = TtlCache::new(1, Duration::ZERO);
+        let response = service.playtime("The Witcher 3").await;
+
+        assert_eq!(response.playtime_hours.as_deref(), Some("1.00"));
+    }
+
+    #[tokio::test]
+    async fn playtime_without_credentials_is_null_and_asks_nothing() {
+        let (service, queries) = playtime_service(json!([{"hastily": 3600}]), 0, "").await;
+
+        let response = service.playtime("The Witcher 3").await;
+
+        assert_eq!(response.playtime_hours, None);
+        assert!(queries.lock().unwrap().is_empty());
     }
 }

@@ -56,4 +56,10 @@ describe('LoginPage', () => {
     expect(await screen.findByText('Portada')).toBeInTheDocument()
     expect(authService.loginWithGoogle).toHaveBeenCalledWith('google-token')
   })
+
+  it('does not offer password recovery', () => {
+    renderLogin()
+
+    expect(screen.queryByText(/olvidaste tu contraseña/i)).not.toBeInTheDocument()
+  })
 })

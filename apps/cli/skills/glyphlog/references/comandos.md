@@ -28,8 +28,8 @@ máquina.
 
 | Comando                                                        | Descripción                             |
 | -------------------------------------------------------------- | --------------------------------------- |
-| `glyphlog search <query> [--type anime\|manga\|game] [--json]` | Busca en AniList / IGDB / HowLongToBeat |
-| `glyphlog playtime <título> [--json]`                          | Horas aproximadas de un juego (HLTB)    |
+| `glyphlog search <query> [--type anime\|manga\|game] [--json]` | Busca en AniList / IGDB                 |
+| `glyphlog playtime <título> [--json]`                          | Horas aproximadas de un juego (IGDB)    |
 | `glyphlog stats [--json]`                                      | Métricas del dashboard                  |
 
 ## Valores admitidos

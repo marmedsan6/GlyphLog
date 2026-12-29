@@ -242,7 +242,7 @@ describe('ExternalSearchAutocomplete', () => {
     await waitFor(() => {
       expect(screen.getByTestId('progress-total-value')).toHaveTextContent('51.69')
     })
-    expect(handleSourceChange).toHaveBeenCalledWith('HLTB')
+    expect(handleSourceChange).toHaveBeenCalledWith('IGDB')
   })
 
   it('fills the season and reports the AniList id when selecting an anime', async () => {

@@ -8,12 +8,13 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
+    ai_quota::{self, RequestBudget},
     entry_repository,
     error::ApiError,
     external_search::{ExternalSearchService, StoredCatalogFields},
     import_db_error,
     import_input::{ParseRequest, ParsedEntry, Source, python_trim},
-    llm::JsonLlm,
+    llm::{JsonLlm, LlmError},
 };
 
 const CHUNK_ENTRIES: usize = 30;
@@ -24,7 +25,7 @@ const SYSTEM: &str =
 #[derive(Serialize)]
 pub(crate) struct ParseResponse {
     entries: Vec<ParsedEntry>,
-    warnings: Vec<String>,
+    pub(crate) warnings: Vec<String>,
 }
 
 #[derive(Serialize, Default)]
@@ -46,12 +47,16 @@ pub(crate) async fn parse(
     user_id: Uuid,
     request: ParseRequest,
 ) -> Result<ParseResponse, ApiError> {
+    let mut budget = RequestBudget::new(pool, user_id, ai_quota::IMPORT);
     let chunks = split_content(request.source, &request.content);
     let mut entries = Vec::new();
     let mut warnings = Vec::new();
     for (index, content) in chunks.iter().enumerate() {
         let prompt = parse_prompt(request.source, content);
-        match llm.invoke_json(&prompt, 0.3, Some(SYSTEM)).await {
+        match llm
+            .invoke_json(&mut budget, &prompt, 0.3, Some(SYSTEM))
+            .await
+        {
             Ok(serde_json::Value::Array(items)) => {
                 for item in &items {
                     match ParsedEntry::parse(item) {
@@ -60,6 +65,16 @@ pub(crate) async fn parse(
                     }
                 }
             }
+            // Lo ya extraído está pagado: se entrega aunque la pausa llegue a medias.
+            Err(LlmError::Quota(ApiError::GlyphAiPaused)) if index > 0 => {
+                warnings.push(format!(
+                    "GlyphAI se ha pausado hasta el mes que viene: faltan por analizar los bloques {} a {}.",
+                    index + 1,
+                    chunks.len(),
+                ));
+                break;
+            }
+            Err(LlmError::Quota(error)) => return Err(error),
             result => {
                 if let Err(error) = result {
                     eprintln!("Fallo del LLM durante la importación: {error}");

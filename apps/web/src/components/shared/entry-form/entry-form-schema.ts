@@ -84,7 +84,7 @@ export type EntryFormValues = z.infer<typeof entryFormSchema>
 
 // Origen del valor de `progress_total` cuando se autocompleta desde un catálogo externo.
 // 'manual' indica que el usuario lo introdujo con el botón "＋ Total" o editó el input.
-export type ProgressTotalSource = 'AniList' | 'HLTB' | 'manual'
+export type ProgressTotalSource = 'AniList' | 'IGDB' | 'manual'
 
 // Id del catálogo del resultado elegido en el autocompletado, con el título y el tipo
 // que tenía al elegirlo: si el usuario los cambia después, el id deja de enviarse.

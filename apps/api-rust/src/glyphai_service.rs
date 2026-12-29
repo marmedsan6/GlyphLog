@@ -14,7 +14,8 @@ use tokio::sync::{OnceCell, mpsc};
 use uuid::Uuid;
 
 use crate::{
-    chat_bedrock::ChatBedrock,
+    ai_quota::{self, RequestBudget},
+    chat_bedrock::{ChatBedrock, Prepared},
     conversation_repository, conversation_service, entry_repository,
     error::ApiError,
     external_search::ExternalSearchService,
@@ -53,13 +54,43 @@ pub(crate) async fn chat(
         .find(|message| message.user)
         .unwrap_or(first);
     let last = request.messages.last().ok_or(ApiError::Internal)?;
+    if let Some(id) = request.conversation_id {
+        conversation_service::find(&db, user, id).await?;
+    }
+    let system = glyphai_prompt::build(entry_repository::chat_entries(&db, user).await?);
+    let history = request.history();
+    // Antes de reservar: una configuración inválida no debe contar como gasto.
+    let steps = StepBudget::from_env().map_err(|error| {
+        eprintln!("GlyphAI: {error}");
+        ApiError::Internal
+    })?;
+    let mut budget = RequestBudget::new(&db, user, ai_quota::CHAT);
+    let bedrock = client
+        .get_or_init(ChatBedrock::from_env)
+        .await
+        .as_ref()
+        .map_err(|_| ApiError::Internal)?;
+    let first = bedrock
+        .prepare(&mut budget, &system, &history, &glyphai_tools::DEFINITIONS)
+        .await?;
     let id =
         conversation_service::resolve(&db, user, request.conversation_id, &title.content).await?;
     conversation_repository::add_message(&db, id, "user", &last.content, None).await?;
-    let system = glyphai_prompt::build(entry_repository::chat_entries(&db, user).await?);
-    let history = request.history();
     let (sender, receiver) = mpsc::channel(1);
-    tokio::spawn(stream_chat(db, client, user, id, system, history, sender));
+    tokio::spawn(stream_chat(
+        db,
+        client,
+        user,
+        id,
+        ChatStart {
+            system,
+            history,
+            budget,
+            steps,
+            first,
+        },
+        sender,
+    ));
     Ok(Body::from_stream(stream::unfold(
         receiver,
         |mut receiver| async move {
@@ -71,13 +102,20 @@ pub(crate) async fn chat(
     )))
 }
 
+struct ChatStart {
+    system: String,
+    history: Vec<Value>,
+    budget: RequestBudget,
+    steps: StepBudget,
+    first: Prepared,
+}
+
 async fn stream_chat(
     db: PgPool,
     client: ChatClient,
     user: Uuid,
     id: Uuid,
-    system: String,
-    history: Vec<Value>,
+    start: ChatStart,
     sender: mpsc::Sender<Bytes>,
 ) {
     if send(&sender, frame("conversation_id", &id.to_string()))
@@ -99,10 +137,14 @@ async fn stream_chat(
         biased;
         // Uvicorn cancela el generador y el await del finally no llega a confirmar el texto.
         () = sender.closed() => return,
-        result = turn.run(client, &system, history) => result,
+        result = turn.run(client, start) => result,
     };
     let terminal = match result {
-        Ok(()) => Bytes::from_static(b"data: [DONE]\n\n"),
+        Ok(ChatEnd::Done) => Bytes::from_static(b"data: [DONE]\n\n"),
+        Ok(ChatEnd::Paused) => Bytes::from(format!(
+            "data: {}\n\n",
+            json!({"error":ai_quota::PAUSED,"code":"glyphai_paused"})
+        )),
         Err(error) => {
             eprintln!("GlyphAI: {error}");
             frame("error", STREAM_ERROR)
@@ -162,22 +204,40 @@ struct Agent<'a> {
     proposals: &'a mut Vec<Proposal>,
 }
 
+enum ChatEnd {
+    Done,
+    Paused,
+}
+
 impl Agent<'_> {
-    async fn run(
-        mut self,
-        client: ChatClient,
-        system: &str,
-        mut history: Vec<Value>,
-    ) -> Result<(), String> {
+    async fn run(mut self, client: ChatClient, start: ChatStart) -> Result<ChatEnd, String> {
         let client = client
             .get_or_init(ChatBedrock::from_env)
             .await
             .as_ref()
             .map_err(ToString::to_string)?;
-        let mut budget = StepBudget::from_env()?;
+        let ChatStart {
+            system,
+            mut history,
+            budget: mut spend,
+            steps: mut budget,
+            first,
+        } = start;
+        let mut prepared = Some(first);
         while budget.take() {
+            let call = match prepared.take() {
+                Some(call) => call,
+                None => match client
+                    .prepare(&mut spend, &system, &history, &glyphai_tools::DEFINITIONS)
+                    .await
+                {
+                    Ok(call) => call,
+                    Err(ApiError::GlyphAiPaused) => return Ok(ChatEnd::Paused),
+                    Err(error) => return Err(format!("Falló la reserva de gasto: {error:?}")),
+                },
+            };
             let mut turn = client
-                .invoke(system, &history, &glyphai_tools::DEFINITIONS)
+                .invoke(call)
                 .await
                 .map_err(|error| error.to_string())?;
             let mut first = true;
@@ -192,7 +252,7 @@ impl Agent<'_> {
             }
             let (content, calls) = turn.finish();
             if calls.is_empty() {
-                return Ok(());
+                return Ok(ChatEnd::Done);
             }
             if !budget.take() {
                 break;
@@ -236,7 +296,8 @@ impl Agent<'_> {
         if needs_break(self.collected, LIMIT_TEXT) {
             self.delta("\n\n").await?;
         }
-        self.delta(LIMIT_TEXT).await
+        self.delta(LIMIT_TEXT).await?;
+        Ok(ChatEnd::Done)
     }
 
     async fn delta(&mut self, text: &str) -> Result<(), String> {
@@ -309,9 +370,8 @@ pub(crate) async fn recommendations(
     kind: entry_repository::EntryType,
 ) -> Result<WithConversation<recommendation_service::Response>, ApiError> {
     let trigger = format!("Recomiéndame {}", kind.as_str());
-    let conversation_id = conversation_service::resolve(db, user, id, &trigger).await?;
-    if id.is_none() {
-        conversation_repository::add_message(db, conversation_id, "user", &trigger, None).await?;
+    if let Some(id) = id {
+        conversation_service::find(db, user, id).await?;
     }
     let response = recommendation_service::generate(
         db,
@@ -332,6 +392,10 @@ pub(crate) async fn recommendations(
         }
         other => other,
     })?;
+    let conversation_id = conversation_service::resolve(db, user, id, &trigger).await?;
+    if id.is_none() {
+        conversation_repository::add_message(db, conversation_id, "user", &trigger, None).await?;
+    }
     persist_payload(
         db,
         conversation_id,
@@ -358,8 +422,9 @@ pub(crate) async fn youtube(
         "Descubre contenido de estos canales:\n{}",
         channels.join("\n")
     );
-    let conversation_id = conversation_service::resolve(db, user, id, &trigger).await?;
-    conversation_repository::add_message(db, conversation_id, "user", &trigger, None).await?;
+    if let Some(id) = id {
+        conversation_service::find(db, user, id).await?;
+    }
     let response = youtube_service::analyze(db, client, llm, user, channels)
         .await
         .map_err(|error| match error {
@@ -369,6 +434,8 @@ pub(crate) async fn youtube(
             ),
             other => other,
         })?;
+    let conversation_id = conversation_service::resolve(db, user, id, &trigger).await?;
+    conversation_repository::add_message(db, conversation_id, "user", &trigger, None).await?;
     persist_payload(
         db,
         conversation_id,

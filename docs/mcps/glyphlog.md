@@ -35,7 +35,7 @@ Hay dos formas de usarlo, según el tipo de trabajador:
 | `delete_entry`    | `DELETE /api/v1/entries/{id}`         | Elimina una entrada                                   |
 | `update_progress` | `POST /api/v1/entries/{id}/progress`  | Progreso absoluto + nota opcional                     |
 | `stats_overview`  | `GET /api/v1/stats/overview`          | Métricas del dashboard                                |
-| `search_catalog`  | `GET /api/v1/external/search`         | AniList / IGDB / HLTB                                 |
+| `search_catalog`  | `GET /api/v1/external/search`         | AniList / IGDB                                        |
 | `game_playtime`   | `GET /api/v1/external/games/playtime` | Duración de un juego                                  |
 
 ## Instalación

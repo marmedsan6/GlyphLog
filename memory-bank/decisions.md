@@ -30,6 +30,8 @@
 | [ADR-020](#adr-020) | Acceso de IA a la API vía MCP + CLI con skills, sin modelo propio       | Aceptada                | agosto 2026 |
 | [ADR-021](#adr-021) | Descubrimiento público con caché en memoria y fronteras en Madrid       | Aceptada                | diciembre 2026 |
 | [ADR-024](#adr-024) | Temas de color con variables CSS y tipografía M PLUS 1                 | Aceptada                | diciembre 2026 |
+| [ADR-025](#adr-025) | Reserva de gasto mensual de GlyphAI por llamada                       | Aceptada                | diciembre 2026 |
+| [ADR-026](#adr-026) | Tiempo de juego desde la API oficial de IGDB                         | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -1013,7 +1015,7 @@ El [tramo de perfil y estadísticas](../docs/tasks/REFACTOR-rust-perfil-stats.md
 
 El [tramo de importación](../docs/tasks/REFACTOR-rust-importacion.md) comparte `JsonLlm::invoke_json` para generación estructurada. Usa `aws-sdk-bedrockruntime` para conservar `InvokeModel`, firma y credenciales estándar de AWS, y reutiliza `reqwest` para el proveedor compatible con OpenAI.
 
-El [tramo de catálogo](../docs/tasks/REFACTOR-rust-busqueda-externa.md) comparte las cachés entre búsqueda, altas e importación. HowLongToBeat usa `scraper` para extraer `script[src]` con un parser HTML, que interpreta atributos y comentarios del documento. Una expresión regular reproduce el patrón de descubrimiento sobre el JavaScript. El servidor de paridad prueba la cadena HTTP completa con respuestas locales.
+El [tramo de catálogo](../docs/tasks/REFACTOR-rust-busqueda-externa.md) comparte las cachés entre búsqueda, altas e importación. El tiempo de juego ya no sale de HowLongToBeat, sino de IGDB (ADR-026). El servidor de paridad prueba la cadena HTTP completa con respuestas locales.
 
 El [tramo de recomendaciones y YouTube](../docs/tasks/REFACTOR-rust-recomendaciones-youtube.md) reutiliza `JsonLlm`, el catálogo y `reqwest`. Para transcripciones toma el fragmento JSON de la página de vídeo y usa `roxmltree` para validar el XML y acceder a los hijos directos. `html-escape` decodifica las entidades HTML que persisten después del parseo XML. El cliente aplica un presupuesto explícito al flujo completo de cada transcripción.
 
@@ -1323,3 +1325,35 @@ cambian las variables CSS. No se vuelve a renderizar ningún otro componente.
 - **Un archivo CSS por tema, cargado al elegirlo:** ahorra pocos kB y añade una espera.
 - **El índice completo de Fontsource para M PLUS 1:** cubre el japonés, pero suma 100 kB de CSS
   (30 kB con gzip) que bloquean el primer pintado en cada visita nueva.
+
+## ADR-025
+
+### Reserva de gasto mensual de GlyphAI por llamada
+
+**Estado:** aceptado, diciembre de 2026.
+
+El registro abierto permite multiplicar el gasto creando cuentas y una petición puede
+llamar varias veces al modelo. Antes de cada llamada, PostgreSQL serializa la comprobación
+del mes de Madrid y la reserva del coste máximo en una transacción corta. La primera
+reserva consume también la cuota del usuario. La red queda fuera de la transacción.
+
+El uso declarado sustituye la reserva. Si falta, conservamos el máximo, aunque adelante
+la pausa. Si el proveedor rechaza la llamada sin ejecutar el modelo (permisos, validación
+o saturación), se libera: una clave caducada no debe pausar la IA sin haber gastado. Borrar la cuenta desvincula el gasto sin devolverlo. Comparamos USD y EUR 1:1
+y mantenemos disponibles el historial, las propuestas y la conexión por MCP.
+
+## ADR-026
+
+### Tiempo de juego desde la API oficial de IGDB
+
+**Estado:** aceptado, diciembre de 2026.
+
+HowLongToBeat prohíbe la extracción automatizada, que es lo que hacía el backend (RF-19).
+Las horas salen ahora de `game_time_to_beats` de IGDB, que ya usábamos para el catálogo:
+`hastily`, terminar el juego hasta los créditos, equivale a la historia principal que se
+mostraba antes. Solo se da un número si el título normalizado coincide, porque uno
+equivocado es peor que ninguno. Los valores difieren de los anteriores y habrá juegos sin
+dato.
+
+**Alternativas:** mantener el *scraper* (incumple los términos del sitio) o quitar la
+sugerencia de horas (se pierde la función).

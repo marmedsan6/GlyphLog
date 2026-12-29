@@ -304,7 +304,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Buscar en catálogos externos",
       description:
-        "Busca anime, manga o juegos en AniList, IGDB y HowLongToBeat para encontrar el título, año, géneros y duración antes de añadirlo a la colección.",
+        "Busca anime, manga o juegos en AniList e IGDB para encontrar el título, año, géneros y duración antes de añadirlo a la colección.",
       inputSchema: {
         query: z.string().min(3),
         type: ENTRY_TYPE.optional(),
@@ -325,7 +325,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Duración de un juego",
       description:
-        "Consulta las horas aproximadas para completar un videojuego según HowLongToBeat.",
+        "Consulta las horas aproximadas para completar un videojuego según IGDB.",
       inputSchema: { title: z.string().min(1) },
     },
     async ({ title }) => {

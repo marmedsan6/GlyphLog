@@ -51,3 +51,8 @@ export function getApiErrorMessage(err: unknown, fallback?: string): string {
 export function isConflictError(err: unknown): boolean {
   return isAxiosError(err) && err.response?.status === 409
 }
+
+export function isGlyphAiPaused(error: unknown): boolean {
+  const data: unknown = isAxiosError(error) ? error.response?.data : error
+  return typeof data === 'object' && data !== null && 'code' in data && data.code === 'glyphai_paused'
+}
