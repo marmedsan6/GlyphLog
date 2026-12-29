@@ -46,7 +46,7 @@ Garantizar tiempos de carga <2s y queries <100ms para una excelente UX.
 
 - `loading="lazy"` en todas las imágenes de portada
 - `decoding="async"` para decodificación no-bloqueante
-- Componente: `EntryCard` en `src/components/shared/entry-card.tsx`
+- Componente: `EntryCover` en `src/components/shared/library/entry-cover.tsx`
 
 ### 3. Caching Estratégico (TanStack Query)
 
