@@ -37,6 +37,9 @@ pub(super) async fn api(origin: &FakeOrigin, igdb_client_id: &str) -> String {
         JwtVerifier::new(KEY, Algorithm::HS256),
         vec![HeaderValue::from_static("http://localhost:5173")],
         AccountService::new(KEY, Algorithm::HS256, crate::AccountConfig::default()),
+        crate::session_service::SessionService::new(
+            crate::session_service::SessionConfig::default(),
+        ),
         Arc::new(DiscoverService::new(config, clock)),
     );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

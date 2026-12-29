@@ -66,6 +66,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
         rate_limit_login: env::var("RATE_LIMIT_LOGIN").unwrap_or(defaults.rate_limit_login),
         google_client_id: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
         google_jwks_url: env::var("GOOGLE_JWKS_URL").unwrap_or(defaults.google_jwks_url),
+        // En producción la cookie va con `Secure`; en desarrollo sobre http, no.
+        refresh_cookie_secure: match env::var("REFRESH_COOKIE_SECURE").as_deref() {
+            Ok("false") => false,
+            Ok("true") | Err(_) => defaults.refresh_cookie_secure,
+            Ok(_) => {
+                return Err(config_error("REFRESH_COOKIE_SECURE debe ser true o false").into());
+            }
+        },
+        refresh_ttl_days: env::var("REFRESH_TTL_DAYS")
+            .map_or(Ok(defaults.refresh_ttl_days), |value| value.trim().parse())?,
+        refresh_reuse_grace_seconds: env::var("REFRESH_REUSE_GRACE_SECONDS")
+            .map_or(Ok(defaults.refresh_reuse_grace_seconds), |value| {
+                value.trim().parse()
+            })?,
     };
     let mut pool_options = PgPoolOptions::new().max_connections(15);
     if let Ok(zone) = env::var("PGTZ") {
@@ -86,6 +100,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("GlyphLog Rust escucha en {}", listener.local_addr()?);
     tokio::spawn(glyphlog_api_rust::run_simkl(pool.clone()));
+    tokio::spawn(glyphlog_api_rust::run_session_cleanup(pool.clone()));
     let app = router_with_account_config(pool, &secret, algorithm, origins, account);
     let app = with_proxy_headers(app, &env::var("FORWARDED_ALLOW_IPS").unwrap_or_default());
     axum::serve(

@@ -66,6 +66,7 @@ use crate::{
     proxy_headers::{ClientHost, ForwardedScheme},
     rate_limit, recommendation_service,
     season::GameWindow,
+    session_service::{Rotated, SessionService},
     stats_service::{self, Overview},
     youtube_client::YoutubeClient,
     youtube_service,
@@ -78,6 +79,8 @@ struct AppState {
     pool: PgPool,
     jwt: JwtVerifier,
     account: Arc<AccountService>,
+    sessions: Arc<SessionService>,
+    origins: Arc<Vec<HeaderValue>>,
     llm: Arc<OnceCell<Result<JsonLlm, LlmError>>>,
     chat_llm: Arc<OnceCell<Result<ChatBedrock, LlmError>>>,
     catalog: Arc<ExternalSearchService>,
@@ -89,9 +92,10 @@ pub(crate) fn router(
     jwt: JwtVerifier,
     allowed_origins: Vec<HeaderValue>,
     account: AccountService,
+    sessions: SessionService,
 ) -> Router {
     let discover = Arc::new(DiscoverService::from_env());
-    router_with_discover(pool, jwt, allowed_origins, account, discover)
+    router_with_discover(pool, jwt, allowed_origins, account, sessions, discover)
 }
 
 fn router_with_discover(
@@ -99,10 +103,11 @@ fn router_with_discover(
     jwt: JwtVerifier,
     allowed_origins: Vec<HeaderValue>,
     account: AccountService,
+    sessions: SessionService,
     discover: Arc<DiscoverService>,
 ) -> Router {
     let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::list(allowed_origins))
+        .allow_origin(AllowOrigin::list(allowed_origins.clone()))
         .allow_credentials(true)
         .allow_methods([
             Method::GET,
@@ -134,6 +139,8 @@ fn router_with_discover(
             pool,
             jwt,
             account: Arc::new(account),
+            sessions: Arc::new(sessions),
+            origins: Arc::new(allowed_origins),
             llm: Arc::default(),
             chat_llm: Arc::default(),
             catalog: Arc::new(ExternalSearchService::from_env()),
@@ -160,6 +167,8 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(register))
         .routes(routes!(login))
         .routes(routes!(google))
+        .routes(routes!(refresh_token))
+        .routes(routes!(logout))
         .route("/api/v1/devices", get(devices_redirect))
         .routes(routes!(list_devices))
         .routes(routes!(revoke_device))
@@ -246,14 +255,15 @@ async fn register(
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<(StatusCode, Json<RegisterResponse>), ApiError> {
+) -> Result<(StatusCode, HeaderMap, Json<RegisterResponse>), ApiError> {
     let credentials = Credentials::parse(parse_json(&headers, &body)?, true)?;
     state
         .account
         .limiter
         .check(rate_limit::Route::Register, client_host(peer, client))?;
     let response = state.account.register(&state.pool, credentials).await?;
-    Ok((StatusCode::CREATED, Json(response)))
+    let cookies = open_session(&state, response.user_id(), &headers).await?;
+    Ok((StatusCode::CREATED, cookies, Json(response)))
 }
 
 #[utoipa::path(
@@ -274,17 +284,15 @@ async fn login(
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<TokenResponse>, ApiError> {
+) -> Result<(HeaderMap, Json<TokenResponse>), ApiError> {
     let credentials = Credentials::parse(parse_json(&headers, &body)?, false)?;
     state
         .account
         .limiter
         .check(rate_limit::Route::Login, client_host(peer, client))?;
-    state
-        .account
-        .login(&state.pool, credentials)
-        .await
-        .map(Json)
+    let (response, user_id) = state.account.login(&state.pool, credentials).await?;
+    let cookies = open_session(&state, user_id, &headers).await?;
+    Ok((cookies, Json(response)))
 }
 
 #[utoipa::path(
@@ -307,13 +315,146 @@ async fn google(
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<RegisterResponse>, ApiError> {
+) -> Result<(HeaderMap, Json<RegisterResponse>), ApiError> {
     let token = google_token(parse_json(&headers, &body)?)?;
     state
         .account
         .limiter
         .check(rate_limit::Route::Google, client_host(peer, client))?;
-    state.account.google(&state.pool, &token).await.map(Json)
+    let response = state.account.google(&state.pool, &token).await?;
+    let cookies = open_session(&state, response.user_id(), &headers).await?;
+    Ok((cookies, Json(response)))
+}
+
+// ── Sesión web con cookie de refresco (etapa 4, RF-5) ───────────────────────
+//
+// La cookie solo viaja a `/api/v1/auth`, así que el resto de la API no la ve.
+// Es `HttpOnly` (el JavaScript no puede leerla), `SameSite=Lax` y `Secure` salvo
+// en desarrollo sobre http.
+
+const REFRESH_COOKIE: &str = "glyphlog_refresh";
+const REFRESH_PATH: &str = "/api/v1/auth";
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/refresh", tag = "auth",
+    responses(
+        (status = 200, description = "Token de acceso nuevo y cookie renovada", body = TokenResponse),
+        (status = 401, description = "La sesión caducó, se cerró o se reutilizó un token", body = ErrorBody),
+        (status = 403, description = "Origen no permitido", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn refresh_token(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(HeaderMap, Json<TokenResponse>), ApiError> {
+    trust_origin(&state, &headers)?;
+    let presented = presented_refresh_token(&headers)
+        .ok_or(ApiError::Unauthorized("No hay sesión que renovar"))?;
+    let Rotated { token, user_id } = state
+        .sessions
+        .rotate(&state.pool, &presented, user_agent(&headers))
+        .await?;
+    let access = state.account.issue_token(user_id)?;
+    let mut cookies = HeaderMap::new();
+    cookies.append(header::SET_COOKIE, refresh_cookie(&state, &token)?);
+    Ok((cookies, Json(access)))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/logout", tag = "auth",
+    responses(
+        (status = 204, description = "Sesión cerrada"),
+        (status = 403, description = "Origen no permitido", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn logout(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<(HeaderMap, StatusCode), ApiError> {
+    trust_origin(&state, &headers)?;
+    if let Some(presented) = presented_refresh_token(&headers) {
+        state.sessions.end(&state.pool, &presented).await?;
+    }
+    let mut cookies = HeaderMap::new();
+    cookies.append(header::SET_COOKIE, cleared_cookie(&state)?);
+    Ok((cookies, StatusCode::NO_CONTENT))
+}
+
+async fn open_session(
+    state: &AppState,
+    user_id: Uuid,
+    headers: &HeaderMap,
+) -> Result<HeaderMap, ApiError> {
+    let token = state
+        .sessions
+        .start(&state.pool, user_id, user_agent(headers))
+        .await?;
+    let mut cookies = HeaderMap::new();
+    cookies.append(header::SET_COOKIE, refresh_cookie(state, &token)?);
+    Ok(cookies)
+}
+
+fn refresh_cookie(state: &AppState, token: &str) -> Result<HeaderValue, ApiError> {
+    cookie_header(state, token, state.sessions.max_age())
+}
+
+fn cleared_cookie(state: &AppState) -> Result<HeaderValue, ApiError> {
+    cookie_header(state, "", 0)
+}
+
+fn cookie_header(state: &AppState, token: &str, max_age: i64) -> Result<HeaderValue, ApiError> {
+    let secure = if state.sessions.cookie_secure() {
+        "; Secure"
+    } else {
+        ""
+    };
+    let value = format!(
+        "{REFRESH_COOKIE}={token}; Path={REFRESH_PATH}; HttpOnly; SameSite=Lax; Max-Age={max_age}{secure}"
+    );
+    HeaderValue::from_str(&value).map_err(|_| ApiError::Internal)
+}
+
+/// Un token de refresco siempre mide lo mismo: `rt_` y 32 bytes en hexadecimal.
+/// Cualquier cosa más larga no puede ser nuestra, así que se descarta antes de
+/// hashearla en vez de gastar memoria y CPU en ella.
+const MAX_REFRESH_TOKEN_LEN: usize = 128;
+
+fn presented_refresh_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(';'))
+        .find_map(|pair| {
+            let (name, value) = pair.trim().split_once('=')?;
+            (name == REFRESH_COOKIE && value.len() <= MAX_REFRESH_TOKEN_LEN)
+                .then(|| value.to_owned())
+        })
+}
+
+fn user_agent(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+}
+
+/// Los endpoints que van con cookie se niegan a responder a un origen ajeno.
+///
+/// `SameSite=Lax` ya frena casi todo, pero esto es la segunda cerradura: si el
+/// navegador manda `Origin` (lo hace siempre en un POST) y no está en la lista,
+/// la petición no pasa. Las herramientas de línea de comandos no mandan `Origin`
+/// y siguen funcionando con su Bearer.
+fn trust_origin(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
+    let Some(origin) = headers.get(header::ORIGIN) else {
+        return Ok(());
+    };
+    if state.origins.iter().any(|allowed| allowed == origin) {
+        Ok(())
+    } else {
+        Err(ApiError::Forbidden("Origen no permitido"))
+    }
 }
 
 fn client_host(
