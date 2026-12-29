@@ -11,6 +11,7 @@ use serde::Serialize;
 pub(crate) enum ApiError {
     GlyphAiPaused,
     BadRequest(&'static str),
+    Forbidden(&'static str),
     Conflict(&'static str),
     EntryModified,
     Unauthorized(&'static str),
@@ -60,6 +61,7 @@ impl IntoResponse for ApiError {
             )
                 .into_response(),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, *detail),
+            Self::Forbidden(detail) => (StatusCode::FORBIDDEN, *detail),
             Self::EntryModified => return (
                 StatusCode::CONFLICT,
                 Json(EntryConflict {

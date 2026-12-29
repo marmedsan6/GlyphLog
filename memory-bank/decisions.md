@@ -1502,3 +1502,64 @@ Descartadas: un disparador o una cola en cada escritura, que mete a Simkl en tod
 los caminos de guardado y en sus transacciones; copiar los borrados, que destruye
 historial ajeno sin vuelta atrás; y sincronizar en temporizador contra Simkl, que
 gasta cuota y trae cambios que nadie ha pedido.
+
+## ADR-033
+
+### Sesión que dura 90 días y token de acceso en memoria
+
+**Estado:** aceptado, diciembre de 2026. **Sustituye a ADR-004** en lo que toca
+al token de acceso.
+
+Hoy la sesión dura 60 minutos y el token vive en `sessionStorage`: cerrar la app
+instalada obligaba a escribir la contraseña otra vez. La etapa 4 la alarga a 90
+días desde el último uso, que es lo que hace usable una app en el móvil.
+
+**Cómo.** Al entrar, el servidor abre una fila en `auth_sessions` y manda el
+token de refresco en una cookie `HttpOnly`, `SameSite=Lax`, `Secure` (salvo en
+desarrollo sobre http) y con `Path=/api/v1/auth`, así que no viaja en el resto de
+la API. El token en claro no se guarda: en la tabla queda su SHA-256. El token de
+acceso sigue siendo un JWT de una hora y ahora vive **solo en memoria**: un F5 lo
+pierde y la app lo recupera al arrancar pidiéndolo con la cookie. Eso es lo que
+sustituye a `sessionStorage`, donde cualquier XSS podía leerlo.
+
+**Rotación y robo.** Cada `/auth/refresh` marca la fila como rotada y crea otra en
+la misma familia (`family_id`), las dos cosas en una sola sentencia: si el INSERT
+fallara después del UPDATE, la familia se quedaría sin ningún token vivo. Si llega
+un token ya rotado, se cierra la familia entera: es la firma de un token copiado.
+La excepción es la ventana de gracia de 60 segundos, porque dos pestañas que
+renuevan a la vez no son un robo (EC-2), y una pestaña en segundo plano puede
+tardar en despertar. Dentro de esa ventana el token rotado sirve para pedir otro:
+es el precio de no cerrarle la sesión al que tiene dos pestañas abiertas. El token
+de la cookie no sirve como `Bearer`, y el 401 se resuelve renovando una vez y
+reintentando; solo si eso falla se cierra la sesión.
+
+**CSRF.** `SameSite=Lax` más una comprobación de `Origin` en los dos endpoints de
+cookie: si el navegador manda un origen que no está en `ALLOWED_ORIGINS`, se
+responde 403. Las herramientas de línea de comandos no mandan `Origin` y siguen
+funcionando con su `Bearer`.
+
+**Cierre de sesión.** `/auth/logout` revoca la familia en la base de datos antes
+de borrar la cookie, así que copiar la cookie no sirve después. Repetirlo no da
+error.
+
+**Limpieza.** Cada renovación deja una fila rotada atrás: una tarea diaria borra
+lo caducado y lo revocado hace más de 120 días.
+
+**Fuera del navegador no cambia nada.** La extensión usa su `device_token`, y la
+CLI y el MCP siguen con el `access_token` del cuerpo de `/auth/login`; el
+`Set-Cookie` extra no les afecta. `web-leptos`, que sigue en piloto, guarda el
+token en `sessionStorage` con otra clave: entrar por la web React no le sirve, y
+tendrá que hacer su propio login cuando se decida si sigue.
+
+**Marcha atrás.** El FastAPI antiguo no tiene `/auth/refresh` ni `/auth/logout`:
+si se vuelve a él con la web nueva, cada renovación da 404 y la sesión se acaba al
+expirar el JWT de 60 minutos. Es una degradación aceptable y solo afecta a quien
+haga el rollback.
+
+**Lo que esto no arregla.** Sigue faltando la pantalla de sesiones abiertas con
+su botón de cerrar a distancia (RF-6), y el `Origin` protege de un sitio ajeno,
+no de un XSS en el propio. `/auth/refresh` no tiene cuota por IP: el token tiene
+256 bits y el hash va indexado, así que no es adivinable, pero un flood sin cookie
+es un SELECT barato por petición. Y sin red al arrancar la app no puede saber que
+había sesión: pinta el acceso en vez de la copia sin conexión de la biblioteca,
+que habrá que resolver cuando esa copia tenga su propia ruta.

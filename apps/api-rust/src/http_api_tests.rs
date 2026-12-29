@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use axum::{Json, Router, routing::get};
+use axum::{Json, Router, http::HeaderValue, routing::get};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use chrono::Utc;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -28,6 +28,9 @@ mod account;
 
 #[path = "http_ai_tests.rs"]
 mod ai;
+
+#[path = "http_session_tests.rs"]
+mod sessions;
 
 const KEY: &str = "glyphlog-testing-only-secret-no-production";
 
@@ -67,8 +70,13 @@ impl Api {
     }
 
     async fn with(account: AccountConfig) -> Self {
+        Self::with_origins(account, vec![]).await
+    }
+
+    /// Igual que `with`, pero declarando orígenes permitidos.
+    async fn with_origins(account: AccountConfig, origins: Vec<HeaderValue>) -> Self {
         let db = database().await;
-        let app = router_with_account_config(db.clone(), KEY, Algorithm::HS256, vec![], account);
+        let app = router_with_account_config(db.clone(), KEY, Algorithm::HS256, origins, account);
         Self {
             url: serve(app).await,
             db,

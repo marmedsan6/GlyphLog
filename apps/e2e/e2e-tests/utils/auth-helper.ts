@@ -4,13 +4,14 @@ import { API_BASE_URL } from './test-config';
 /**
  * Helper para autenticación en tests protegidos.
  *
- * Registra un usuario vía API y guarda el token en sessionStorage del contexto
- * del navegador. Así los tests de páginas protegidas (collection, profile, etc.)
- * no necesitan pasar por el flujo de UI de login.
+ * Registra un usuario vía API y deja la sesión abierta en el contexto del
+ * navegador. Así los tests de páginas protegidas (collection, profile, etc.) no
+ * necesitan pasar por el flujo de UI de login.
  *
- * El frontend lee el token desde sessionStorage con clave `glyphlog_access_token`
- * (ver apps/web/src/lib/auth-token.ts). Es sessionStorage (no localStorage) por
- * decisión de seguridad (ADR-004).
+ * Cómo: el registro responde con la cookie de refresco `HttpOnly` y `page.request`
+ * comparte las cookies con el contexto, así que la app la encuentra al arrancar y
+ * se pide su propio token de acceso (ADR-033). Antes se inyectaba el token en
+ * `sessionStorage`; el frontend ya no lo guarda ahí.
  *
  * Estrategia: email único con timestamp para no colisionar con la BD real.
  * Sin limpieza posterior (los tests usan emails únicos).
@@ -21,9 +22,6 @@ export interface TestUser {
   password: string;
   token: string;
 }
-
-/** Clave exacta que usa el frontend para leer el token (ver auth-token.ts). */
-const TOKEN_KEY = 'glyphlog_access_token';
 
 /**
  * Registra un usuario único vía API y devuelve sus credenciales + token,
@@ -53,15 +51,9 @@ export async function registerTestUser(page: Page): Promise<TestUser> {
 export async function createTestUserAndLogin(page: Page): Promise<TestUser> {
   const user = await registerTestUser(page);
 
-  // Guardar token en sessionStorage del contexto del navegador.
-  // La app lo lee con getAccessToken() (sessionStorage.getItem).
+  // Con la cookie ya puesta, basta con cargar la app: al arrancar pide su token
+  // de acceso con la cookie de refresco.
   await page.goto('/');
-  await page.evaluate(
-    ([key, token]) => {
-      sessionStorage.setItem(key, token);
-    },
-    [TOKEN_KEY, user.token] as const
-  );
 
   return user;
 }

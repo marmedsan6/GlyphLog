@@ -46,6 +46,12 @@ struct UserResponse {
     email: String,
 }
 
+impl RegisterResponse {
+    pub(crate) fn user_id(&self) -> Uuid {
+        self.user.id
+    }
+}
+
 #[derive(Serialize)]
 struct Claims {
     sub: Uuid,
@@ -93,11 +99,13 @@ impl AccountService {
         self.register_response(user)
     }
 
+    /// Devuelve el token de acceso y el id de la persona, que la ruta necesita
+    /// para abrir la sesión con cookie de refresco.
     pub(crate) async fn login(
         &self,
         pool: &PgPool,
         credentials: Credentials,
-    ) -> Result<TokenResponse, ApiError> {
+    ) -> Result<(TokenResponse, Uuid), ApiError> {
         let user = auth_repository::account_by_email(pool, &credentials.email).await?;
         let hash = user.as_ref().and_then(|user| user.hashed_password.clone());
         let has_password = hash.is_some();
@@ -114,7 +122,7 @@ impl AccountService {
         let user = user
             .filter(|_| has_password && verified)
             .ok_or(WRONG_CREDENTIALS)?;
-        self.issue_token(user.id)
+        Ok((self.issue_token(user.id)?, user.id))
     }
 
     pub(crate) async fn google(
@@ -163,7 +171,7 @@ impl AccountService {
         Ok(RegisterResponse { user, token })
     }
 
-    fn issue_token(&self, id: Uuid) -> Result<TokenResponse, ApiError> {
+    pub(crate) fn issue_token(&self, id: Uuid) -> Result<TokenResponse, ApiError> {
         let iat = Utc::now().timestamp();
         let exp = self
             .expiry_minutes
