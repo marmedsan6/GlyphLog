@@ -19,6 +19,7 @@ import type { components } from './api'
 export type EntryType = components['schemas']['EntryType']
 export type EntryStatus = components['schemas']['EntryStatus']
 export type ProgressUnit = components['schemas']['ProgressUnit']
+export type ReleaseStatus = components['schemas']['ReleaseStatus']
 
 export type AnimeSeason = components['schemas']['AnimeSeason']
 export type ExternalSource = components['schemas']['ExternalSource']
@@ -70,6 +71,8 @@ export interface EntryCreate {
 
 // Entry es un alias de la respuesta de la API para uso interno del frontend.
 export type Entry = EntryResponse
+
+export type EntryUpdateBody = components['schemas']['EntryUpdate']
 
 // Datos del formulario de edición de una entrada.
 // Los campos rating/year se mantienen como string para manejar inputs vacíos,
