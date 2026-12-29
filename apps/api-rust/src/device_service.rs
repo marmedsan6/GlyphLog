@@ -18,32 +18,39 @@ const DEVICE_TTL: TimeDelta = TimeDelta::days(90);
 const MAX_ACTIVE_DEVICES: i64 = 5;
 const DEVICE_LIMIT: &str = "Has alcanzado el límite de 5 dispositivos activos. Revoca un dispositivo existente antes de emparejar uno nuevo.";
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = PairingCodeResponse)]
 pub(crate) struct PairingResponse {
     pairing_code: String,
     expires_in: i64,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ActivateDeviceResponse)]
 pub(crate) struct ActivationResponse {
     device_token: String,
     device_id: Uuid,
     device_name: String,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = DeviceListResponse)]
 pub(crate) struct DeviceList {
     devices: Vec<DeviceResponse>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 struct DeviceResponse {
     id: Uuid,
     device_name: String,
+    #[schema(required, format = DateTime)]
     last_used_at: Option<String>,
     is_revoked: bool,
+    #[schema(format = DateTime)]
     expires_at: String,
+    #[schema(format = DateTime)]
     created_at: String,
+    #[schema(value_type = crate::openapi::DeviceScope)]
     scope: String,
 }
 

@@ -68,34 +68,44 @@ pub(crate) fn channels(body: &Value) -> Result<Vec<String>, ApiError> {
         .collect())
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = YoutubeAnalysisResponse)]
 pub(crate) struct Response {
     pub(crate) suggestions: Vec<Suggestion>,
     metadata: Metadata,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = AnalysisMetadata)]
 struct Metadata {
     channels_analyzed: usize,
     videos_analyzed: usize,
     titles_found: usize,
     new_suggestions: usize,
     tokens_used: u32,
+    /// Instante UTC en formato ISO 8601 sin sufijo de zona.
     analyzed_at: String,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = YoutubeSuggestion)]
 pub(crate) struct Suggestion {
     title: String,
     r#type: EntryType,
     mentioned_by: String,
     video_title: String,
+    #[schema(format = "uri", min_length = 1, max_length = 2083)]
     video_url: String,
+    #[schema(value_type = crate::openapi::Opinion)]
     opinion: String,
+    #[schema(required, minimum = 1, maximum = 10)]
     rating: Option<i32>,
+    #[schema(required)]
     timestamp: Option<String>,
     in_collection: bool,
+    #[schema(required, format = "uri")]
     external_url: Option<String>,
+    #[schema(required, format = "uri")]
     cover_image_url: Option<String>,
 }
 

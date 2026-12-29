@@ -26,20 +26,21 @@ pub(crate) struct AccountService {
     pub(crate) limiter: RateLimiter,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct TokenResponse {
     access_token: String,
+    #[schema(pattern = "^bearer$")]
     token_type: &'static str,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct RegisterResponse {
     user: UserResponse,
     #[serde(flatten)]
     token: TokenResponse,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 struct UserResponse {
     id: Uuid,
     email: String,

@@ -16,17 +16,21 @@ use crate::{
     progress_history_repository::{self, HistoryEvent},
 };
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = PaginatedProgressHistoryResponse)]
 pub(crate) struct HistoryPage {
     events: Vec<HistoryItem>,
+    #[schema(required)]
     next_cursor: Option<String>,
     has_more: bool,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ProgressEventResponse)]
 struct HistoryItem {
     #[serde(flatten)]
     event: HistoryEvent,
+    #[schema(required)]
     delta: Option<f64>,
 }
 
@@ -93,10 +97,15 @@ fn format_cursor(timestamp: DateTime<Utc>) -> String {
     timestamp.to_rfc3339_opts(precision, false)
 }
 
-#[derive(Debug)]
+#[derive(utoipa::ToSchema, Debug)]
+#[schema(as = ProgressResetRequest)]
 pub(crate) struct ResetRequest {
+    #[schema(max_length = 500)]
     reason: Option<String>,
+    /// anime, manga o game. Si se omite, es nulo o está vacío se conserva el tipo.
+    #[schema(max_length = 20, pattern = "^(anime|manga|game)?$")]
     new_type: Option<String>,
+    #[schema(minimum = 0)]
     new_progress_total: Option<f64>,
 }
 

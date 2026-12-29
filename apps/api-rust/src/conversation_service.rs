@@ -25,7 +25,8 @@ const CATALOG_URLS: [(&str, &[&str]); 2] = [
 
 const NOT_FOUND: ApiError = ApiError::Missing("Conversación no encontrada");
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = PaginatedConversationsResponse)]
 pub(crate) struct Page {
     conversations: Vec<Conversation>,
     total: i64,
@@ -34,7 +35,8 @@ pub(crate) struct Page {
     total_pages: i64,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ConversationResponse)]
 pub(crate) struct Detail {
     #[serde(flatten)]
     conversation: Conversation,

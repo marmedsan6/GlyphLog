@@ -14,15 +14,11 @@ import { getAccessToken } from '@/lib/auth-token'
 import { clearSession } from '@/lib/session'
 import type { components } from '@/types/api'
 import type { EntryType } from '@/types'
-import type { Recommendation, RecommendationMetadata } from '@/services/recommendation.service'
+import type { Recommendation } from '@/services/recommendation.service'
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 
-export type ChatRole = 'user' | 'assistant' | 'system'
-
-export interface ChatMessageInput {
-  role: ChatRole
-  content: string
-}
+export type ChatRole = components['schemas']['ChatRole']
+export type ChatMessageInput = components['schemas']['ChatMessage']
 
 export type ConversationListItem = components['schemas']['ConversationListItem']
 export type ConversationResponse = components['schemas']['ConversationResponse']
@@ -31,14 +27,7 @@ export type PaginatedConversationsResponse =
   components['schemas']['PaginatedConversationsResponse']
 
 /** Cambio en la colección que GlyphAI propone y el usuario guarda o descarta. */
-export interface ChatProposal {
-  id: string
-  action: 'create' | 'update'
-  status: 'pending' | 'saved' | 'discarded'
-  title: string
-  type: EntryType
-  changes: { field: string; before: unknown; after: unknown }[]
-}
+export type ChatProposal = Omit<components['schemas']['ChatProposal'], 'args'>
 
 export type ProposalDecision = 'save' | 'discard'
 
@@ -51,11 +40,8 @@ export interface ChatMessageMetadata {
 }
 
 /** Respuesta de POST /ai/recommendations. */
-export interface GenerateChatRecommendationsResponse {
-  conversation_id: string
-  recommendations: Recommendation[]
-  metadata: RecommendationMetadata
-}
+export type GenerateChatRecommendationsResponse =
+  components['schemas']['GenerateChatRecommendationsResponse']
 
 /** Eventos parseados del stream SSE de /ai/chat. */
 export type AIStreamEvent =

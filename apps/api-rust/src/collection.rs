@@ -28,25 +28,36 @@ const EXTERNAL_ID_MAX_LENGTH: usize = 32;
 pub(crate) const PROGRESS_LIMIT: &str =
     "El progreso actual no puede ser mayor que el total de progreso";
 
-#[derive(Clone, Copy)]
+#[derive(utoipa::ToSchema, Clone, Copy)]
+#[schema(rename_all = "snake_case")]
 pub(crate) enum SortField {
     CreatedAt,
     Title,
     Rating,
 }
 
-#[derive(Clone, Copy)]
+#[derive(utoipa::ToSchema, Clone, Copy)]
 pub(crate) enum SortOrder {
+    #[schema(rename = "asc")]
     Ascending,
+    #[schema(rename = "desc")]
     Descending,
 }
 
+#[derive(utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub(crate) struct ListQuery {
+    #[param(rename = "type", nullable = false)]
     pub(crate) entry_type: Option<EntryType>,
+    #[param(nullable = false)]
     pub(crate) search: Option<String>,
+    #[param(required = false, default = "created_at")]
     pub(crate) sort_by: SortField,
+    #[param(required = false, default = "desc")]
     pub(crate) sort_order: SortOrder,
+    #[param(required = false, default = 1, minimum = 1)]
     pub(crate) page: i64,
+    #[param(required = false, default = 15, minimum = 1, maximum = 100)]
     pub(crate) limit: i64,
 }
 
@@ -90,7 +101,8 @@ impl ListQuery {
     }
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = PaginatedEntryResponse)]
 pub(crate) struct EntryPage {
     pub(crate) entries: Vec<EntryListItem>,
     pub(crate) total: i64,
@@ -213,21 +225,34 @@ impl EntryCreate {
     }
 }
 
+/// Los números también admiten texto numérico. La temporada solo se aplica al anime.
+/// El total de episodios o capítulos debe ser entero y no puede ser menor que el progreso.
+#[derive(utoipa::ToSchema)]
 pub(crate) struct EntryUpdate {
     // El Option exterior representa un campo omitido. El interior distingue JSON null.
+    #[schema(min_length = 1, max_length = 500, pattern = r"\S")]
     pub(crate) title: Option<Option<String>>,
+    #[schema(rename = "type", nullable = false)]
     pub(crate) entry_type: Option<EntryType>,
+    #[schema(nullable = false)]
     pub(crate) status: Option<EntryStatus>,
+    #[schema(minimum = 1, maximum = 10)]
     pub(crate) rating: Option<Option<f64>>,
+    #[schema(minimum = 1950, maximum = 2100)]
     pub(crate) year: Option<Option<i32>>,
+    #[schema(max_length = 5000)]
     pub(crate) notes: Option<Option<String>>,
+    #[schema(max_length = 500)]
     pub(crate) cover_image: Option<Option<String>>,
     pub(crate) genres: Option<Option<Vec<String>>>,
     pub(crate) progress_unit: Option<Option<ProgressUnit>>,
+    #[schema(minimum = 0)]
     pub(crate) progress_total: Option<Option<f64>>,
+    #[schema(minimum = 0)]
     pub(crate) current_progress: Option<Option<f64>>,
     pub(crate) season: Option<Option<Season>>,
     // El PUT no acepta el id externo: solo lo fijan el enriquecimiento y las reglas de tipo.
+    #[schema(ignore)]
     pub(crate) external_ref: Option<Option<ExternalRef>>,
 }
 

@@ -11,37 +11,45 @@ use uuid::Uuid;
 
 use crate::{conversation_repository, entry_repository::Entry, error::ApiError, glyphai_tools};
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[schema(as = ProposalAction)]
 pub(crate) enum Action {
     Create,
     Update,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
+#[schema(as = ProposalStatus)]
 enum Status {
     Pending,
     Saved,
     Discarded,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize, Serialize)]
+#[schema(as = ChatProposal)]
 pub(crate) struct Proposal {
     id: Uuid,
     action: Action,
     status: Status,
     title: String,
+    #[schema(value_type = crate::entry_repository::EntryType)]
     r#type: String,
     changes: Vec<Change>,
     /// Argumentos ya validados. Al confirmar se usan estos, no los que mande el cliente.
+    #[schema(value_type = crate::openapi::ProposalArgs)]
     args: Value,
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, Deserialize, PartialEq, Serialize)]
+#[schema(as = ProposalChange)]
 struct Change {
     field: String,
+    #[schema(value_type = Option<crate::openapi::ChangeValue>, required)]
     before: Value,
+    #[schema(value_type = Option<crate::openapi::ChangeValue>, required)]
     after: Value,
 }
 

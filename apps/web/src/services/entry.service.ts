@@ -1,11 +1,9 @@
 import { apiClient } from '@/lib/api-client'
 import type {
-  AnimeSeason,
   EntryCreate,
   EntryResponse,
   EntryUpdateFormData,
   PaginatedEntryResponse,
-  ProgressUnit,
   EntryType,
 } from '@/types'
 import type { components, paths } from '@/types/api'
@@ -46,8 +44,7 @@ export async function updateEntry(id: string, data: EntryUpdateFormData): Promis
     coverImagePath = data.cover_image
   }
 
-  // `season` solo existe en la API Rust; el esquema generado desde FastAPI no lo trae.
-  const body: components['schemas']['EntryUpdate'] & { season?: AnimeSeason | null } = {
+  const body: components['schemas']['EntryUpdate'] = {
     title: data.title.trim(),
     type: data.type,
     status: data.status,
@@ -89,11 +86,7 @@ export async function resetProgress(id: string, data: ResetProgressData): Promis
   return response.data
 }
 
-export interface UpdateProgressData {
-  new_value: number
-  note?: string | null
-  mark_completed?: boolean
-}
+export type UpdateProgressData = components['schemas']['ProgressUpdateRequest']
 
 export async function updateProgress(id: string, data: UpdateProgressData): Promise<EntryResponse> {
   const body: components['schemas']['ProgressUpdateRequest'] = {
@@ -106,25 +99,8 @@ export async function updateProgress(id: string, data: UpdateProgressData): Prom
   return response.data
 }
 
-export interface ProgressHistoryEvent {
-  id: string
-  entry_id: string
-  previous_value: number | null
-  current_value: number
-  delta: number | null
-  unit: ProgressUnit
-  recorded_at: string
-  note: string | null
-  source: string
-  event_type: 'update' | 'reset'
-  user_id: string | null
-}
-
-export interface PaginatedProgressHistory {
-  events: ProgressHistoryEvent[]
-  next_cursor: string | null
-  has_more: boolean
-}
+export type ProgressHistoryEvent = components['schemas']['ProgressEventResponse']
+export type PaginatedProgressHistory = components['schemas']['PaginatedProgressHistoryResponse']
 
 export async function getProgressHistory(
   id: string,

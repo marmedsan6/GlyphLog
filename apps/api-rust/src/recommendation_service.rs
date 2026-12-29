@@ -24,9 +24,14 @@ const INTERNAL: &str = "Error interno al generar recomendaciones";
 pub(crate) const UNEXPECTED: &str =
     "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.";
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = GenerateRecommendationsRequest)]
 pub(crate) struct Request {
+    #[schema(rename = "type")]
     kind: Option<EntryType>,
+    #[schema(required = false, default = 10, minimum = 1, maximum = 20)]
     limit: usize,
+    #[schema(ignore)]
     strict: bool,
 }
 
@@ -86,21 +91,26 @@ pub(crate) fn body_object(body: &Value) -> Result<&serde_json::Map<String, Value
     })
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = GenerateRecommendationsResponse)]
 pub(crate) struct Response {
     pub(crate) recommendations: Vec<Recommendation>,
     metadata: Metadata,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct Recommendation {
     title: String,
     r#type: EntryType,
+    #[schema(minimum = 0, maximum = 100)]
     match_percentage: i32,
     reason: String,
     genres: Vec<String>,
+    #[schema(required)]
     year: Option<i64>,
+    #[schema(required)]
     external_url: Option<String>,
+    #[schema(required)]
     cover_image_url: Option<String>,
     similar_to: Vec<String>,
 }
@@ -173,12 +183,16 @@ impl Recommendation {
     }
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = RecommendationMetadata)]
 struct Metadata {
     analyzed_entries: usize,
     favorite_genres: Vec<String>,
+    #[schema(minimum = 0, maximum = 10)]
     avg_rating: f64,
+    #[schema(minimum = 0, maximum = 100)]
     completion_rate: f64,
+    #[schema(required)]
     tokens_used: Option<u32>,
     model: String,
 }

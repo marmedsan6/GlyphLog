@@ -29,14 +29,17 @@ pub(crate) struct ExternalSearchService {
     playtime_cache: TtlCache<GamePlaytime>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = ExternalSearchResponse)]
 pub(crate) struct SearchResponse {
     results: Vec<SearchResult>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Serialize)]
+#[schema(as = GamePlaytimeResponse)]
 pub(crate) struct GamePlaytime {
     title: String,
+    #[schema(required, pattern = r"^[0-9]+\.[0-9]{2}$")]
     playtime_hours: Option<String>,
 }
 

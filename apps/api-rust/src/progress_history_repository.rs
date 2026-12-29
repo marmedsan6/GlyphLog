@@ -11,18 +11,22 @@ use crate::{
     progress::ProgressUnit,
 };
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(utoipa::ToSchema, Serialize, sqlx::FromRow)]
 pub(crate) struct HistoryEvent {
     id: Uuid,
     entry_id: Uuid,
+    #[schema(required)]
     pub(crate) previous_value: Option<f64>,
     pub(crate) current_value: f64,
     unit: ProgressUnit,
     #[serde(serialize_with = "serialize_timestamp")]
     pub(crate) recorded_at: DateTime<Utc>,
+    #[schema(required)]
     note: Option<String>,
     source: String,
+    #[schema(value_type = crate::openapi::ProgressEventType)]
     event_type: String,
+    #[schema(required)]
     user_id: Option<Uuid>,
 }
 

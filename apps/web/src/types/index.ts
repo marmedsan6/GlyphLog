@@ -3,10 +3,10 @@
 // NOTA SOBRE AUTOGENERACIÓN:
 // Los tipos que provienen directamente de la API (responses y JSON bodies)
 // se importan desde ./api, un archivo generado automáticamente por
-// openapi-typescript a partir de /openapi.json del backend.
+// openapi-typescript a partir de openapi.json, generado por la API Rust.
 //
 // Para regenerar los tipos:
-//   pnpm --filter web generate-types
+//   pnpm --filter web generate:types (solo TypeScript) o generate-types (también el contrato)
 //
 // Los tipos de formularios que incluyen objetos File (ej. EntryCreate)
 // se mantienen manuales porque OpenAPI no representa correctamente los
@@ -20,25 +20,21 @@ export type EntryType = components['schemas']['EntryType']
 export type EntryStatus = components['schemas']['EntryStatus']
 export type ProgressUnit = components['schemas']['ProgressUnit']
 
-// Temporada de emisión de AniList y origen del id externo. Solo existen en la API
-// Rust, así que se añaden a mano sobre los tipos generados desde FastAPI.
-export type AnimeSeason = 'winter' | 'spring' | 'summer' | 'fall'
-export type ExternalSource = 'anilist' | 'igdb'
-
-export type EntryResponse = components['schemas']['EntryResponse'] & {
-  season: AnimeSeason | null
-  external_source: ExternalSource | null
-  external_id: string | null
+export type AnimeSeason = components['schemas']['AnimeSeason']
+export type ExternalSource = components['schemas']['ExternalSource']
+export type EntryResponse = components['schemas']['EntryResponse']
+// Las tarjetas también admiten entradas parciales sin géneros ni seguimiento.
+// La respuesta HTTP completa conserva estos campos obligatorios en api.d.ts.
+type ListItem = components['schemas']['EntryListItem']
+type OptionalDetails = 'genres' | 'progress_unit' | 'progress_total' | 'current_progress'
+export type EntryListItem = Omit<ListItem, OptionalDetails> & Partial<Pick<ListItem, OptionalDetails>>
+export type PaginatedEntryResponse = Omit<components['schemas']['PaginatedEntryResponse'], 'entries'> & {
+  entries: EntryListItem[]
 }
-export type EntryListItem = components['schemas']['EntryListItem']
-export type PaginatedEntryResponse = components['schemas']['PaginatedEntryResponse']
 export type SortField = components['schemas']['SortField']
 export type SortOrder = components['schemas']['SortOrder']
-export type ExternalSearchResult = components['schemas']['ExternalSearchResult'] & {
-  season: AnimeSeason | null
-  external_id: string | null
-}
-export type ExternalSearchResponse = { results: ExternalSearchResult[] }
+export type ExternalSearchResult = components['schemas']['ExternalSearchResult']
+export type ExternalSearchResponse = components['schemas']['ExternalSearchResponse']
 export type GamePlaytimeResponse = components['schemas']['GamePlaytimeResponse']
 
 export type User = components['schemas']['UserResponse']
@@ -53,9 +49,7 @@ export type LoginResponse = components['schemas']['TokenResponse']
 export type RegisterRequest = components['schemas']['UserCreate']
 export type RegisterResponse = components['schemas']['RegisterResponse']
 
-export type ApiError = {
-  detail: string
-}
+export type ApiError = components['schemas']['ErrorBody']
 
 // ── Tipos manuales (formularios con archivos u objetos no representables) ─────
 

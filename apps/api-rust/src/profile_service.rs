@@ -17,22 +17,30 @@ use crate::{
 const USER_MISSING: ApiError = ApiError::Missing("Usuario no encontrado");
 const USERNAME_CONFLICT: ApiError = ApiError::Conflict("Este nombre de usuario ya está en uso");
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = UserProfileResponse)]
 pub(crate) struct ProfileResponse {
     id: Uuid,
     email: String,
+    #[schema(required)]
     username: Option<String>,
     avatar_url: String,
+    #[schema(required)]
     bio: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = AvatarUploadResponse)]
 pub(crate) struct AvatarResponse {
     avatar_url: String,
 }
 
-struct Changes<'a> {
+#[derive(utoipa::ToSchema)]
+#[schema(as = UserProfileUpdate)]
+pub(crate) struct Changes<'a> {
+    #[schema(min_length = 3, max_length = 20, pattern = "^[a-zA-Z0-9_]+$")]
     username: Option<String>,
+    #[schema(max_length = 500)]
     bio: Option<&'a str>,
 }
 

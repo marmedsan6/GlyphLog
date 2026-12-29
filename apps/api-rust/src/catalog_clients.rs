@@ -37,20 +37,28 @@ query ($search: String, $type: MediaType) {
     }
 }"#;
 
-#[derive(Clone, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Serialize)]
+#[schema(as = ExternalSearchResult)]
 pub(crate) struct SearchResult {
     pub(crate) title: String,
+    #[schema(required)]
     pub(crate) year: Option<i64>,
+    #[schema(required)]
     pub(crate) cover_image: Option<String>,
     #[serde(rename = "type")]
     pub(crate) entry_type: EntryType,
+    #[schema(value_type = crate::openapi::CatalogSource)]
     source: &'static str,
+    #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?$")]
     progress_total: Option<String>,
+    #[schema(required)]
     pub(crate) slug: Option<String>,
     pub(crate) genres: Vec<String>,
     // Solo anime de AniList; manga y juegos siempre null.
+    #[schema(required)]
     pub(crate) season: Option<Season>,
     // Id de AniList o IGDB como texto.
+    #[schema(required)]
     pub(crate) external_id: Option<String>,
 }
 

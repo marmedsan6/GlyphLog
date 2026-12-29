@@ -26,8 +26,8 @@ pub(crate) enum ApiError {
     ImportParseFailed,
 }
 
-#[derive(Serialize)]
-struct ErrorBody<'a> {
+#[derive(utoipa::ToSchema, Serialize)]
+pub(crate) struct ErrorBody<'a> {
     detail: &'a str,
 }
 

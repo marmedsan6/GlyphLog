@@ -7,8 +7,9 @@ use serde::Serialize;
 use crate::error::ApiError;
 
 /// Temporada de emisión de AniList.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
+#[schema(as = AnimeSeason)]
 pub(crate) enum Season {
     Winter,
     Spring,
@@ -87,7 +88,8 @@ impl AnimeSeason {
 }
 
 /// Periodo de lanzamientos de «Los juegos más esperados».
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[schema(rename_all = "lowercase")]
 pub(crate) enum GameWindow {
     Month,
     Quarter,

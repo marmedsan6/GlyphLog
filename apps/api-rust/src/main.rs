@@ -21,6 +21,10 @@ use sqlx::postgres::PgPoolOptions;
 async fn main() -> Result<(), Box<dyn Error>> {
     let address = env::var("GLYPHLOG_RUST_BIND").unwrap_or_else(|_| "127.0.0.1:8001".into());
     let command = env::args().nth(1);
+    if command.as_deref() == Some("--openapi") {
+        print!("{}", glyphlog_api_rust::openapi_json()?);
+        return Ok(());
+    }
     if command.as_deref() == Some("--healthcheck") {
         return healthcheck(&address).await;
     }

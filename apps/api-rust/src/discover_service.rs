@@ -25,7 +25,8 @@ const GRID_SIZE: usize = 9;
 const STATS_SIZE: usize = 8;
 
 /// Temporada que pide `/discover/anime-season`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[schema(rename_all = "lowercase")]
 pub(crate) enum SeasonPeriod {
     Current,
     Next,
@@ -75,45 +76,53 @@ impl DiscoverConfig {
     }
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct AnimeSeasonResponse {
+    #[schema(value_type = SeasonPeriod)]
     period: &'static str,
     season: Season,
     year: i32,
     total: i64,
     items: Vec<AnimeItem>,
+    #[schema(required)]
     stats: Option<SeasonStats>,
+    #[schema(format = DateTime)]
     fetched_at: String,
     stale: bool,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = AnimeSeasonStats)]
 struct SeasonStats {
     sample_size: usize,
     genres: Vec<GenreCount>,
     top_rated: Vec<AnimeItem>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
 struct GenreCount {
     name: String,
     count: usize,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct MangaResponse {
+    #[schema(value_type = MangaList)]
     list: &'static str,
     items: Vec<MangaItem>,
+    #[schema(format = DateTime)]
     fetched_at: String,
     stale: bool,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct GamesResponse {
+    #[schema(value_type = GameWindow)]
     window: &'static str,
     from: NaiveDate,
     to: NaiveDate,
     items: Vec<GameItem>,
+    #[schema(format = DateTime)]
     fetched_at: String,
     stale: bool,
 }

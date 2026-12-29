@@ -5,12 +5,11 @@
 import { apiClient } from '@/lib/api-client'
 import { createEntry } from '@/services/entry.service'
 import type {
-  AnalysisMetadata,
   YoutubeAnalysisRequest,
   YoutubeAnalysisResponse,
-  YoutubeSuggestion,
 } from '@/types/youtube-discovery'
-import type { EntryCreate } from '@/types'
+import type { EntryCreate, EntryType } from '@/types'
+import type { components } from '@/types/api'
 
 /**
  * Analiza canales de YouTube y genera sugerencias de contenido.
@@ -36,11 +35,7 @@ export async function analyzeChannels(
 /**
  * Respuesta del descubrimiento de YouTube desde el chat.
  */
-export interface GenerateChatYoutubeResponse {
-  conversation_id: string
-  suggestions: YoutubeSuggestion[]
-  metadata: AnalysisMetadata
-}
+export type GenerateChatYoutubeResponse = components['schemas']['GenerateChatYoutubeResponse']
 
 /**
  * Lanza el descubrimiento de YouTube desde el chat y persiste las sugerencias
@@ -76,7 +71,7 @@ export async function generateChatYoutubeDiscovery(
  */
 export async function addSuggestionToCollection(
   title: string,
-  type: 'anime' | 'manga' | 'game'
+  type: EntryType
 ) {
   const body: EntryCreate = {
     title,

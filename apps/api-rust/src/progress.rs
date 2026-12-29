@@ -11,7 +11,7 @@ const NONNEGATIVE: &str = "Input should be greater than or equal to 0";
 const NO_UNIT: &str = "Esta entrada no tiene configurado el seguimiento de progreso.";
 const WHOLE_UNIT: &str = "El progreso en episodios y capítulos debe ser un número entero";
 
-#[derive(Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "progress_unit", rename_all = "snake_case")]
 pub(crate) enum ProgressUnit {
@@ -23,10 +23,16 @@ pub(crate) enum ProgressUnit {
     Hours,
 }
 
-#[derive(Debug)]
+#[derive(utoipa::ToSchema, Debug)]
+#[schema(as = ProgressUpdateRequest)]
 pub(crate) struct ProgressUpdate {
+    /// Entero salvo para horas. También admite texto numérico y booleanos (0 o 1).
+    #[schema(rename = "new_value", minimum = 0, multiple_of = 0.01)]
     value: f64,
+    #[schema(max_length = 1000)]
     pub(crate) note: Option<String>,
+    /// También se aceptan 0, 1 y las formas de texto de parse_bool.
+    #[schema(required = false, default = false)]
     mark_completed: bool,
 }
 

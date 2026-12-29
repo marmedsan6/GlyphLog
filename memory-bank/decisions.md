@@ -33,6 +33,7 @@
 | [ADR-025](#adr-025) | Reserva de gasto mensual de GlyphAI por llamada                       | Aceptada                | diciembre 2026 |
 | [ADR-026](#adr-026) | Tiempo de juego desde la API oficial de IGDB                         | Aceptada                | diciembre 2026 |
 | [ADR-027](#adr-027) | Migraciones SQL embebidas en la API de Rust                           | Aceptada                | diciembre 2026 |
+| [ADR-028](#adr-028) | OpenAPI generado desde Rust con utoipa                               | Aceptada                | diciembre 2026 |
 
 ---
 
@@ -1374,3 +1375,19 @@ Una base vacía aplica la foto inicial. Para adoptar Alembic se exige la revisi�
 en PostgreSQL 15. Bajo el bloqueo de SQLx se registra su checksum sin ejecutar la foto
 y se conserva `alembic_version`. `--migrate-revert` deshace solo la última migración
 y rechaza la foto inicial porque borraría todos los datos.
+
+## ADR-028
+
+### OpenAPI generado desde Rust con utoipa
+
+**Estado:** aceptado, diciembre de 2026.
+
+FastAPI ya no conoce todas las rutas de GlyphLog. Con utoipa 5 y utoipa-axum, `routes!`
+registra cada operación de Axum y su descripción a la vez. Los cuerpos validados a mano
+tienen esquemas explícitos. `glyphlog-api-rust --openapi` escribe el contrato sin arrancar
+el servidor ni necesitar PostgreSQL o secretos.
+
+Versionamos `apps/web/openapi.json` y `api.d.ts`. Un test compara el JSON con la salida del
+binario. `pnpm --filter web generate-types` regenera ambos con Cargo local o, si falta,
+Docker mediante `scripts/migration/cargo.sh`. Para generar solo los tipos basta con
+`pnpm --filter web generate:types`, sin instalar Rust.

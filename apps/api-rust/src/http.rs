@@ -14,7 +14,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Redirect, Response},
-    routing::{delete, get, post},
+    routing::get,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -23,6 +23,11 @@ use tokio::sync::OnceCell;
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::ServeDir,
+};
+use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
+use utoipa_axum::{
+    router::{OpenApiRouter, UtoipaMethodRouterExt},
+    routes,
 };
 use uuid::Uuid;
 
@@ -41,7 +46,7 @@ use crate::{
     entry_form::{EntryForm, MAX_BODY_SIZE},
     entry_repository::{Entry, EntryType},
     entry_service,
-    error::ApiError,
+    error::{ApiError, ErrorBody},
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
     glyphai_input,
     glyphai_proposals::{self, Proposal},
@@ -49,6 +54,7 @@ use crate::{
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
     llm::{JsonLlm, LlmError},
+    openapi,
     profile_service::{self, AvatarResponse, ProfileResponse},
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
@@ -105,102 +111,8 @@ fn router_with_discover(
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
         ]);
-    Router::new()
-        .route("/health", get(health))
-        .route("/api/v1/auth/register", post(register))
-        .route("/api/v1/auth/login", post(login))
-        .route("/api/v1/auth/google", post(google))
-        .route("/api/v1/devices", get(devices_redirect))
-        .route("/api/v1/devices/", get(list_devices))
-        .route("/api/v1/devices/{device_id}", delete(revoke_device))
-        .route(
-            "/api/v1/devices/pair",
-            post(pair_device).delete(revoke_reserved_device),
-        )
-        .route("/api/v1/devices/assistant", post(create_assistant_token))
-        .route(
-            "/api/v1/devices/activate",
-            post(activate_device).delete(revoke_reserved_device),
-        )
-        .route(
-            "/api/v1/entries",
-            get(collection_redirect).post(collection_redirect),
-        )
-        .route(
-            "/api/v1/entries/",
-            get(list_entries)
-                .post(create_entry)
-                .layer(DefaultBodyLimit::max(MAX_BODY_SIZE)),
-        )
-        .route(
-            "/api/v1/entries/{entry_id}",
-            get(get_entry).put(update_entry).delete(delete_entry),
-        )
-        .route(
-            "/api/v1/entries/{entry_id}/cover",
-            post(upload_cover).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)),
-        )
-        .route("/api/v1/entries/{entry_id}/progress", post(update_progress))
-        .route(
-            "/api/v1/entries/{entry_id}/progress/reset",
-            post(reset_progress),
-        )
-        .route(
-            "/api/v1/entries/{entry_id}/progress/history",
-            get(get_history),
-        )
-        .route(
-            "/api/v1/users/me",
-            get(get_profile)
-                .patch(update_profile)
-                .layer(DefaultBodyLimit::disable()),
-        )
-        .route(
-            "/api/v1/users/me/avatar",
-            post(upload_avatar)
-                .delete(delete_avatar)
-                .layer(DefaultBodyLimit::disable()),
-        )
-        .route("/api/v1/stats/overview", get(stats_overview))
-        .route("/api/v1/external/search", get(search_external))
-        .route("/api/v1/external/games/playtime", get(game_playtime))
-        .route(
-            "/api/v1/recommendations/generate",
-            post(generate_recommendations),
-        )
-        .route("/api/v1/discover/youtube/analyze", post(analyze_youtube))
-        .route("/api/v1/discover/anime-season", get(discover_anime_season))
-        .route("/api/v1/discover/manga", get(discover_manga))
-        .route("/api/v1/discover/games", get(discover_games))
-        .route("/api/v1/home/me", get(home_me))
-        .route("/api/v1/home/for-you", get(home_for_you))
-        .route(
-            "/api/v1/ai/chat",
-            post(glyphai_chat).layer(DefaultBodyLimit::disable()),
-        )
-        .route("/api/v1/ai/conversations", get(glyphai_list))
-        .route(
-            "/api/v1/ai/conversations/{conversation_id}",
-            get(glyphai_detail).delete(glyphai_delete),
-        )
-        .route(
-            "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/save",
-            post(glyphai_save_proposal),
-        )
-        .route(
-            "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard",
-            post(glyphai_discard_proposal),
-        )
-        .route("/api/v1/ai/recommendations", post(glyphai_recommendations))
-        .route("/api/v1/ai/youtube", post(glyphai_youtube))
-        .route(
-            "/api/v1/import/parse",
-            post(import_parse).layer(DefaultBodyLimit::disable()),
-        )
-        .route(
-            "/api/v1/import/execute",
-            post(import_execute).layer(DefaultBodyLimit::disable()),
-        )
+    let (router, _) = api_routes().split_for_parts();
+    router
         .nest_service("/uploads/covers", ServeDir::new(cover::DIRECTORY))
         .nest(
             "/uploads/avatars",
@@ -220,15 +132,98 @@ fn router_with_discover(
         })
 }
 
-#[derive(Serialize)]
+// Las redirecciones y los alias de DELETE solo reproducen el enrutado de FastAPI.
+// Los servicios de ficheros, CORS y el estado se añaden después de separar el contrato.
+fn api_routes() -> OpenApiRouter<AppState> {
+    use utoipa::OpenApi;
+
+    #[derive(OpenApi)]
+    #[openapi(components(schemas(crate::collection::SortField, crate::collection::SortOrder)))]
+    struct Api;
+
+    OpenApiRouter::with_openapi(Api::openapi())
+        .routes(routes!(health))
+        .routes(routes!(register))
+        .routes(routes!(login))
+        .routes(routes!(google))
+        .route("/api/v1/devices", get(devices_redirect))
+        .routes(routes!(list_devices))
+        .routes(routes!(revoke_device))
+        .routes(routes!(pair_device).map(|r| r.delete(revoke_reserved_device)))
+        .routes(routes!(create_assistant_token))
+        .routes(routes!(activate_device).map(|r| r.delete(revoke_reserved_device)))
+        .route(
+            "/api/v1/entries",
+            get(collection_redirect).post(collection_redirect),
+        )
+        .routes(routes!(list_entries, create_entry).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
+        .routes(routes!(get_entry, update_entry, delete_entry))
+        .routes(routes!(upload_cover).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
+        .routes(routes!(update_progress))
+        .routes(routes!(reset_progress))
+        .routes(routes!(get_history))
+        .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(stats_overview))
+        .routes(routes!(search_external))
+        .routes(routes!(game_playtime))
+        .routes(routes!(generate_recommendations))
+        .routes(routes!(analyze_youtube))
+        .routes(routes!(discover_anime_season))
+        .routes(routes!(discover_manga))
+        .routes(routes!(discover_games))
+        .routes(routes!(home_me))
+        .routes(routes!(home_for_you))
+        .routes(routes!(glyphai_chat).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(glyphai_list))
+        .routes(routes!(glyphai_detail, glyphai_delete))
+        .routes(routes!(glyphai_save_proposal))
+        .routes(routes!(glyphai_discard_proposal))
+        .routes(routes!(glyphai_recommendations))
+        .routes(routes!(glyphai_youtube))
+        .routes(routes!(import_parse).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(import_execute).layer(DefaultBodyLimit::disable()))
+}
+
+/// Genera la misma descripción que usa el registro de rutas, sin construir AppState.
+pub fn openapi_json() -> Result<String, serde_json::Error> {
+    let (_, mut api) = api_routes().split_for_parts();
+    api.info = utoipa::openapi::Info::new("GlyphLog", env!("CARGO_PKG_VERSION"));
+    api.components.get_or_insert_default().add_security_scheme(
+        "bearer",
+        SecurityScheme::Http(Http::new(HttpAuthScheme::Bearer)),
+    );
+    Ok(format!("{}\n", api.to_pretty_json()?))
+}
+
+#[derive(utoipa::ToSchema, Serialize)]
 struct Health {
+    #[schema(pattern = "^ok$")]
     status: &'static str,
 }
 
+#[utoipa::path(
+    get, path = "/health", tag = "health",
+    responses(
+        (status = 200, description = "OK", body = Health),
+    )
+)]
 async fn health() -> Json<Health> {
     Json(Health { status: "ok" })
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/auth/register", tag = "auth",
+    request_body = openapi::UserCreate,
+    responses(
+        (status = 201, description = "Creado", body = RegisterResponse),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn register(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -245,6 +240,18 @@ async fn register(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/auth/login", tag = "auth",
+    request_body = Credentials,
+    responses(
+        (status = 200, description = "OK", body = TokenResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn login(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -264,6 +271,20 @@ async fn login(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/auth/google", tag = "auth",
+    request_body = openapi::GoogleLoginRequest,
+    responses(
+        (status = 200, description = "OK", body = RegisterResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
 async fn google(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
@@ -319,6 +340,16 @@ async fn devices_redirect(
     Redirect::temporary(&location)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/devices/pair", tag = "devices",
+    security(("bearer" = [])),
+    responses(
+        (status = 201, description = "Creado", body = PairingResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn pair_device(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -327,6 +358,18 @@ async fn pair_device(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/devices/activate", tag = "devices",
+    request_body = Activation,
+    responses(
+        (status = 200, description = "OK", body = ActivationResponse),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 410, description = "Código caducado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn activate_device(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -338,6 +381,19 @@ async fn activate_device(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/devices/assistant", tag = "devices",
+    security(("bearer" = [])),
+    request_body = AssistantTokenRequest,
+    responses(
+        (status = 201, description = "Creado", body = ActivationResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn create_assistant_token(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -350,6 +406,15 @@ async fn create_assistant_token(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/devices/", tag = "devices",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = DeviceList),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn list_devices(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -359,6 +424,20 @@ async fn list_devices(
         .map(Json)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/devices/{device_id}", tag = "devices",
+    security(("bearer" = [])),
+    params(
+        ("device_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 204, description = "Sin contenido"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn revoke_device(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -395,6 +474,17 @@ async fn collection_redirect(OriginalUri(uri): OriginalUri) -> Redirect {
     )
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/entries/", tag = "entries",
+    security(("bearer" = [])),
+    params(ListQuery),
+    responses(
+        (status = 200, description = "OK", body = EntryPage),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn list_entries(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -407,6 +497,23 @@ async fn list_entries(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/entries/", tag = "entries",
+    security(("bearer" = [])),
+    request_body(content(
+        (openapi::EntryMultipart = "multipart/form-data"),
+        (openapi::EntryFields = "application/x-www-form-urlencoded")
+    )),
+    responses(
+        (status = 201, description = "Creado", body = Entry),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn create_entry(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -421,6 +528,20 @@ async fn create_entry(
         .map(|entry| (StatusCode::CREATED, Json(entry)))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/entries/{entry_id}", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 200, description = "OK", body = Entry),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn get_entry(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -433,6 +554,23 @@ async fn get_entry(
         .map(Json)
 }
 
+#[utoipa::path(
+    put, path = "/api/v1/entries/{entry_id}", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    request_body = EntryUpdate,
+    responses(
+        (status = 200, description = "OK", body = Entry),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn update_entry(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -447,6 +585,20 @@ async fn update_entry(
         .map(Json)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/entries/{entry_id}", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 204, description = "Sin contenido"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn delete_entry(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -458,6 +610,22 @@ async fn delete_entry(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/entries/{entry_id}/cover", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    request_body(content = openapi::CoverUpload, content_type = "multipart/form-data"),
+    responses(
+        (status = 200, description = "OK", body = Entry),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn upload_cover(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -475,6 +643,22 @@ async fn upload_cover(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/entries/{entry_id}/progress", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    request_body = ProgressUpdate,
+    responses(
+        (status = 200, description = "OK", body = Entry),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn update_progress(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -494,6 +678,22 @@ async fn update_progress(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/entries/{entry_id}/progress/reset", tag = "entries",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    request_body = ResetRequest,
+    responses(
+        (status = 200, description = "OK", body = Entry),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn reset_progress(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -508,6 +708,18 @@ async fn reset_progress(
         .map(Json)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/entries/{entry_id}/progress/history", tag = "entries",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path), openapi::HistoryQuery),
+    responses(
+        (status = 200, description = "OK", body = HistoryPage),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn get_history(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -529,6 +741,16 @@ async fn get_history(
     .map(Json)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/users/me", tag = "users",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = ProfileResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn get_profile(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -538,6 +760,19 @@ async fn get_profile(
         .map(Json)
 }
 
+#[utoipa::path(
+    patch, path = "/api/v1/users/me", tag = "users",
+    security(("bearer" = [])),
+    request_body = profile_service::Changes,
+    responses(
+        (status = 200, description = "OK", body = ProfileResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn update_profile(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -562,6 +797,19 @@ async fn update_profile(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/users/me/avatar", tag = "users",
+    security(("bearer" = [])),
+    request_body(content = openapi::AvatarUpload, content_type = "multipart/form-data"),
+    responses(
+        (status = 200, description = "OK", body = AvatarResponse),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn upload_avatar(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -578,6 +826,16 @@ async fn upload_avatar(
     .map(Json)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/users/me/avatar", tag = "users",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = ProfileResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn delete_avatar(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -587,6 +845,15 @@ async fn delete_avatar(
         .map(Json)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/stats/overview", tag = "stats",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = Overview),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn stats_overview(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -596,6 +863,20 @@ async fn stats_overview(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/import/parse", tag = "import",
+    security(("bearer" = [])),
+    request_body = ParseRequest,
+    responses(
+        (status = 200, description = "OK", body = ParseResponse),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = openapi::AiUnavailable),
+    )
+)]
 async fn import_parse(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -612,6 +893,18 @@ async fn import_parse(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/import/execute", tag = "import",
+    security(("bearer" = [])),
+    request_body = openapi::ImportExecuteRequest,
+    responses(
+        (status = 200, description = "OK", body = ExecuteResponse),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn import_execute(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -629,6 +922,21 @@ async fn import_execute(
     ))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/external/search", tag = "external",
+    security(("bearer" = [])),
+    params(
+        ("q" = String, Query, min_length = 3),
+        ("type" = Option<EntryType>, Query, nullable = false)
+    ),
+    responses(
+        (status = 200, description = "OK", body = SearchResponse),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn search_external(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -663,6 +971,20 @@ async fn search_external(
     Ok(Json(response))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/external/games/playtime", tag = "external",
+    security(("bearer" = [])),
+    params(
+        ("title" = String, Query, min_length = 1)
+    ),
+    responses(
+        (status = 200, description = "OK", body = GamePlaytime),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn game_playtime(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -685,6 +1007,22 @@ async fn game_playtime(
     Ok(Json(response))
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/recommendations/generate", tag = "recommendations",
+    security(("bearer" = [])),
+    request_body = recommendation_service::Request,
+    responses(
+        (status = 200, description = "OK", body = recommendation_service::Response),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 502, description = "Respuesta inesperada del proveedor", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = openapi::AiUnavailable),
+    )
+)]
 async fn generate_recommendations(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -701,6 +1039,21 @@ async fn generate_recommendations(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/discover/youtube/analyze", tag = "discover",
+    security(("bearer" = [])),
+    request_body = openapi::YoutubeAnalysisRequest,
+    responses(
+        (status = 200, description = "OK", body = youtube_service::Response),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = openapi::AiUnavailable),
+    )
+)]
 async fn analyze_youtube(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -720,6 +1073,15 @@ async fn analyze_youtube(
 
 // Rutas públicas de descubrimiento: no leen `Authorization` ni usan la base de datos, así
 // que la respuesta es la misma para todos y puede guardarse en cachés compartidas.
+#[utoipa::path(
+    get, path = "/api/v1/discover/anime-season", tag = "discover",
+    params(openapi::AnimeQuery),
+    responses(
+        (status = 200, description = "OK", body = crate::discover_service::AnimeSeasonResponse),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
 async fn discover_anime_season(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -729,6 +1091,15 @@ async fn discover_anime_season(
     Ok(public_json(state.discover.anime_season(period).await?))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/discover/manga", tag = "discover",
+    params(openapi::MangaQuery),
+    responses(
+        (status = 200, description = "OK", body = crate::discover_service::MangaResponse),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
 async fn discover_manga(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -738,6 +1109,15 @@ async fn discover_manga(
     Ok(public_json(state.discover.manga(list).await?))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/discover/games", tag = "discover",
+    params(openapi::GamesQuery),
+    responses(
+        (status = 200, description = "OK", body = crate::discover_service::GamesResponse),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
 async fn discover_games(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -752,12 +1132,31 @@ fn public_json<T: Serialize>(body: T) -> Response {
 }
 
 // Capa personal de la portada: con sesión, como `/stats/overview`, y nunca guardada en cachés.
+#[utoipa::path(
+    get, path = "/api/v1/home/me", tag = "home",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = home_service::HomeMe),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn home_me(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     let token = bearer_token(&headers)?;
     let body = home_service::me(&state.pool, &state.jwt, token, &state.discover).await?;
     Ok(private_json(body))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/home/for-you", tag = "home",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = home_service::ForYouResponse),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
 async fn home_for_you(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -776,6 +1175,21 @@ async fn glyphai_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, Api
     authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/ai/chat", tag = "ai",
+    security(("bearer" = [])),
+    request_body(content = glyphai_input::ChatRequest, description = "Máximo de 100 000 caracteres entre todos los mensajes."),
+    responses(
+        (status = 200, description = "Eventos SSE con el id de conversación, texto, herramientas o propuestas y cierre [DONE] o error", body = String, content_type = "text/event-stream"),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = openapi::AiUnavailable),
+    )
+)]
 async fn glyphai_chat(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -800,6 +1214,17 @@ async fn glyphai_chat(
         .into_response())
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/ai/conversations", tag = "ai",
+    security(("bearer" = [])),
+    params(openapi::ConversationQuery),
+    responses(
+        (status = 200, description = "OK", body = conversation_service::Page),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn glyphai_list(
     State(state): State<AppState>,
     OriginalUri(uri): OriginalUri,
@@ -812,6 +1237,20 @@ async fn glyphai_list(
         .map(Json)
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/ai/conversations/{conversation_id}", tag = "ai",
+    security(("bearer" = [])),
+    params(
+        ("conversation_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 200, description = "OK", body = conversation_service::Detail),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn glyphai_detail(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -823,6 +1262,20 @@ async fn glyphai_detail(
         .map(Json)
 }
 
+#[utoipa::path(
+    delete, path = "/api/v1/ai/conversations/{conversation_id}", tag = "ai",
+    security(("bearer" = [])),
+    params(
+        ("conversation_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 204, description = "Sin contenido"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn glyphai_delete(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -833,6 +1286,22 @@ async fn glyphai_delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/save", tag = "ai",
+    security(("bearer" = [])),
+    params(
+        ("conversation_id" = Uuid, Path),
+        ("proposal_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 200, description = "OK", body = Proposal),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn glyphai_save_proposal(
     State(state): State<AppState>,
     Path((conversation, proposal)): Path<(String, String)>,
@@ -841,6 +1310,22 @@ async fn glyphai_save_proposal(
     decide_proposal(&state, &headers, &conversation, &proposal, true).await
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard", tag = "ai",
+    security(("bearer" = [])),
+    params(
+        ("conversation_id" = Uuid, Path),
+        ("proposal_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 200, description = "OK", body = Proposal),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
 async fn glyphai_discard_proposal(
     State(state): State<AppState>,
     Path((conversation, proposal)): Path<(String, String)>,
@@ -864,6 +1349,23 @@ async fn decide_proposal(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/ai/recommendations", tag = "ai",
+    security(("bearer" = [])),
+    request_body = openapi::GenerateChatRecommendationsRequest,
+    responses(
+        (status = 200, description = "OK", body = openapi::GenerateChatRecommendationsResponse),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 502, description = "Respuesta inesperada del proveedor", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = openapi::AiUnavailable),
+    )
+)]
 async fn glyphai_recommendations(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -883,6 +1385,22 @@ async fn glyphai_recommendations(
         .map(Json)
 }
 
+#[utoipa::path(
+    post, path = "/api/v1/ai/youtube", tag = "ai",
+    security(("bearer" = [])),
+    request_body = openapi::GenerateChatYoutubeRequest,
+    responses(
+        (status = 200, description = "OK", body = openapi::GenerateChatYoutubeResponse),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = openapi::AiUnavailable),
+    )
+)]
 async fn glyphai_youtube(
     State(state): State<AppState>,
     headers: HeaderMap,

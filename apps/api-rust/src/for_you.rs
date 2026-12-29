@@ -11,21 +11,25 @@ use crate::{
     title_match::{catalog_titles, normalize_title},
 };
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
+#[schema(as = ForYouRecommendations)]
 pub(crate) struct Recommendations {
+    #[schema(value_type = crate::openapi::ForYouStatus)]
     pub(crate) status: &'static str,
     pub(crate) favorite_genres: Vec<String>,
     pub(crate) items: Vec<Recommendation>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
+#[schema(as = ForYouItem)]
 pub(crate) struct Recommendation {
     pub(crate) anime: AnimeItem,
     pub(crate) reason: Reason,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[schema(as = ForYouReason)]
 pub(crate) enum Reason {
     RatedEntry {
         entry_title: String,

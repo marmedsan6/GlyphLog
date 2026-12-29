@@ -29,7 +29,8 @@ const PACE_WEEKS: usize = 8;
 const FOR_YOU_UNAVAILABLE: &str =
     "No se pudieron cargar las recomendaciones de la temporada. Inténtalo más tarde.";
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
+#[schema(as = HomeMeResponse)]
 pub(crate) struct HomeMe {
     continuing: Vec<ContinuingItem>,
     pace: Pace,
@@ -37,28 +38,36 @@ pub(crate) struct HomeMe {
     library_external_ids: LibraryExternalIds,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
 pub(crate) struct ContinuingItem {
     entry_id: Uuid,
     title: String,
     #[serde(rename = "type")]
     kind: EntryType,
+    #[schema(required)]
     cover_image: Option<String>,
+    #[schema(required, value_type = Option<crate::season::Season>)]
     season: Option<String>,
+    #[schema(required)]
     year: Option<i32>,
+    #[schema(required)]
     current_progress: Option<f64>,
+    #[schema(required)]
     progress_total: Option<f64>,
+    #[schema(required)]
     progress_unit: Option<ProgressUnit>,
+    #[schema(required)]
     available_episode: Option<i64>,
+    #[schema(required)]
     next_episode: Option<NextEpisode>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 struct Pace {
     weeks: Vec<WeekPace>,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
 pub(crate) struct WeekPace {
     week_start: NaiveDate,
     episodes: f64,
@@ -67,7 +76,7 @@ pub(crate) struct WeekPace {
 }
 
 /// Títulos de las entradas sin id externo, tal como están guardados, por tipo.
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct LibraryTitles {
     anime: Vec<String>,
     manga: Vec<String>,
@@ -75,27 +84,28 @@ pub(crate) struct LibraryTitles {
 }
 
 /// Ids externos guardados, por origen y tipo.
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
 pub(crate) struct LibraryExternalIds {
     anilist: AniListIds,
     igdb: IgdbIds,
 }
 
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
 struct AniListIds {
     anime: Vec<String>,
     manga: Vec<String>,
 }
 
-#[derive(Debug, Default, PartialEq, Serialize)]
+#[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
 struct IgdbIds {
     game: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct ForYouResponse {
     #[serde(flatten)]
     recommendations: Recommendations,
+    #[schema(format = DateTime)]
     fetched_at: String,
     stale: bool,
 }

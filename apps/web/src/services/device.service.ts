@@ -1,30 +1,10 @@
 import { apiClient } from '@/lib/api-client'
+import type { components } from '@/types/api'
 
-export interface PairingCodeResponse {
-  pairing_code: string
-  expires_in: number
-}
-
-export interface DeviceResponse {
-  id: string
-  device_name: string
-  last_used_at: string | null
-  is_revoked: boolean
-  expires_at: string
-  created_at: string
-  /** 'companion' (extensión) o 'assistant' (token MCP para el chat del usuario). */
-  scope?: 'companion' | 'assistant'
-}
-
-export interface AssistantTokenResponse {
-  device_token: string
-  device_id: string
-  device_name: string
-}
-
-export interface DeviceListResponse {
-  devices: DeviceResponse[]
-}
+export type PairingCodeResponse = components['schemas']['PairingCodeResponse']
+export type DeviceResponse = components['schemas']['DeviceResponse']
+export type AssistantTokenResponse = components['schemas']['ActivateDeviceResponse']
+export type DeviceListResponse = components['schemas']['DeviceListResponse']
 
 export const deviceService = {
   async generatePairingCode(): Promise<PairingCodeResponse> {
@@ -39,9 +19,8 @@ export const deviceService = {
 
   /** Crea un token de asistente (MCP). El token solo se devuelve esta vez. */
   async createAssistantToken(deviceName: string): Promise<AssistantTokenResponse> {
-    const response = await apiClient.post<AssistantTokenResponse>('/devices/assistant', {
-      device_name: deviceName,
-    })
+    const body: components['schemas']['AssistantTokenRequest'] = { device_name: deviceName }
+    const response = await apiClient.post<AssistantTokenResponse>('/devices/assistant', body)
     return response.data
   },
 

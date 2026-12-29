@@ -11,7 +11,10 @@ use crate::error::ApiError;
 
 const INVALID_EMAIL: &str = "Value error, El formato del email no es válido";
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = LoginRequest)]
 pub(crate) struct Credentials {
+    #[schema(format = Email)]
     pub(crate) email: String,
     pub(crate) password: String,
 }
@@ -35,13 +38,25 @@ impl Credentials {
     }
 }
 
+#[derive(utoipa::ToSchema)]
+#[schema(as = ActivateDeviceRequest)]
 pub(crate) struct Activation {
+    #[schema(rename = "pairing_code", min_length = 6, max_length = 10)]
     pub(crate) code: String,
+    #[schema(rename = "device_name", min_length = 1, max_length = 50)]
     pub(crate) name: String,
 }
 
 /// Nombre del token de asistente (MCP) que el usuario crea desde la web.
+#[derive(utoipa::ToSchema)]
 pub(crate) struct AssistantTokenRequest {
+    /// Longitud tras eliminar los espacios de los extremos.
+    #[schema(
+        rename = "device_name",
+        min_length = 1,
+        max_length = 50,
+        pattern = r"\S"
+    )]
     pub(crate) name: String,
 }
 
