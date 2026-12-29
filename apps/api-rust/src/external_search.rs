@@ -451,7 +451,8 @@ mod tests {
                         queries.lock().unwrap().push(body);
                         Json(json!([
                             {"id": 1, "name": "The Witcher 3: Blood and Wine"},
-                            {"id": 1942, "name": "The Witcher 3"}
+                            {"id": 1942, "name": "The Witcher 3"},
+                            {"id": 7, "name": "The Witcher 3"}
                         ]))
                     }
                 }),
@@ -492,10 +493,24 @@ mod tests {
         assert_eq!(response.playtime_hours.as_deref(), Some("51.50"));
         assert_eq!(
             queries.lock().unwrap()[1],
-            "fields hastily; where game_id = 1942;"
+            "fields hastily,count; where game_id = (1942,7);"
         );
         service.playtime("  the  WITCHER 3 ").await;
         assert_eq!(queries.lock().unwrap().len(), 2, "la respuesta se cachea");
+    }
+
+    #[tokio::test]
+    async fn playtime_prefers_the_homonym_timed_by_more_players() {
+        let times = json!([
+            {"game_id": 7, "hastily": 3600, "count": 1},
+            {"game_id": 1942, "hastily": 185400, "count": 34},
+            {"game_id": 8, "count": 90}
+        ]);
+        let (service, _) = playtime_service(times, 0, "client").await;
+
+        let response = service.playtime("The Witcher 3").await;
+
+        assert_eq!(response.playtime_hours.as_deref(), Some("51.50"));
     }
 
     #[tokio::test]

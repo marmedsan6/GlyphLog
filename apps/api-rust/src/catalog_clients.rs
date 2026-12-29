@@ -296,25 +296,30 @@ impl IgdbClient {
 
     /// Horas para llegar a los créditos (`hastily`) del juego con el mismo título. `None` es
     /// un fallo de IGDB; `Some(None)`, que no hay un dato fiable: ante un título distinto es
-    /// preferible no dar ningún número a dar el de otro juego.
+    /// preferible no dar ningún número a dar el de otro juego. IGDB tiene homónimos (versiones
+    /// de aficionados, sobre todo): entre ellos vale el que más jugadores han cronometrado.
     pub(crate) async fn playtime(&self, http: &Client, title: &str) -> Option<Option<String>> {
         let wanted = normalize_title(title);
-        let Some(id) = self
+        let ids: Vec<String> = self
             .search(http, title)
             .await?
             .into_iter()
-            .find(|game| normalize_title(&game.title) == wanted)
-            .and_then(|game| game.external_id)
-        else {
+            .filter(|game| normalize_title(&game.title) == wanted)
+            .filter_map(|game| game.external_id)
+            .collect();
+        if ids.is_empty() {
             return Some(None);
-        };
-        let body = format!("fields hastily; where game_id = {id};");
+        }
+        let body = format!("fields hastily,count; where game_id = ({});", ids.join(","));
         let data = self.query(http, &self.time_to_beats_url, body).await?;
         Some(
-            data.first()
-                .and_then(|times| times["hastily"].as_u64())
-                .filter(|seconds| *seconds > 0)
-                .map(|seconds| format!("{:.2}", seconds as f64 / 3600.0)),
+            data.iter()
+                .filter_map(|times| {
+                    let seconds = times["hastily"].as_u64().filter(|seconds| *seconds > 0)?;
+                    Some((times["count"].as_u64().unwrap_or(0), seconds))
+                })
+                .max_by_key(|(count, _)| *count)
+                .map(|(_, seconds)| format!("{:.2}", seconds as f64 / 3600.0)),
         )
     }
 
