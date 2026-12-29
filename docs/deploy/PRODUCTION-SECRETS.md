@@ -64,6 +64,47 @@ desde el terminal sin mostrarlo:
 printf '%s' "$NUEVO_VALOR" | bash scripts/gh.sh secret set NOMBRE --env production -R marmedsan6/GlyphLog
 ```
 
+## Simkl
+
+La conexión con Simkl es opcional y necesita estas variables:
+
+```text
+SIMKL_CLIENT_ID
+SIMKL_CLIENT_SECRET
+SIMKL_REDIRECT_URI
+SIMKL_TOKEN_KEY
+SIMKL_AUTHORIZE_URL
+```
+
+`SIMKL_TOKEN_KEY` es la clave con la que se cifran los tokens de cada persona y
+se genera así:
+
+```bash
+openssl rand -hex 32
+```
+
+Son 32 bytes en hexadecimal, 64 caracteres. Cualquier otro contenido la deja
+desactivada y la API lo avisa al arrancar. `SIMKL_CLIENT_SECRET` puede quedarse
+vacío si la aplicación de Simkl es pública; `SIMKL_AUTHORIZE_URL` solo hace falta
+para apuntar a otro host, por ejemplo en pruebas.
+
+`SIMKL_REDIRECT_URI` debe coincidir carácter a carácter con la dirección
+registrada en la aplicación de Simkl, incluidos el esquema, el dominio y la barra
+final. Es la página de ajustes de la propia aplicación:
+
+```text
+https://<dominio>/profile/simkl
+```
+
+Cambiar o perder `SIMKL_TOKEN_KEY` deja ilegibles los tokens ya guardados: la
+integración sigue en marcha, pero cada persona tiene que volver a conectar su
+cuenta.
+
+En un despliegue manual basta con escribirlas en `.env.production`. El workflow
+`deploy-production.yml` reescribe ese fichero con las variables que mapea, y las
+de Simkl aún no están: antes de usarlo hay que añadirlas o la conexión quedará
+desactivada.
+
 ## SSH confiable
 
 `PROD_SSH_KNOWN_HOSTS` debe contener la salida verificada de `ssh-keyscan` para

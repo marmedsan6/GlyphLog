@@ -109,6 +109,7 @@ Configurado con **React Router v6** en modo browser history (`createBrowserRoute
 | `/entries/new` | `CreateEntryPage` | Protegida |
 | `/entries/:id` | `EntryDetailPage` | Protegida |
 | `/profile` | `ProfilePage` | Protegida |
+| `/profile/simkl` | `SimklPage` | Protegida — también es la dirección de vuelta de Simkl |
 | `/recommendations` | `RecommendationsPage` | Protegida |
 | `/chat` | `ChatPage` | Protegida |
 | `/stats` | `StatsPage` | Protegida |
@@ -140,6 +141,22 @@ El estado del catálogo viene de `useEntryDetails` (`GET /entries/{id}/details`)
 | `total-offer.tsx` | Oferta de usar el total del catálogo, sin cambiarlo por su cuenta |
 
 Las pestañas usan `components/shared/tabs.tsx`, con el patrón de teclado de la WAI (`Tabs`, role `tablist`). `useMediaQuery` decide móvil o escritorio y `useNow` alimenta las cuentas atrás.
+
+---
+
+## Conexión con Simkl
+
+La conexión con Simkl es opcional y vive en `src/pages/simkl/`. `SimklCard`, en el perfil, no se pinta si el servidor no ofrece la integración (`available` falso), así que una instancia sin Simkl no deja un hueco roto.
+
+`/profile/simkl` es la página de ajustes y, a la vez, la dirección de retorno que se registra en Simkl. Si la dirección trae `code`, se canjea una sola vez con `useFinishSimkl` y los parámetros se borran del historial con `replace`: el código no se queda en la barra ni al volver atrás, y un `error=access_denied` se cuenta como permiso denegado, no como fallo del servidor.
+
+| Fichero | Rol |
+|---|---|
+| `simkl.page.tsx` | Ruta: vuelta del permiso, estado de la conexión y ajustes |
+| `simkl-import.tsx` | Vista previa de lo que se traería, choques con lo que ya existe y confirmación |
+| `hooks/useSimkl.ts`, `services/simkl.service.ts` | Consultas y mutaciones de la conexión |
+
+Traer la lista no toca la biblioteca hasta que se confirma: la vista previa separa lo que se añade, lo que entra en conflicto y lo que se queda fuera, y en los choques se puede elegir qué anime toma el estado de Simkl.
 
 ---
 
