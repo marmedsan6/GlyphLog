@@ -7,12 +7,7 @@ const ChatWidgetPanel = lazy(async () => ({
   default: (await import('./chat-widget-panel')).ChatWidgetPanel,
 }))
 
-interface ChatWidgetProps {
-  // En el móvil el botón taparía las acciones de la página; GlyphAI sigue en el menú.
-  hiddenOnMobile?: boolean
-}
-
-export function ChatWidget({ hiddenOnMobile = false }: ChatWidgetProps) {
+export function ChatWidget() {
   const [hasOpened, setHasOpened] = useState(false)
   const [isOpen, setIsOpen] = useState(false)
 
@@ -28,11 +23,13 @@ export function ChatWidget({ hiddenOnMobile = false }: ChatWidgetProps) {
         size="icon"
         className={cn(
           'fixed right-6 z-50 h-12 w-12 rounded-full shadow-lg',
-          // En dev, el botón de TanStack Query DevTools ocupa bottom-right:
-          // subimos el chat para que no se solapen.
+          // En dev, el botón de TanStack Query DevTools ocupa bottom-right y en
+          // móvil manda la barra inferior: en los dos casos se sube para no
+          // tapar nada.
           import.meta.env.DEV ? 'bottom-20' : 'bottom-6',
-          // Abierto sigue a la vista: es también el botón de cerrar.
-          hiddenOnMobile && !isOpen && 'max-sm:hidden'
+          // En móvil no hace falta: GlyphAI ya tiene su sitio en la barra
+          // inferior, y el botón flotante tapaba el pie de página.
+          'max-lg:hidden'
         )}
         aria-label={isOpen ? 'Cerrar chat GlyphAI' : 'Abrir chat GlyphAI'}
         aria-expanded={isOpen}

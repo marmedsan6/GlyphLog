@@ -163,7 +163,7 @@ export function ExternalSearchAutocomplete({
               onChange={(e) => setSearchType(e.target.value as EntryType)}
               aria-label="Categoría de búsqueda"
               className={cn(
-                'focus:border-primary/50 h-9 w-full rounded-md border border-border px-3 text-sm transition-all duration-200 focus:bg-background focus:outline-none',
+                'focus:border-primary/50 h-11 w-full rounded-md border border-border px-3 text-base md:h-9 md:text-sm transition-all duration-200 focus:bg-background focus:outline-none',
                 bgOpacity.muted[0.3]
               )}
             >
@@ -184,7 +184,7 @@ export function ExternalSearchAutocomplete({
               onFocus={() => setIsOpen(true)}
               placeholder="Buscar título en AniList / IGDB para autocompletar..."
               className={cn(
-                'focus:border-primary/50 h-9 w-full rounded-md border border-border pl-9 pr-8 text-sm transition-all duration-200 focus:bg-background focus:outline-none',
+                'focus:border-primary/50 h-11 w-full rounded-md border border-border pl-9 pr-8 text-base md:h-9 md:text-sm transition-all duration-200 focus:bg-background focus:outline-none',
                 bgOpacity.muted[0.3]
               )}
             />

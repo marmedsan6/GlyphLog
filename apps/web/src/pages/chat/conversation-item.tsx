@@ -57,7 +57,9 @@ export function ConversationItem({
       <Button
         variant="ghost"
         size="icon"
-        className="h-7 w-7 opacity-0 transition-opacity group-hover:opacity-100"
+        // Siempre a la vista: en una pantalla táctil no existe el hover, y con
+        // `opacity-0` la conversación no había forma de borrarla desde el móvil.
+        className="h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive"
         aria-label={`Eliminar conversación ${conversation.title}`}
         onClick={(event) => {
           event.stopPropagation()

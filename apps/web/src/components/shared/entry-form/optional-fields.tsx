@@ -125,7 +125,7 @@ export function OptionalFields({ disabledYear = false, catalogOnly = false }: Op
                     rows={4}
                     maxLength={ENTRY_NOTES_MAX_LENGTH}
                     placeholder="Tus notas sobre esta entrada..."
-                    className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-base md:text-sm"
                     {...field}
                     value={field.value ?? ''}
                   />

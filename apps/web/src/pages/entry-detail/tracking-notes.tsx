@@ -30,7 +30,7 @@ export function TrackingNotes({ entry, saver }: TrackingNotesProps) {
         value={notes.draft ?? entry.notes ?? ''}
         onChange={(event) => saver.setNotesDraft(entry, event.target.value)}
         onBlur={() => saver.flushNotes(entry.id)}
-        className="w-full resize-y rounded-[3px] border border-input bg-background p-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="w-full resize-y rounded-[3px] border border-input bg-background p-2 text-base md:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
       {notes.conflict ? (
         <div role="alert" className="space-y-2 rounded-[3px] border border-destructive p-2 text-sm">

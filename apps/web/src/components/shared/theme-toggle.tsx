@@ -19,7 +19,13 @@ export function ThemeToggle() {
   }
 
   return (
-    <Button variant="ghost" size="icon" onClick={handleToggle} aria-label="Cambiar tema">
+    <Button
+      variant="ghost"
+      size="icon"
+      className="h-11 w-11"
+      onClick={handleToggle}
+      aria-label="Cambiar tema"
+    >
       <Sun size={20} className="rotate-0 scale-100 transition-all dark:-rotate-90 dark:scale-0" />
       <Moon
         size={20}
