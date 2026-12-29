@@ -210,7 +210,7 @@ La web queda en `http://localhost:5173` y la API en `http://localhost:8000`, a t
 - [x] Google OAuth: integración en frontend y backend (popup consent screen)
 - [x] CRUD completo de entradas: anime, manga, videojuego (incluyendo campos opcionales)
 - [x] Subida, actualización y eliminación de imágenes de portada
-- [x] Interfaz de colección paginada con filtros interactivos
+- [x] Colección con «Sigue por aquí», secciones por estado, selección múltiple y edición en el sitio con «Deshacer»
 
 ### 🔲 Fase 2 — Progreso (Próxima)
 

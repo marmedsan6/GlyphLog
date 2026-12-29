@@ -1,0 +1,71 @@
+import { useEffect, useRef } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
+import { cn } from '@/lib/utils'
+import type { EntrySaver } from '@/lib/entry-saver'
+import { STATUS_LABELS } from '@/utils/entry-labels'
+import { ENTRY_STATUSES } from '@/utils/library-params'
+import type { EntryResponse } from '@/types'
+import { TrackingNotes } from './tracking-notes'
+import { TrackingProgress } from './tracking-progress'
+import { TrackingRating } from './tracking-rating'
+
+interface TrackingPanelProps {
+  entry: EntryResponse
+  saver: EntrySaver
+}
+
+// Tu seguimiento: todo se cambia en el sitio y se guarda solo.
+export function TrackingPanel({ entry, saver }: TrackingPanelProps) {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const ratingRef = useRef<HTMLDivElement>(null)
+  // El aviso de «¿Qué nota le pones?» trae aquí.
+  const onRate = () => navigate(`/entries/${entry.id}#nota`)
+
+  useEffect(() => {
+    if (location.hash !== '#nota') return
+    ratingRef.current?.focus({ preventScroll: true })
+    ratingRef.current?.scrollIntoView?.({ block: 'center' })
+  }, [location.hash, location.key])
+
+  return (
+    <section
+      aria-label="Tu seguimiento"
+      className="flex flex-col gap-4 rounded-[4px] border border-border bg-card p-3.5"
+    >
+      <div>
+        <p id="status-label" className="mb-2 text-[13px] text-muted-foreground">
+          Estado
+        </p>
+        <div role="group" aria-labelledby="status-label" className="flex flex-wrap gap-1.5">
+          {ENTRY_STATUSES.map((status) => (
+            <button
+              key={status}
+              type="button"
+              aria-pressed={entry.status === status}
+              onClick={() => saver.change(entry, { status }, { onRate })}
+              className={cn(
+                'min-h-11 rounded-[3px] border px-2.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                entry.status === status
+                  ? 'border-foreground bg-foreground text-background'
+                  : 'border-border bg-background'
+              )}
+            >
+              {STATUS_LABELS[entry.type][status]}
+            </button>
+          ))}
+        </div>
+      </div>
+      {/* En el móvil el siguiente episodio queda arriba. */}
+      <div className="order-first md:order-none">
+        <TrackingProgress entry={entry} saver={saver} onRate={onRate} />
+      </div>
+      <TrackingRating
+        ref={ratingRef}
+        rating={entry.rating}
+        onChange={(rating) => saver.change(entry, { rating })}
+      />
+      <TrackingNotes entry={entry} saver={saver} />
+    </section>
+  )
+}

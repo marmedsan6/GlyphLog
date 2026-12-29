@@ -1,7 +1,6 @@
 //! Reglas de negocio de la colección, independientes del transporte HTTP.
 
 use axum::body::Bytes;
-use rust_decimal::Decimal;
 use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -11,8 +10,10 @@ use crate::{
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, PROGRESS_LIMIT, unit_label},
     cover::PendingCover,
     entry_repository::{self, Entry, EntryType, ExternalSource},
+    entry_service::{self, ProgressChange},
     error::ApiError,
     external_search::{ExternalSearchService, StoredCatalogFields},
+    progress::{ProgressUnit, WHOLE_UNIT, status_after_progress},
 };
 
 const TYPE_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar el tipo, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
@@ -37,10 +38,12 @@ pub(crate) async fn list_entries(
         .checked_mul(query.limit)
         .ok_or(ApiError::Internal)?;
     let entries = entry_repository::list_owned(&mut tx, user.id, &query, offset).await?;
-    let total = entry_repository::count_owned(&mut tx, user.id, &query).await?;
+    let status_counts = entry_repository::status_counts(&mut tx, user.id, &query).await?;
+    let total = status_counts.total(query.status);
     tx.rollback().await?;
     Ok(EntryPage {
         entries,
+        status_counts,
         total,
         page: query.page,
         limit: query.limit,
@@ -113,12 +116,24 @@ pub(crate) async fn update_entry(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
-    request: Result<(Uuid, EntryUpdate), ApiError>,
+    mut request: Result<(Uuid, EntryUpdate), ApiError>,
+    catalog: &ExternalSearchService,
 ) -> Result<Entry, ApiError> {
+    if let Ok((id, data)) = &mut request {
+        data.release = entry_service::lookup_release(
+            pool,
+            jwt,
+            token,
+            catalog,
+            *id,
+            ProgressChange::Edit(data),
+        )
+        .await?;
+    }
     let mut tx = pool.begin().await?;
-    let user_id = auth::authenticate_assistant(&mut tx, jwt, token).await?.id;
+    let user = auth::authenticate_assistant(&mut tx, jwt, token).await?;
     let (entry_id, data) = request?;
-    let entry = update_owned(&mut tx, user_id, entry_id, data).await?;
+    let entry = update_owned(&mut tx, user.id, user.source, entry_id, data).await?;
     tx.commit().await?;
     Ok(entry)
 }
@@ -126,6 +141,7 @@ pub(crate) async fn update_entry(
 pub(crate) async fn update_owned(
     db: &mut sqlx::PgConnection,
     user_id: Uuid,
+    source: &str,
     entry_id: Uuid,
     mut data: EntryUpdate,
 ) -> Result<Entry, ApiError> {
@@ -134,9 +150,15 @@ pub(crate) async fn update_owned(
         .ok_or(ApiError::NotFound)?;
     // Una escritura de progreso que terminó mientras esperábamos el bloqueo puede
     // haber creado el primer evento. Lee el historial con un snapshot posterior.
-    let entry = entry_repository::find_owned(db, entry_id, user_id)
+    let mut entry = entry_repository::find_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    if data
+        .expected_updated_at
+        .is_some_and(|expected| entry.updated_at > expected)
+    {
+        return Err(ApiError::EntryModified);
+    }
     let stored_source = entry
         .external_source
         .as_deref()
@@ -163,7 +185,44 @@ pub(crate) async fn update_owned(
     if kind != entry.r#type {
         data.progress_unit = Some(Some(fixed_unit));
     }
-    validate_progress(&data, &entry)?;
+    let current = data.current_progress.unwrap_or(entry.current_progress);
+    let total = data.progress_total.unwrap_or(entry.progress_total);
+    if kind != EntryType::Game
+        && matches!((current,total), (Some(value),Some(limit)) if value > limit)
+    {
+        return Err(ApiError::Invalid(PROGRESS_LIMIT.into()));
+    }
+    if current != entry.current_progress {
+        let unit = data
+            .progress_unit
+            .flatten()
+            .or(entry.progress_unit)
+            .unwrap_or(fixed_unit);
+        if unit != ProgressUnit::Hours && current.is_some_and(|value| !value.fract().is_zero()) {
+            return Err(ApiError::Invalid(WHOLE_UNIT.into()));
+        }
+        entry_service::refresh_locked(db, &mut entry, data.release.as_ref(), current, total)
+            .await?;
+        data.status = Some(status_after_progress(
+            &entry,
+            kind,
+            current,
+            total,
+            data.status,
+            false,
+        ));
+        // Al quitar el seguimiento se conserva NULL en la entrada. El historial
+        // numérico refleja que el progreso acumulado queda a cero.
+        entry_repository::record_progress(
+            db,
+            &entry,
+            unit,
+            None,
+            current.unwrap_or_default(),
+            source,
+        )
+        .await?;
+    }
 
     entry_repository::modify_entry(db, &entry, data)
         .await
@@ -171,27 +230,6 @@ pub(crate) async fn update_owned(
     entry_repository::find_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)
-}
-
-fn validate_progress(data: &EntryUpdate, entry: &Entry) -> Result<(), ApiError> {
-    let current = data.current_progress.flatten();
-    let total = data.progress_total.flatten();
-    // FastAPI usa el valor persistido si uno de los valores nuevos es null.
-    let exceeds_total = match (current, total) {
-        (Some(current), Some(total)) => current > total,
-        (Some(current), None) => entry.progress_total.is_some_and(|total| {
-            Decimal::from_f64_retain(current).is_none_or(|current| current > total)
-        }),
-        (None, Some(total)) => entry.current_progress.is_some_and(|current| {
-            Decimal::from_f64_retain(total).is_some_and(|total| current > total)
-        }),
-        (None, None) => false,
-    };
-    if exceeds_total {
-        Err(ApiError::Invalid(PROGRESS_LIMIT.into()))
-    } else {
-        Ok(())
-    }
 }
 
 pub(crate) async fn delete_entry(
@@ -212,8 +250,7 @@ pub(crate) async fn delete_entry(
 fn map_integrity(error: sqlx::Error, detail: &'static str) -> ApiError {
     if error
         .as_database_error()
-        .and_then(|database| database.code())
-        .is_some_and(|code| code.starts_with("23"))
+        .is_some_and(|database| database.is_unique_violation())
     {
         ApiError::Conflict(detail)
     } else {

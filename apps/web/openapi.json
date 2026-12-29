@@ -1652,6 +1652,14 @@
             }
           },
           {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EntryStatus"
+            }
+          },
+          {
             "name": "sort_by",
             "in": "query",
             "required": false,
@@ -1981,11 +1989,11 @@
             }
           },
           "409": {
-            "description": "Conflicto con el estado actual",
+            "description": "Edición desactualizada (code = entry_modified), historial incompatible o título duplicado",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "$ref": "#/components/schemas/EntryConflict"
                 }
               }
             }
@@ -4257,6 +4265,21 @@
           }
         }
       },
+      "EntryConflict": {
+        "type": "object",
+        "required": [
+          "detail"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Solo se envía al fallar la comprobación de expected_updated_at."
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
       "EntryFields": {
         "type": "object",
         "description": "Campos de texto de EntryCreate::parse. La temporada solo se admite para anime.\nEl origen y el identificador externo deben enviarse juntos.",
@@ -4326,7 +4349,9 @@
           "progress_unit",
           "progress_total",
           "current_progress",
-          "created_at"
+          "created_at",
+          "updated_at",
+          "release_status"
         ],
         "properties": {
           "cover_image": {
@@ -4383,6 +4408,16 @@
             ],
             "format": "double"
           },
+          "release_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReleaseStatus"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/EntryStatus"
           },
@@ -4391,6 +4426,10 @@
           },
           "type": {
             "$ref": "#/components/schemas/EntryType"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -4432,7 +4471,8 @@
           "current_progress",
           "has_history",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "release_status"
         ],
         "properties": {
           "cover_image": {
@@ -4514,6 +4554,16 @@
             ],
             "format": "double"
           },
+          "release_status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReleaseStatus"
+              }
+            ]
+          },
           "season": {
             "oneOf": [
               {
@@ -4587,6 +4637,14 @@
             "format": "double",
             "minimum": 0
           },
+          "expected_updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Marca temporal RFC 3339 devuelta por la API. Conservar los microsegundos."
+          },
           "genres": {
             "type": [
               "array",
@@ -4644,10 +4702,7 @@
             "$ref": "#/components/schemas/EntryStatus"
           },
           "title": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "maxLength": 500,
             "minLength": 1,
             "pattern": "\\S"
@@ -5484,6 +5539,7 @@
         "type": "object",
         "required": [
           "entries",
+          "status_counts",
           "total",
           "page",
           "limit",
@@ -5503,6 +5559,9 @@
           "page": {
             "type": "integer",
             "format": "int64"
+          },
+          "status_counts": {
+            "$ref": "#/components/schemas/StatusCounts"
           },
           "total": {
             "type": "integer",
@@ -5795,6 +5854,9 @@
               "null"
             ],
             "maxLength": 1000
+          },
+          "status": {
+            "$ref": "#/components/schemas/EntryStatus"
           }
         }
       },
@@ -6079,6 +6141,13 @@
           }
         ]
       },
+      "ReleaseStatus": {
+        "type": "string",
+        "enum": [
+          "finished",
+          "ongoing"
+        ]
+      },
       "SeasonPeriod": {
         "type": "string",
         "description": "Temporada que pide `/discover/anime-season`.",
@@ -6091,6 +6160,7 @@
         "type": "string",
         "enum": [
           "created_at",
+          "updated_at",
           "title",
           "rating"
         ]
@@ -6101,6 +6171,38 @@
           "asc",
           "desc"
         ]
+      },
+      "StatusCounts": {
+        "type": "object",
+        "required": [
+          "watching",
+          "completed",
+          "on_hold",
+          "dropped",
+          "plan_to_watch"
+        ],
+        "properties": {
+          "completed": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "dropped": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_hold": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "plan_to_watch": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "watching": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "TokenResponse": {
         "type": "object",

@@ -16,6 +16,7 @@ interface SortOption {
 
 const SORT_OPTIONS: SortOption[] = [
   { value: 'created_at:desc', label: 'Más reciente' },
+  { value: 'updated_at:desc', label: 'Actividad reciente' },
   { value: 'created_at:asc', label: 'Más antiguo' },
   { value: 'title:asc', label: 'Título A-Z' },
   { value: 'title:desc', label: 'Título Z-A' },
@@ -41,9 +42,12 @@ export function EntrySortSelector({ sortBy, sortOrder, onSortChange }: EntrySort
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-9 gap-2 text-xs font-medium">
+        <Button variant="outline" size="sm" className="h-11 gap-2 text-[13px] font-medium">
           <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
-          <span>Ordenar por: {activeOption.label}</span>
+          <span>
+            <span className="sr-only sm:not-sr-only">Ordenar por: </span>
+            {activeOption.label}
+          </span>
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
@@ -52,7 +56,7 @@ export function EntrySortSelector({ sortBy, sortOrder, onSortChange }: EntrySort
             <DropdownMenuRadioItem
               key={option.value}
               value={option.value}
-              className="flex cursor-pointer items-center justify-between py-2 text-xs"
+              className="flex min-h-11 cursor-pointer items-center justify-between text-[13px]"
             >
               <span>{option.label}</span>
               {currentValue === option.value && <Check className="ml-2 h-3 w-3 text-primary" />}

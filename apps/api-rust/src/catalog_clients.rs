@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
 use crate::{
-    entry_repository::{EntryType, ExternalRef, ExternalSource, Season},
+    entry_repository::{EntryType, ExternalRef, ExternalSource, ReleaseStatus, Season},
     title_match::normalize_title,
 };
 
@@ -18,12 +18,12 @@ const ANILIST_COMBINED: &str = r#"
 query ($search: String) {
     anime: Page(perPage: 5) {
         media(search: $search, type: ANIME, sort: SEARCH_MATCH) {
-            id title { english romaji } season seasonYear episodes genres coverImage { large }
+            id status title { english romaji } season seasonYear episodes genres coverImage { large }
         }
     }
     manga: Page(perPage: 5) {
         media(search: $search, type: MANGA, sort: SEARCH_MATCH) {
-            id title { english romaji } startDate { year } chapters genres coverImage { large }
+            id status title { english romaji } startDate { year } chapters genres coverImage { large }
         }
     }
 }"#;
@@ -31,7 +31,7 @@ const ANILIST_TYPED: &str = r#"
 query ($search: String, $type: MediaType) {
     Page(perPage: 5) {
         media(search: $search, type: $type, sort: SEARCH_MATCH) {
-            id title { english romaji } season seasonYear episodes chapters startDate { year }
+            id status title { english romaji } season seasonYear episodes chapters startDate { year }
             genres coverImage { large }
         }
     }
@@ -60,6 +60,8 @@ pub(crate) struct SearchResult {
     // Id de AniList o IGDB como texto.
     #[schema(required)]
     pub(crate) external_id: Option<String>,
+    #[serde(skip)]
+    pub(crate) release_status: Option<ReleaseStatus>,
 }
 
 impl SearchResult {
@@ -80,7 +82,32 @@ pub(crate) struct AniListClient {
     pub(crate) url: String,
 }
 
+fn release_status(value: &str) -> Option<ReleaseStatus> {
+    match value {
+        "FINISHED" | "CANCELLED" => Some(ReleaseStatus::Finished),
+        "RELEASING" | "HIATUS" | "NOT_YET_RELEASED" => Some(ReleaseStatus::Ongoing),
+        _ => None,
+    }
+}
+
 impl AniListClient {
+    pub(crate) async fn release(
+        &self,
+        http: &Client,
+        kind: EntryType,
+        id: &str,
+    ) -> Option<ReleaseStatus> {
+        let id = id.parse::<i32>().ok()?;
+        let body = http.post(&self.url)
+            .timeout(Duration::from_secs(2))
+            .json(&json!({
+                "query": "query ($id: Int!, $type: MediaType!) { Media(id: $id, type: $type) { status } }",
+                "variables": {"id": id, "type": kind.as_str().to_ascii_uppercase()}
+            }))
+            .send().await.ok()?.error_for_status().ok()?.json::<Value>().await.ok()?;
+        release_status(body["data"]["Media"]["status"].as_str()?)
+    }
+
     pub(crate) async fn search(
         &self,
         http: &Client,
@@ -201,6 +228,10 @@ fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec<SearchResu
                 cover_image: optional_string(cover.get("large"))?,
                 entry_type,
                 source: "AniList",
+                release_status: item
+                    .get("status")
+                    .and_then(Value::as_str)
+                    .and_then(release_status),
                 progress_total: item
                     .get(total)
                     .filter(|value| truthy(value))
@@ -404,6 +435,7 @@ fn parse_igdb(item: &Value) -> Option<SearchResult> {
         cover_image,
         entry_type: EntryType::Game,
         source: "IGDB",
+        release_status: None,
         progress_total: None,
         slug: optional_string(item.get("slug"))?,
         genres,
@@ -485,6 +517,17 @@ mod tests {
         url
     }
 
+    #[test]
+    fn release_maps_the_known_anilist_states() {
+        for status in ["FINISHED", "CANCELLED"] {
+            assert_eq!(release_status(status), Some(ReleaseStatus::Finished));
+        }
+        for status in ["RELEASING", "HIATUS", "NOT_YET_RELEASED"] {
+            assert_eq!(release_status(status), Some(ReleaseStatus::Ongoing));
+        }
+        assert_eq!(release_status("UNKNOWN"), None);
+    }
+
     async fn anilist(body: Value) -> (AniListClient, Requests) {
         let requests = Requests::default();
         let app = Router::new().route(
@@ -541,6 +584,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
+        assert!(asks_for(&document, "status"), "{document}");
         assert!(asks_for(&document, "season"), "{document}");
         assert!(asks_for(&document, "id"), "{document}");
     }
@@ -569,6 +613,7 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
+        assert!(asks_for(&document, "status"), "{document}");
         assert!(asks_for(&document, "season"), "{document}");
         assert!(asks_for(&document, "id"), "{document}");
     }

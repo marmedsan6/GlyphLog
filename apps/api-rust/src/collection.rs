@@ -5,12 +5,14 @@ use std::{
     num::IntErrorKind,
 };
 
+use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::{
     entry_repository::{
-        EntryListItem, EntryStatus, EntryType, ExternalRef, ExternalSource, Season,
+        EntryListItem, EntryStatus, EntryType, ExternalRef, ExternalSource, ReleaseLookup, Season,
     },
     error::ApiError,
     progress::ProgressUnit,
@@ -32,6 +34,7 @@ pub(crate) const PROGRESS_LIMIT: &str =
 #[schema(rename_all = "snake_case")]
 pub(crate) enum SortField {
     CreatedAt,
+    UpdatedAt,
     Title,
     Rating,
 }
@@ -51,6 +54,8 @@ pub(crate) struct ListQuery {
     pub(crate) entry_type: Option<EntryType>,
     #[param(nullable = false)]
     pub(crate) search: Option<String>,
+    #[param(nullable = false)]
+    pub(crate) status: Option<EntryStatus>,
     #[param(required = false, default = "created_at")]
     pub(crate) sort_by: SortField,
     #[param(required = false, default = "desc")]
@@ -72,15 +77,26 @@ impl ListQuery {
                     .transpose(),
             )
             .flatten();
+        let status = errors
+            .field(
+                params
+                    .get("status")
+                    .map(|value| EntryStatus::parse(value).ok_or_else(|| ENTRY_STATUSES.to_owned()))
+                    .transpose(),
+            )
+            .flatten();
         let search = params
             .get("search")
             .map(|value| value.trim().to_owned())
             .filter(|value| !value.is_empty());
         let sort_by = errors.field(match params.get("sort_by").map(String::as_str) {
             None | Some("created_at") => Ok(SortField::CreatedAt),
+            Some("updated_at") => Ok(SortField::UpdatedAt),
             Some("title") => Ok(SortField::Title),
             Some("rating") => Ok(SortField::Rating),
-            Some(_) => Err("Input should be 'created_at', 'title' or 'rating'".into()),
+            Some(_) => {
+                Err("Input should be 'created_at', 'updated_at', 'title' or 'rating'".into())
+            }
         });
         let sort_order = errors.field(match params.get("sort_order").map(String::as_str) {
             None | Some("desc") => Ok(SortOrder::Descending),
@@ -92,6 +108,7 @@ impl ListQuery {
         errors.finish()?;
         Ok(Self {
             entry_type,
+            status,
             search,
             sort_by: sort_by.ok_or(ApiError::Internal)?,
             sort_order: sort_order.ok_or(ApiError::Internal)?,
@@ -105,10 +122,35 @@ impl ListQuery {
 #[schema(as = PaginatedEntryResponse)]
 pub(crate) struct EntryPage {
     pub(crate) entries: Vec<EntryListItem>,
+    pub(crate) status_counts: StatusCounts,
     pub(crate) total: i64,
     pub(crate) page: i64,
     pub(crate) limit: i64,
     pub(crate) total_pages: i64,
+}
+
+#[derive(utoipa::ToSchema, Serialize, sqlx::FromRow)]
+pub(crate) struct StatusCounts {
+    watching: i64,
+    completed: i64,
+    on_hold: i64,
+    dropped: i64,
+    plan_to_watch: i64,
+}
+
+impl StatusCounts {
+    pub(crate) fn total(&self, status: Option<EntryStatus>) -> i64 {
+        match status {
+            Some(EntryStatus::Watching) => self.watching,
+            Some(EntryStatus::Completed) => self.completed,
+            Some(EntryStatus::OnHold) => self.on_hold,
+            Some(EntryStatus::Dropped) => self.dropped,
+            Some(EntryStatus::PlanToWatch) => self.plan_to_watch,
+            None => {
+                self.watching + self.completed + self.on_hold + self.dropped + self.plan_to_watch
+            }
+        }
+    }
 }
 
 pub(crate) struct EntryCreate {
@@ -230,8 +272,8 @@ impl EntryCreate {
 #[derive(utoipa::ToSchema)]
 pub(crate) struct EntryUpdate {
     // El Option exterior representa un campo omitido. El interior distingue JSON null.
-    #[schema(min_length = 1, max_length = 500, pattern = r"\S")]
-    pub(crate) title: Option<Option<String>>,
+    #[schema(nullable = false, min_length = 1, max_length = 500, pattern = r"\S")]
+    pub(crate) title: Option<String>,
     #[schema(rename = "type", nullable = false)]
     pub(crate) entry_type: Option<EntryType>,
     #[schema(nullable = false)]
@@ -247,9 +289,13 @@ pub(crate) struct EntryUpdate {
     pub(crate) genres: Option<Option<Vec<String>>>,
     pub(crate) progress_unit: Option<Option<ProgressUnit>>,
     #[schema(minimum = 0)]
-    pub(crate) progress_total: Option<Option<f64>>,
+    pub(crate) progress_total: Option<Option<Decimal>>,
     #[schema(minimum = 0)]
-    pub(crate) current_progress: Option<Option<f64>>,
+    pub(crate) current_progress: Option<Option<Decimal>>,
+    /// Marca temporal RFC 3339 devuelta por la API. Conservar los microsegundos.
+    pub(crate) expected_updated_at: Option<DateTime<Utc>>,
+    #[schema(ignore)]
+    pub(crate) release: Option<ReleaseLookup>,
     pub(crate) season: Option<Option<Season>>,
     // El PUT no acepta el id externo: solo lo fijan el enriquecimiento y las reglas de tipo.
     #[schema(ignore)]
@@ -275,7 +321,20 @@ impl EntryUpdate {
 
         let mut errors = Validation::default();
         let result = Self {
-            title: errors.optional(fields.remove("title"), |value| parse_title(string(value)?)),
+            title: errors
+                .field(
+                    fields
+                        .remove("title")
+                        .map(|value| {
+                            parse_title(if value.is_null() {
+                                String::new()
+                            } else {
+                                string(value)?
+                            })
+                        })
+                        .transpose(),
+                )
+                .flatten(),
             entry_type: errors
                 .optional(fields.remove("type"), |value| {
                     enum_value(value, EntryType::parse, ENTRY_TYPES)
@@ -302,12 +361,16 @@ impl EntryUpdate {
             progress_unit: errors.optional(fields.remove("progress_unit"), |value| {
                 enum_value(value, parse_unit, PROGRESS_UNITS)
             }),
-            progress_total: errors.optional(fields.remove("progress_total"), |value| {
-                nonnegative(number(value)?)
-            }),
-            current_progress: errors.optional(fields.remove("current_progress"), |value| {
-                nonnegative(number(value)?)
-            }),
+            progress_total: errors.optional(fields.remove("progress_total"), progress_decimal),
+            current_progress: errors.optional(fields.remove("current_progress"), progress_decimal),
+            expected_updated_at: errors
+                .optional(fields.remove("expected_updated_at"), |value| {
+                    DateTime::parse_from_rfc3339(&string(value)?)
+                        .map(|date| date.with_timezone(&Utc))
+                        .map_err(|_| "expected_updated_at debe ser una fecha RFC 3339".into())
+                })
+                .flatten(),
+            release: None,
             season: errors.optional(fields.remove("season"), |value| {
                 enum_value(value, Season::parse, SEASONS)
             }),
@@ -319,13 +382,8 @@ impl EntryUpdate {
             validate_unit(kind, unit).map_err(model_error)?;
         }
         let total = result.progress_total.flatten();
-        if let (Some(total), Some(current)) = (total, result.current_progress.flatten())
-            && current > total
-        {
-            return Err(model_error(PROGRESS_LIMIT.to_owned()));
-        }
         if let Some(unit) = result.progress_unit.flatten() {
-            validate_integer_total(total, unit).map_err(model_error)?;
+            validate_integer_total(total.map(|value| value.as_f64()), unit).map_err(model_error)?;
         }
         Ok(result)
     }
@@ -634,6 +692,17 @@ fn string(value: Value) -> Result<String, String> {
         Value::String(text) => Ok(text),
         _ => Err("Input should be a valid string".into()),
     }
+}
+
+// Comparamos y registramos el mismo valor que persiste NUMERIC(10,2).
+fn progress_decimal(value: Value) -> Result<Decimal, String> {
+    let value = nonnegative(number(value)?)?;
+    Decimal::from_f64_retain(value)
+        .map(|value| {
+            value.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::MidpointAwayFromZero)
+        })
+        .filter(|value| *value < Decimal::from(100_000_000))
+        .ok_or_else(|| "El progreso supera el máximo permitido".into())
 }
 
 fn parse_title(title: String) -> Result<String, String> {

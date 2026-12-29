@@ -1,0 +1,63 @@
+import { Button } from '@/components/ui/button'
+import type { EntryListItem } from '@/types'
+import { CoverCard } from './cover-card'
+import type { Selection } from './selection'
+
+// Tres por fila en un móvil de 360 px.
+export const COVER_GRID_CLASS =
+  'grid grid-cols-3 gap-x-2.5 gap-y-4 sm:grid-cols-[repeat(auto-fill,minmax(104px,1fr))] sm:gap-x-3.5'
+
+interface CoverGridProps {
+  entries: EntryListItem[]
+  selection: Selection
+  hasMore: boolean
+  isLoadingMore: boolean
+  onLoadMore: () => void
+}
+
+export function CoverGrid({
+  entries,
+  selection,
+  hasMore,
+  isLoadingMore,
+  onLoadMore,
+}: CoverGridProps) {
+  return (
+    <>
+      <ul className={COVER_GRID_CLASS}>
+        {entries.map((entry) => (
+          <li key={entry.id} className="min-w-0">
+            <CoverCard
+              entry={entry}
+              selecting={selection.selecting}
+              selected={selection.isSelected(entry.id)}
+              onToggle={() => selection.toggle(entry)}
+            />
+          </li>
+        ))}
+      </ul>
+      {hasMore && (
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-4 h-11 w-full sm:w-auto"
+          onClick={onLoadMore}
+          disabled={isLoadingMore}
+        >
+          {isLoadingMore ? 'Cargando…' : 'Ver más'}
+        </Button>
+      )}
+    </>
+  )
+}
+
+export function CoverGridSkeleton({ items = 6 }: { items?: number }) {
+  return (
+    <div role="status" className={COVER_GRID_CLASS}>
+      <span className="sr-only">Cargando entradas…</span>
+      {Array.from({ length: items }, (_, index) => (
+        <div key={index} className="aspect-[2/3] animate-pulse rounded-[3px] bg-muted" />
+      ))}
+    </div>
+  )
+}

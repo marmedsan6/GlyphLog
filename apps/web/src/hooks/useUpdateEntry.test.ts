@@ -1,13 +1,13 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { renderHook, waitFor, act } from '@testing-library/react'
 import { useUpdateEntry } from './useUpdateEntry'
-import { updateEntry } from '@/services/entry.service'
+import { correctEntry } from '@/services/entry.service'
 import { TestQueryProvider } from '@/test/query-client-provider'
-import type { EntryResponse, EntryUpdateFormData } from '@/types'
+import type { EntryCorrection, EntryResponse } from '@/types'
 
 vi.mock('@/services/entry.service')
 
-const mockUpdateEntry = vi.mocked(updateEntry)
+const mockCorrectEntry = vi.mocked(correctEntry)
 
 function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
   return {
@@ -27,6 +27,7 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     progress_unit: null,
     progress_total: null,
     current_progress: null,
+    release_status: null,
     has_history: false,
     created_at: '2024-01-01T00:00:00Z',
     updated_at: '2024-01-02T00:00:00Z',
@@ -34,51 +35,40 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
   }
 }
 
-function makeFormData(overrides: Partial<EntryUpdateFormData> = {}): EntryUpdateFormData {
-  return {
-    title: 'One Piece',
-    type: 'anime',
-    status: 'watching',
-    rating: '9.5',
-    year: '1999',
-    notes: 'Notas',
-    progress_total: null,
-    ...overrides,
-  }
-}
+const changes: EntryCorrection = { title: 'One Piece', year: 1999 }
 
 describe('useUpdateEntry', () => {
   beforeEach(() => {
-    mockUpdateEntry.mockReset()
+    mockCorrectEntry.mockReset()
   })
 
-  it('calls updateEntry service with id and data', async () => {
+  it('sends only the corrected data', async () => {
     const updatedEntry = makeEntry()
-    mockUpdateEntry.mockResolvedValue(updatedEntry)
+    mockCorrectEntry.mockResolvedValue(updatedEntry)
 
     const { result } = renderHook(() => useUpdateEntry('entry-1'), {
       wrapper: TestQueryProvider,
     })
 
     await act(async () => {
-      await result.current.mutateAsync(makeFormData())
+      await result.current.mutateAsync(changes)
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(mockUpdateEntry).toHaveBeenCalledWith('entry-1', makeFormData())
+    expect(mockCorrectEntry).toHaveBeenCalledWith('entry-1', changes)
     expect(result.current.data).toEqual(updatedEntry)
   })
 
   it('resolves successfully after invalidating queries', async () => {
-    mockUpdateEntry.mockResolvedValue(makeEntry())
+    mockCorrectEntry.mockResolvedValue(makeEntry())
 
     const { result } = renderHook(() => useUpdateEntry('entry-1'), {
       wrapper: TestQueryProvider,
     })
 
     await act(async () => {
-      await result.current.mutateAsync(makeFormData())
+      await result.current.mutateAsync(changes)
     })
 
     await waitFor(() => {
@@ -87,7 +77,7 @@ describe('useUpdateEntry', () => {
   })
 
   it('exposes error state when the service fails', async () => {
-    mockUpdateEntry.mockRejectedValue(new Error('Update failed'))
+    mockCorrectEntry.mockRejectedValue(new Error('Update failed'))
 
     const { result } = renderHook(() => useUpdateEntry('entry-1'), {
       wrapper: TestQueryProvider,
@@ -95,7 +85,7 @@ describe('useUpdateEntry', () => {
 
     await act(async () => {
       try {
-        await result.current.mutateAsync(makeFormData())
+        await result.current.mutateAsync(changes)
       } catch {
         // Error esperado
       }

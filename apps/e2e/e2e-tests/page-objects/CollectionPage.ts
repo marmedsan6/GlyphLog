@@ -32,9 +32,9 @@ export class CollectionPage extends AppLayout {
     return this.page.getByRole('button', { name: /ordenar por/i });
   }
 
-  /** Cada EntryCard es un <Link> a /entries/:id (excluye /entries/new). */
+  /** Tarjetas de «Sigue por aquí» y portadas de las secciones. */
   get entryCards() {
-    return this.page.locator('a[href^="/entries/"]:not([href="/entries/new"])');
+    return this.page.getByTestId('entry-card');
   }
 
   get emptyState() {
@@ -45,40 +45,36 @@ export class CollectionPage extends AppLayout {
     return this.page.getByRole('link', { name: 'Crear primera entrada' });
   }
 
-  get pagination() {
-    return this.page.getByRole('navigation', { name: 'Paginación de colección' });
+  /** Avisos del guardado, con su «Deshacer». */
+  get undoButton() {
+    return this.page.getByRole('button', { name: 'Deshacer', exact: true });
   }
 
-  get nextPageButton() {
-    return this.pagination.getByRole('button', { name: 'Siguiente' });
+  get showRemainingButton() {
+    return this.page.getByRole('button', { name: /^Ver las \d+ restantes$/ });
   }
 
-  get previousPageButton() {
-    return this.pagination.getByRole('button', { name: 'Anterior' });
+  get showMoreButton() {
+    return this.page.getByRole('button', { name: 'Ver más' });
+  }
+
+  /** Cabecera plegable de un estado, con su recuento. */
+  sectionToggle(label: 'Pendiente' | 'Completado' | 'Pausado' | 'Abandonado') {
+    return this.page.getByRole('button', { name: new RegExp(`^${label}\\s*\\d+$`) });
+  }
+
+  /** Botón del siguiente paso de una entrada en curso: «Visto el 3: Título». */
+  stepButton(title: string) {
+    return this.page.getByRole('button', { name: new RegExp(`^[^:]+: ${title}$`) });
   }
 
   get searchResultsBanner() {
     return this.page.getByText(/Resultados de búsqueda para/i);
   }
 
-  /**
-   * Localiza la card de una entrada por su título y expone sus acciones
-   * de progreso rápido e inline. Útil para RF-8.
-   *
-   * - `quickProgressButton`: botón "+1 ep" / "✓" (QuickProgressButton).
-   * - `inlineEditorButton`: botón de edición inline en modo lectura (su
-   *   aria-label incluye `: <valor>`).
-   * - `inlineProgressInput`: el `<input type="number">` que aparece al editar.
-   */
   entryCard(title: string) {
-    const card = this.page.locator('a[href^="/entries/"]', { hasText: title }).first();
-
-    return {
-      card,
-      quickProgressButton: card.getByLabel(/Incrementar progreso de/),
-      inlineEditorButton: card.getByLabel(new RegExp(`Editar progreso de .+: `)),
-      inlineProgressInput: card.locator('input[type="number"]'),
-    };
+    const card = this.entryCards.filter({ hasText: title }).first();
+    return { card };
   }
 
   // --- Actions ---

@@ -1,113 +1,61 @@
-import { useQuery, type QueryObserverResult } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router-dom'
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { getEntries } from '@/services/entry.service'
-import type { EntryType, PaginatedEntryResponse, SortField, SortOrder } from '@/types'
+import type { LibraryParams } from '@/utils/library-params'
+import type { EntryStatus } from '@/types'
 
 export const ENTRIES_QUERY_KEY = 'entries' as const
 
-const DEFAULT_LIMIT = 15
-
-export type EntryFilterType = EntryType | 'all'
-
-interface UseEntriesResult {
-  entries: PaginatedEntryResponse['entries']
-  total: number
-  page: number
-  totalPages: number
-  type: EntryFilterType
-  search: string
-  sortBy: SortField
-  sortOrder: SortOrder
-  isLoading: boolean
-  isError: boolean
-  error: Error | null
-  setPage: (page: number) => void
-  setType: (type: EntryFilterType) => void
-  setSearch: (search: string) => void
-  setSort: (sortBy: SortField, sortOrder: SortOrder) => void
-  refetch: () => Promise<QueryObserverResult<PaginatedEntryResponse, Error>>
+export interface SectionQueryOptions {
+  status: EntryStatus
+  filters: Pick<LibraryParams, 'type' | 'search' | 'sortBy' | 'sortOrder'>
+  pageSize: number
+  // Una sección plegada no pide datos.
+  enabled?: boolean
 }
 
-export function useEntries(): UseEntriesResult {
-  const [searchParams, setSearchParams] = useSearchParams()
+// Las entradas de un estado, por tandas. Cada respuesta trae además los recuentos de
+// los cinco estados con el mismo tipo y búsqueda.
+export function useSectionEntries({
+  status,
+  filters,
+  pageSize,
+  enabled = true,
+}: SectionQueryOptions) {
+  const { type, search, sortBy, sortOrder } = filters
 
-  const type = (searchParams.get('type') as EntryFilterType) || 'all'
-  const search = searchParams.get('search') || ''
-  const sortBy = (searchParams.get('sort_by') as SortField) || 'created_at'
-  const sortOrder = (searchParams.get('sort_order') as SortOrder) || 'desc'
-  const page = parseInt(searchParams.get('page') || '1', 10)
-
-  const query = useQuery({
-    queryKey: [ENTRIES_QUERY_KEY, { type, search, sortBy, sortOrder, page }],
-    queryFn: () =>
+  const query = useInfiniteQuery({
+    queryKey: [ENTRIES_QUERY_KEY, { status, type, search, sortBy, sortOrder, pageSize }],
+    queryFn: ({ pageParam }) =>
       getEntries({
-        type: type === 'all' ? undefined : type,
-        search: search.trim() || undefined,
+        status,
+        type: type ?? undefined,
+        search: search || undefined,
         sort_by: sortBy,
         sort_order: sortOrder,
-        page,
-        limit: DEFAULT_LIMIT,
+        page: pageParam,
+        limit: pageSize,
       }),
+    initialPageParam: 1,
+    getNextPageParam: (last) => (last.page < last.total_pages ? last.page + 1 : undefined),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
+    enabled,
   })
 
-  function setPage(newPage: number): void {
-    const nextParams = new URLSearchParams(searchParams)
-    nextParams.set('page', String(newPage))
-    setSearchParams(nextParams)
-  }
-
-  function handleSetType(newType: EntryFilterType): void {
-    const nextParams = new URLSearchParams(searchParams)
-    if (newType === 'all') {
-      nextParams.delete('type')
-    } else {
-      nextParams.set('type', newType)
-    }
-    nextParams.set('page', '1') // Al filtrar por tipo, reseteamos a la página 1
-    setSearchParams(nextParams)
-  }
-
-  function handleSetSearch(newSearch: string): void {
-    const nextParams = new URLSearchParams(searchParams)
-    const trimmed = newSearch.trim()
-    if (!trimmed) {
-      nextParams.delete('search')
-    } else {
-      nextParams.set('search', trimmed)
-    }
-    nextParams.set('page', '1') // Al buscar, reseteamos a la página 1
-    setSearchParams(nextParams)
-  }
-
-  function handleSetSort(newSortBy: SortField, newSortOrder: SortOrder): void {
-    const nextParams = new URLSearchParams(searchParams)
-    nextParams.set('sort_by', newSortBy)
-    nextParams.set('sort_order', newSortOrder)
-    nextParams.set('page', '1') // Al cambiar el orden, reseteamos a la página 1
-    setSearchParams(nextParams)
-  }
-
-  const data = query.data
-  const total = data?.total ?? 0
-  const totalPages = data?.total_pages ?? 0
+  // Con páginas por posición, una entrada puede repetirse si la lista cambia entre tandas.
+  const byId = new Map(
+    query.data?.pages.flatMap((page) => page.entries).map((entry) => [entry.id, entry])
+  )
 
   return {
-    entries: data?.entries ?? [],
-    total,
-    page: data?.page ?? page,
-    totalPages,
-    type,
-    search,
-    sortBy,
-    sortOrder,
+    entries: [...byId.values()],
+    total: query.data?.pages[0]?.total ?? 0,
+    counts: query.data?.pages[0]?.status_counts,
     isLoading: query.isLoading,
     isError: query.isError,
-    error: query.error,
-    setPage,
-    setType: handleSetType,
-    setSearch: handleSetSearch,
-    setSort: handleSetSort,
-    refetch: query.refetch,
+    hasMore: query.hasNextPage,
+    isLoadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+    refetch: () => void query.refetch(),
   }
 }

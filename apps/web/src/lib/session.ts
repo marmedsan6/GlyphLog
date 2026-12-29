@@ -1,4 +1,5 @@
 import { clearAccessToken } from '@/lib/auth-token'
+import { closeEntrySavers } from '@/lib/entry-saver'
 import { queryClient } from '@/lib/query-client'
 
 /**
@@ -9,6 +10,7 @@ import { queryClient } from '@/lib/query-client'
  * No modifica el estado de Zustand: es responsabilidad del llamador.
  */
 export function clearSession(): void {
+  closeEntrySavers()
   clearAccessToken()
   // Limpiamos la caché de TanStack Query para evitar fugas de datos entre
   // cuentas o entre una sesión inválida y el próximo inicio de sesión.

@@ -25,18 +25,14 @@ pub(crate) async fn find(
     sqlx::query_as(sql).bind(id).fetch_optional(db).await
 }
 
-pub(crate) async fn username_matches(
+pub(crate) async fn username_taken(
     db: &mut PgConnection,
     username: &str,
-) -> Result<usize, sqlx::Error> {
-    // ILIKE conserva el comodín '_' de FastAPI. Dos filas bastan para detectar el 500
-    // de scalar_one_or_none sin cargar todas las coincidencias en memoria.
-    let rows =
-        sqlx::query_scalar::<_, Uuid>("SELECT id FROM users WHERE username ILIKE $1 LIMIT 2")
-            .bind(username)
-            .fetch_all(db)
-            .await?;
-    Ok(rows.len())
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM users WHERE lower(username) = lower($1))")
+        .bind(username)
+        .fetch_one(db)
+        .await
 }
 
 pub(crate) async fn update(
@@ -46,7 +42,7 @@ pub(crate) async fn update(
     bio: Option<&str>,
 ) -> Result<Profile, sqlx::Error> {
     sqlx::query_as(
-        "UPDATE users SET username = COALESCE($2, username), bio = COALESCE($3, bio),
+        "UPDATE users SET username = COALESCE($2, username), bio = $3,
                           updated_at = now()
          WHERE id = $1 RETURNING id, email, username, avatar_filename, bio",
     )

@@ -45,6 +45,12 @@ export function getApiErrorMessage(err: unknown, fallback?: string): string {
   return fallback ?? 'Error inesperado. Inténtalo de nuevo.'
 }
 
+// Sin respuesta, axios solo dice «Network Error».
+export function getSaveErrorMessage(err: unknown): string {
+  if (isAxiosError(err) && !err.response) return 'No hay conexión con el servidor.'
+  return getApiErrorMessage(err)
+}
+
 /**
  * Determina si un error de API es un conflicto 409.
  */

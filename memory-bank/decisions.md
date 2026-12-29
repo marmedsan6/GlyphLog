@@ -1391,3 +1391,26 @@ Versionamos `apps/web/openapi.json` y `api.d.ts`. Un test compara el JSON con la
 binario. `pnpm --filter web generate-types` regenera ambos con Cargo local o, si falta,
 Docker mediante `scripts/migration/cargo.sh`. Para generar solo los tipos basta con
 `pnpm --filter web generate:types`, sin instalar Rust.
+
+## ADR-029
+
+### Estado de publicación y progreso de la biblioteca
+
+**Estado:** aceptado, diciembre de 2026.
+
+`entries.release_status` guarda la información de AniList que necesitamos para
+distinguir una obra terminada (`finished`) de otra en curso (`ongoing`). Un valor
+nulo indica que se desconoce el estado o que es un juego. El enriquecimiento del
+alta aprovecha la búsqueda por título y comprueba el identificador. Al alcanzar
+el total sin un final confirmado, PUT y POST consultan por id antes de abrir la
+transacción de escritura, con dos segundos de margen. Si la consulta falla,
+se guarda el progreso y se conserva el último estado conocido, sin completar la entrada. Con la fila bloqueada
+se comprueban de nuevo el tipo y el id. Lo que completa el catálogo (este dato, géneros, temporada) conserva
+`updated_at`, que sirve para ordenar la actividad y detectar ediciones concurrentes.
+
+`progress::status_after_progress` decide el estado para edición, registro de
+progreso y herramientas de GlyphAI. El estado explícito tiene prioridad para que
+Deshacer restaure también el estado anterior. GlyphAI usa el dato guardado porque
+ensaya y confirma propuestas dentro de transacciones. Las horas de juego son una
+estimación. La bajada de la 0002 se detiene si restaurar el límite anterior
+exigiría modificar horas o estimaciones.

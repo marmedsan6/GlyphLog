@@ -28,7 +28,7 @@
 apps/web/src/
 ├── components/
 │   ├── ui/          # Componentes generados por shadcn/ui — no modificar directamente
-│   └── shared/      # Componentes del dominio de GlyphLog (EntryCard, etc.)
+│   └── shared/      # Componentes del dominio de GlyphLog (ContinueCard, CoverCard, etc.)
 ├── pages/           # Una carpeta/archivo por ruta. Orquestan componentes y hooks
 ├── hooks/           # Custom hooks reutilizables (lógica sin UI)
 ├── services/        # Funciones de llamada a la API (axios)

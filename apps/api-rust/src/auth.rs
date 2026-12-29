@@ -111,6 +111,37 @@ async fn authenticate_device(
     db: &mut PgConnection,
     token: &str,
 ) -> Result<AuthenticatedUser, ApiError> {
+    let device = verified_device(db, token).await?;
+    let now = Utc::now();
+    auth_repository::touch_device(db, device.id, now, now + TimeDelta::days(90)).await?;
+    Ok(AuthenticatedUser {
+        id: device.user_id,
+        source: device_source(&device.scope),
+    })
+}
+
+/// La consulta previa al catálogo no debe renovar el dispositivo ni bloquearlo.
+/// La escritura vuelve a autenticar dentro de su propia transacción.
+pub(crate) async fn lookup_owner(
+    db: &mut PgConnection,
+    jwt: &JwtVerifier,
+    token: &str,
+    editing: bool,
+) -> Result<Uuid, ApiError> {
+    if !token.starts_with("dt_") {
+        return authenticate_jwt(db, jwt, token).await;
+    }
+    let device = verified_device(db, token).await?;
+    if editing {
+        require_assistant(device_source(&device.scope))?;
+    }
+    Ok(device.user_id)
+}
+
+async fn verified_device(
+    db: &mut PgConnection,
+    token: &str,
+) -> Result<auth_repository::Device, ApiError> {
     let hash = format!("{:x}", Sha256::digest(token.as_bytes()));
     let device = auth_repository::active_device(db, &hash)
         .await?
@@ -127,11 +158,7 @@ async fn authenticate_device(
         ));
     }
     assert_user_exists(db, device.user_id).await?;
-    auth_repository::touch_device(db, device.id, Utc::now(), now + TimeDelta::days(90)).await?;
-    Ok(AuthenticatedUser {
-        id: device.user_id,
-        source: device_source(&device.scope),
-    })
+    Ok(device)
 }
 
 /// Origen registrado en el historial de progreso según el tipo de token.
@@ -155,12 +182,17 @@ pub(crate) async fn authenticate_assistant(
     token: &str,
 ) -> Result<AuthenticatedUser, ApiError> {
     let user = authenticate(db, jwt, token).await?;
-    if user.source == "browser_extension" {
+    require_assistant(user.source)?;
+    Ok(user)
+}
+
+fn require_assistant(source: &str) -> Result<(), ApiError> {
+    if source == "browser_extension" {
         return Err(ApiError::Unauthorized(
             "Este token de dispositivo no tiene permiso para esta operación.",
         ));
     }
-    Ok(user)
+    Ok(())
 }
 
 async fn assert_user_exists(db: &mut PgConnection, id: Uuid) -> Result<(), ApiError> {

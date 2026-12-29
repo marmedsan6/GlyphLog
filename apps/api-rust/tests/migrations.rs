@@ -279,3 +279,33 @@ async fn refuses_to_revert_the_baseline() {
     })
     .await;
 }
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
+    with_database(async |db, url| {
+        legacy(db).await;
+        success(command(url, "--migrate").output().unwrap());
+        let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2]);
+        db.execute("INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'game@example.invalid');
+            INSERT INTO entries (id, user_id, title, type, status, progress_total, current_progress)
+            SELECT gen_random_uuid(), id, 'Hades', 'game', 'watching', 10, 12.5 FROM users").await.unwrap();
+        for change in [
+            "UPDATE entries SET type = 'anime'",
+            "UPDATE entries SET type = 'manga'",
+            "UPDATE entries SET release_status = 'finished'",
+        ] {
+            assert!(db.execute(change).await.is_err());
+        }
+        rejected(url, "--migrate-revert", "juegos con más horas");
+        assert!(sqlx::query_scalar::<_, bool>("SELECT release_status IS NULL AND current_progress = 12.5 AND progress_total = 10 FROM entries").fetch_one(&mut *db).await.unwrap());
+        db.execute("UPDATE entries SET progress_total = NULL").await.unwrap();
+        success(command(url, "--migrate-revert").output().unwrap());
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1]);
+        assert!(db.execute("UPDATE entries SET progress_total = 10").await.is_err());
+        success(command(url, "--migrate").output().unwrap());
+        db.execute("UPDATE entries SET type = 'anime', release_status = 'ongoing'").await.unwrap();
+        assert!(db.execute("UPDATE entries SET release_status = 'other'").await.is_err());
+    }).await;
+}

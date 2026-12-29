@@ -202,9 +202,19 @@ async fn updating_changes_only_what_is_sent_and_null_clears_it() {
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 
+    assert!(body.get("code").is_none());
+    for title in [Value::Null, json!(""), json!("   ")] {
+        let (status, error) = api.put(&path, &user.token, json!({"title":title})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(
+            error["detail"]
+                .as_str()
+                .unwrap()
+                .contains("El título no puede estar vacío")
+        );
+    }
     for body in [
-        json!({"title": ""}),
-        json!({"title": "   "}),
+        json!({"expected_updated_at": "ayer"}),
         json!({"title": "a".repeat(501)}),
         json!({"rating": 0}),
         json!({"rating": 11}),
@@ -295,7 +305,8 @@ async fn the_list_filters_searches_sorts_and_paginates() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         empty,
-        json!({"entries": [], "total": 0, "page": 1, "limit": 15, "total_pages": 0})
+        json!({"entries": [], "total": 0, "page": 1, "limit": 15, "total_pages": 0,
+            "status_counts":{"watching":0,"on_hold":0,"plan_to_watch":0,"completed":0,"dropped":0}})
     );
 
     // Las fechas fijan el orden por defecto: «Cuphead» es la más reciente.
@@ -357,6 +368,7 @@ async fn the_list_filters_searches_sorts_and_paginates() {
 
     for query in [
         "?type=book",
+        "?status=paused",
         "?page=0",
         "?page=uno",
         "?limit=0",
@@ -402,7 +414,7 @@ async fn progress_is_validated_recorded_and_completes_only_at_the_total() {
     assert_eq!(number(&entry["current_progress"]), 10.0);
 
     for body in [
-        json!({"new_value": 41}),
+        json!({"new_value": 41, "status": "invalid"}),
         json!({"new_value": -1}),
         json!({"new_value": 1.234}),
         json!({}),
@@ -548,6 +560,7 @@ async fn type_and_unit_are_locked_by_history_until_a_reset_that_keeps_it() {
     ] {
         let (status, response) = api.put(&path, &user.token, body.clone()).await;
         assert_eq!(status, StatusCode::CONFLICT, "{body} {response}");
+        assert!(response.get("code").is_none());
     }
 
     let reset = format!("{path}/progress/reset");
@@ -654,4 +667,396 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
     for file in [first, second] {
         fs::remove_file(file).unwrap();
     }
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn status_counts_ignore_only_status_and_activity_breaks_ties_by_id() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let other = api.session().await;
+    let mut ids = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+    ids.sort();
+    for (owner, id, title, kind, status, day) in [
+        (user.id, ids[0], "Serie A", "anime", "watching", 2),
+        (user.id, ids[1], "Serie B", "anime", "watching", 2),
+        (user.id, ids[2], "Serie C", "anime", "watching", 1),
+        (user.id, Uuid::new_v4(), "Serie D", "anime", "on_hold", 3),
+        (user.id, Uuid::new_v4(), "Serie E", "manga", "completed", 2),
+        (user.id, Uuid::new_v4(), "Otra", "anime", "dropped", 2),
+        (other.id, Uuid::new_v4(), "Serie F", "anime", "watching", 2),
+    ] {
+        sqlx::query("INSERT INTO entries (user_id,id,title,type,status,updated_at,release_status)
+            VALUES ($1,$2,$3,$4::entry_type,$5::entry_status,
+                    '2026-01-01 00:00:00.123456Z'::timestamptz + make_interval(days => $6),'ongoing')")
+            .bind(owner).bind(id).bind(title).bind(kind).bind(status).bind(day)
+            .execute(&api.db).await.unwrap();
+    }
+    let base = "/api/v1/entries/?type=anime&search=SER_E&sort_by=updated_at&limit=1";
+    for (i, id) in [ids[1], ids[0], ids[2]].iter().enumerate() {
+        let path = format!("{base}&status=watching&page={}", i + 1);
+        let (status, page) = api.get(&path, &user.token).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(page["total"], 3);
+        assert_eq!(page["total_pages"], 3);
+        assert_eq!(
+            page["status_counts"],
+            json!({"watching":3,"on_hold":1,"dropped":0,"completed":0,"plan_to_watch":0})
+        );
+        let item = &page["entries"][0];
+        assert_eq!(item["id"], json!(id));
+        assert_eq!(item["release_status"], "ongoing");
+        assert!(item["updated_at"].as_str().unwrap().ends_with(".123456Z"));
+    }
+    let (_, empty) = api
+        .get(&format!("{base}&status=completed"), &user.token)
+        .await;
+    assert_eq!(empty["total_pages"], 0);
+    assert_eq!(empty["status_counts"]["watching"], 3);
+    assert_eq!(api.get(base, &user.token).await.1["total"], 4);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn concurrent_edits_only_commit_the_winner_and_its_event() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let id = Uuid::parse_str(&api.game(&user.token, "Hades").await).unwrap();
+    let path = path_of(&id.to_string());
+    sqlx::query("UPDATE entries SET updated_at='2026-01-01T10:00:00.123456Z', status='plan_to_watch' WHERE id=$1")
+        .bind(id).execute(&api.db).await.unwrap();
+    let (_, before) = api.get(&path, &user.token).await;
+    let change = |value| json!({"current_progress":value, "notes":format!("Cambio {value}"), "expected_updated_at":before["updated_at"]});
+    let (status, error) = api
+        .put(
+            &path,
+            &user.token,
+            json!({"current_progress":3,"expected_updated_at":"2026-01-01T10:00:00.123455Z"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "entry_modified");
+    assert_eq!(count(&api.db, EVENTS_OF, id).await, 0);
+
+    let (first, second) = tokio::join!(
+        api.put(&path, &user.token, change(1)),
+        api.put(&path, &user.token, change(2))
+    );
+    let (winner, loser) = if first.0 == StatusCode::OK {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(winner.0, StatusCode::OK, "{}", winner.1);
+    assert_eq!(loser.0, StatusCode::CONFLICT, "{}", loser.1);
+    assert_eq!(loser.1["code"], "entry_modified");
+    assert!(loser.1["detail"].as_str().unwrap().contains("ha cambiado"));
+    assert_eq!(winner.1["status"], "watching");
+    assert_eq!(api.get(&path, &user.token).await.1, winner.1);
+    assert_eq!(count(&api.db, EVENTS_OF, id).await, 1);
+
+    api.game(&user.token, "Otra").await;
+    let (status, _) = api
+        .put(
+            &path,
+            &user.token,
+            json!({"title":"Otra","current_progress":6}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(count(&api.db, EVENTS_OF, id).await, 1);
+    assert_eq!(api.get(&path, &user.token).await.1, winner.1);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn undo_restores_status_and_progress_and_preserves_the_token_source() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let (_, assistant) = api
+        .post(
+            "/api/v1/devices/assistant",
+            &user.token,
+            json!({"device_name":"CLI"}),
+        )
+        .await;
+    let assistant = assistant["device_token"].as_str().unwrap();
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO entries (id,user_id,title,type,status,progress_unit,current_progress,progress_total,release_status)
+        VALUES ($1,$2,'Último capítulo','manga','on_hold','chapters',9,10,'finished')")
+        .bind(id).bind(user.id).execute(&api.db).await.unwrap();
+    let path = path_of(&id.to_string());
+    let (status, done) = api
+        .put(&path, assistant, json!({"current_progress":10}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["status"], "completed");
+    assert_eq!(done["has_history"], true);
+    let (_,undo) = api.put(&path,&user.token,json!({"current_progress":9,"status":"on_hold","expected_updated_at":done["updated_at"]})).await;
+    assert_eq!(undo["status"], "on_hold");
+    assert_eq!(number(&undo["current_progress"]), 9.0);
+    let (_, same) = api
+        .put(&path, &user.token, json!({"current_progress":9}))
+        .await;
+    assert_eq!(same, undo);
+    let (_, history) = api
+        .get(&format!("{path}/progress/history"), &user.token)
+        .await;
+    let events = history["events"].as_array().unwrap();
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["event_type"], "update");
+    assert_eq!(events[0]["source"], "web");
+    assert_eq!(events[0]["delta"], -1.0);
+    assert_eq!(events[1]["source"], "assistant");
+    let (_, explicit) = api
+        .put(
+            &path,
+            &user.token,
+            json!({"current_progress":10,"status":"dropped"}),
+        )
+        .await;
+    assert_eq!(explicit["status"], "dropped");
+    let (_, reset) = api
+        .post(
+            &format!("{path}/progress/reset"),
+            &user.token,
+            json!({"new_type":"anime"}),
+        )
+        .await;
+    assert_eq!(reset["type"], "anime");
+    assert!(reset["release_status"].is_null());
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn games_can_exceed_estimates_and_progress_rules_apply_to_companion_and_chat() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let (_, companion) = api.companion(&user).await;
+    let id = api.game(&user.token, "Tunic").await;
+    let path = path_of(&id);
+    let progress = format!("{path}/progress");
+    let (status, game) = api
+        .put(
+            &path,
+            &user.token,
+            json!({"status":"on_hold","current_progress":5.1,"progress_total":5}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{game}");
+    assert_eq!(game["status"], "on_hold");
+    assert!(game["release_status"].is_null());
+    let (_, same) = api
+        .put(&path, &user.token, json!({"current_progress":5.1}))
+        .await;
+    assert_eq!(game, same);
+    let (status, game) = api
+        .post(&progress, &companion, json!({"new_value":6.5}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{game}");
+    assert_eq!(game["status"], "watching");
+    assert_eq!(game["current_progress"], 6.5);
+    let (_, history) = api.get(&format!("{progress}/history"), &user.token).await;
+    assert_eq!(history["events"][0]["source"], "browser_extension");
+    assert_eq!(history["events"].as_array().unwrap().len(), 2);
+    let (_, game) = api
+        .post(
+            &progress,
+            &companion,
+            json!({"new_value":5,"mark_completed":true,"status":"on_hold"}),
+        )
+        .await;
+    assert_eq!(game["status"], "on_hold");
+    let mut tx = api.db.begin().await.unwrap();
+    for (args, expected) in [
+        (json!({"entry_id":id,"current_progress":4}), "on_hold"),
+        (json!({"entry_id":id,"current_progress":5}), "watching"),
+        (
+            json!({"entry_id":id,"current_progress":7,"status":"plan_to_watch"}),
+            "plan_to_watch",
+        ),
+    ] {
+        let (_, entry) = crate::glyphai_tools::apply(
+            &mut tx,
+            user.id,
+            crate::glyphai_proposals::Action::Update,
+            &args,
+        )
+        .await
+        .unwrap();
+        assert_eq!(entry.status.as_str(), expected);
+    }
+    tx.rollback().await.unwrap();
+}
+
+use crate::{
+    auth::JwtVerifier,
+    collection::EntryUpdate,
+    collection_service, entry_service,
+    external_search::{CatalogSettings, ExternalSearchService},
+    progress::ProgressUpdate,
+};
+
+fn catalog_at(url: String) -> ExternalSearchService {
+    ExternalSearchService::new(CatalogSettings {
+        anilist_url: url,
+        igdb_base_url: String::new(),
+        twitch_token_url: String::new(),
+        igdb_client_id: String::new(),
+        igdb_client_secret: String::new(),
+    })
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn release_refresh_works_for_both_writes_and_survives_outages() {
+    use axum::routing::post;
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    let hits = Arc::new(AtomicUsize::new(0));
+    let calls = hits.clone();
+    let url = serve(Router::new().route(
+        "/",
+        post(move |Json(body): Json<Value>| {
+            calls.fetch_add(1, Ordering::Relaxed);
+            async move {
+                assert_eq!(body["variables"]["type"], "ANIME");
+                let status = match body["variables"]["id"].as_i64().unwrap() {
+                    1 => "RELEASING",
+                    2 => "FINISHED",
+                    3 => return (StatusCode::SERVICE_UNAVAILABLE, Json(Value::Null)),
+                    4 => {
+                        tokio::time::sleep(Duration::from_secs(8)).await;
+                        "FINISHED"
+                    }
+                    _ => panic!("Consulta inesperada"),
+                };
+                (
+                    StatusCode::OK,
+                    Json(json!({"data":{"Media":{"status":status}}})),
+                )
+            }
+        }),
+    ))
+    .await;
+    let catalog = catalog_at(url);
+    let api = Api::start().await;
+    let user = api.session().await;
+    let jwt = JwtVerifier::new(KEY, Algorithm::HS256);
+    for (external, stored, expected, completed) in [
+        (Some("1"), None, Some("ongoing"), false),
+        (Some("2"), Some("ongoing"), Some("finished"), true),
+        (Some("3"), None, None, false),
+        (Some("4"), Some("ongoing"), Some("ongoing"), false),
+        (None, None, None, false),
+        (Some("5"), Some("finished"), Some("finished"), true),
+    ] {
+        let id = Uuid::new_v4();
+        sqlx::query("INSERT INTO entries (id,user_id,title,type,status,progress_unit,current_progress,progress_total,external_source,external_id,release_status)
+            VALUES ($1,$2,$3,'anime','watching','episodes',11,12,$4,$5,$6)")
+            .bind(id).bind(user.id).bind(id.to_string()).bind(external.map(|_| "anilist")).bind(external).bind(stored)
+            .execute(&api.db).await.unwrap();
+        let start = Instant::now();
+        let entry = if matches!(external, Some("1" | "4" | "5")) {
+            let update = ProgressUpdate::parse(json!({"new_value":12})).unwrap();
+            entry_service::update_progress(&api.db, &jwt, &user.token, Ok((id, update)), &catalog)
+                .await
+                .unwrap()
+        } else {
+            let update = EntryUpdate::parse(json!({"current_progress":12})).unwrap();
+            collection_service::update_entry(&api.db, &jwt, &user.token, Ok((id, update)), &catalog)
+                .await
+                .unwrap()
+        };
+        assert!(start.elapsed() < Duration::from_secs(4));
+        let body = serde_json::to_value(entry).unwrap();
+        assert_eq!(body["release_status"], json!(expected));
+        assert_eq!(
+            body["status"],
+            if completed { "completed" } else { "watching" }
+        );
+        assert_eq!(body["current_progress"], 12.0);
+        assert_eq!(count(&api.db, EVENTS_OF, id).await, 1);
+        let path = path_of(&id.to_string());
+        let (status, _) = api
+            .put(&path, &user.token, json!({"current_progress":10.5}))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(count(&api.db, EVENTS_OF, id).await, 1);
+        let (status, _) = api
+            .post(
+                &format!("{path}/progress"),
+                &user.token,
+                json!({"new_value":13}),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(hits.load(Ordering::Relaxed), 4);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn enrichment_matches_the_work_and_does_not_touch_activity() {
+    use crate::{entry_repository, external_search::StoredCatalogFields};
+    use axum::routing::post;
+    let catalog = catalog_at(serve(Router::new().route("/",post(||async {
+        Json(json!({"data":{"Page":{"media":[{"id":123,"title":{"romaji":"Serie"},"status":"CANCELLED","genres":["Drama"]}]}}}))
+    }))).await);
+    let api = Api::start().await;
+    let user = api.session().await;
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO entries (id,user_id,title,type,status,progress_unit,current_progress,external_source,external_id)
+        VALUES ($1,$2,'Serie','anime','plan_to_watch','episodes',0,'anilist','123')")
+        .bind(id).bind(user.id).execute(&api.db).await.unwrap();
+    let path = path_of(&id.to_string());
+    let (_, before) = api.get(&path, &user.token).await;
+    let enrich = || async {
+        let update = catalog
+            .enrichment(
+                "Serie",
+                entry_repository::EntryType::Anime,
+                false,
+                StoredCatalogFields {
+                    season: false,
+                    external_ref: true,
+                },
+            )
+            .await
+            .unwrap();
+        let mut db = api.db.acquire().await.unwrap();
+        entry_repository::enrich_owned(&mut db, user.id, id, update)
+            .await
+            .unwrap();
+    };
+    enrich().await;
+    let (_, after) = api.get(&path, &user.token).await;
+    assert_eq!(after["updated_at"], before["updated_at"]);
+    assert_eq!(after["release_status"], "finished");
+    assert_eq!(after["genres"], json!(["Drama"]));
+    let (status, changed) = api
+        .put(
+            &path,
+            &user.token,
+            json!({"type":"manga","expected_updated_at":before["updated_at"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    assert!(changed["release_status"].is_null());
+    enrich().await;
+    assert!(api.get(&path, &user.token).await.1["release_status"].is_null());
+    let (_, unknown) = api
+        .post(
+            &format!("{path}/progress"),
+            &user.token,
+            json!({"new_value":1,"mark_completed":true}),
+        )
+        .await;
+    assert_eq!(unknown["status"], "watching");
 }

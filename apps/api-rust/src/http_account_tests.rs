@@ -19,8 +19,14 @@ async fn the_profile_validates_and_keeps_usernames_unique() {
     let api = Api::start().await;
     let user = api.session().await;
     let other = api.session().await;
-    // Sin guiones bajos: la comprobación usa ILIKE y los trataría como comodín.
-    let name = format!("u{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let name = format!("a_b{}", &Uuid::new_v4().simple().to_string()[..12]);
+    let third = api.session().await;
+    assert_eq!(
+        api.patch(ME, &third.token, json!({"username":name.replace('_', "x")}))
+            .await
+            .0,
+        StatusCode::OK
+    );
 
     let (status, profile) = api.get(ME, &user.token).await;
     assert_eq!(status, StatusCode::OK);
@@ -38,8 +44,16 @@ async fn the_profile_validates_and_keeps_usernames_unique() {
     assert_eq!(profile["username"], name);
     assert_eq!(profile["bio"], "Hola");
     // Repetir el nombre propio no es un conflicto y cambiar la bio no toca el nombre.
-    let (status, _) = api.patch(ME, &user.token, json!({"username": name})).await;
+    let (status, profile) = api.patch(ME, &user.token, json!({"username": name})).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(profile["bio"], "Hola");
+    for empty in [json!(""), json!("  "), Value::Null] {
+        api.patch(ME, &user.token, json!({"bio":"Texto"})).await;
+        let (status, profile) = api.patch(ME, &user.token, json!({"bio":empty})).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(profile["bio"].is_null());
+        assert!(api.get(ME, &user.token).await.1["bio"].is_null());
+    }
     let (_, profile) = api.patch(ME, &user.token, json!({"bio": "Adiós"})).await;
     assert_eq!(profile["username"], name);
     assert_eq!(profile["bio"], "Adiós");

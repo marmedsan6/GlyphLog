@@ -5,7 +5,7 @@ import { createEntryViaApi } from '../../utils/helpers';
 
 /**
  * Acceptance tests para el detalle de entrada (RF-2).
- * Cubre ver, editar y eliminar una entrada.
+ * Cubre ver, corregir los datos y eliminar una entrada.
  */
 
 test.describe('Entry Detail', () => {

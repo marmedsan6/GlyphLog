@@ -802,6 +802,11 @@ export interface components {
             /** Format: int64 */
             number: number;
         };
+        EntryConflict: {
+            /** @description Solo se envía al fallar la comprobación de expected_updated_at. */
+            code?: string;
+            detail: string;
+        };
         /**
          * @description Campos de texto de EntryCreate::parse. La temporada solo se admite para anime.
          *     El origen y el identificador externo deben enviarse juntos.
@@ -837,9 +842,12 @@ export interface components {
             progress_unit: null | components["schemas"]["ProgressUnit"];
             /** Format: double */
             rating: number | null;
+            release_status: null | components["schemas"]["ReleaseStatus"];
             status: components["schemas"]["EntryStatus"];
             title: string;
             type: components["schemas"]["EntryType"];
+            /** Format: date-time */
+            updated_at: string;
         };
         EntryMultipart: components["schemas"]["EntryFields"] & {
             /**
@@ -866,6 +874,7 @@ export interface components {
             progress_unit: null | components["schemas"]["ProgressUnit"];
             /** Format: double */
             rating: number | null;
+            release_status: null | components["schemas"]["ReleaseStatus"];
             season: null | components["schemas"]["AnimeSeason"];
             status: components["schemas"]["EntryStatus"];
             title: string;
@@ -889,6 +898,11 @@ export interface components {
             cover_image?: string | null;
             /** Format: double */
             current_progress?: number | null;
+            /**
+             * Format: date-time
+             * @description Marca temporal RFC 3339 devuelta por la API. Conservar los microsegundos.
+             */
+            expected_updated_at?: string | null;
             genres?: string[] | null;
             notes?: string | null;
             /** Format: double */
@@ -898,7 +912,7 @@ export interface components {
             rating?: number | null;
             season?: null | components["schemas"]["AnimeSeason"];
             status?: components["schemas"]["EntryStatus"];
-            title?: string | null;
+            title?: string;
             type?: components["schemas"]["EntryType"];
             /** Format: int32 */
             year?: number | null;
@@ -1113,6 +1127,7 @@ export interface components {
             limit: number;
             /** Format: int64 */
             page: number;
+            status_counts: components["schemas"]["StatusCounts"];
             /** Format: int64 */
             total: number;
             /** Format: int64 */
@@ -1185,6 +1200,7 @@ export interface components {
              */
             new_value: number;
             note?: string | null;
+            status?: components["schemas"]["EntryStatus"];
         };
         /** @enum {string} */
         ProposalAction: "create" | "update";
@@ -1243,15 +1259,29 @@ export interface components {
         RegisterResponse: components["schemas"]["TokenResponse"] & {
             user: components["schemas"]["UserResponse"];
         };
+        /** @enum {string} */
+        ReleaseStatus: "finished" | "ongoing";
         /**
          * @description Temporada que pide `/discover/anime-season`.
          * @enum {string}
          */
         SeasonPeriod: "current" | "next";
         /** @enum {string} */
-        SortField: "created_at" | "title" | "rating";
+        SortField: "created_at" | "updated_at" | "title" | "rating";
         /** @enum {string} */
         SortOrder: "asc" | "desc";
+        StatusCounts: {
+            /** Format: int64 */
+            completed: number;
+            /** Format: int64 */
+            dropped: number;
+            /** Format: int64 */
+            on_hold: number;
+            /** Format: int64 */
+            plan_to_watch: number;
+            /** Format: int64 */
+            watching: number;
+        };
         TokenResponse: {
             access_token: string;
             token_type: string;
@@ -2660,6 +2690,7 @@ export interface operations {
             query?: {
                 type?: components["schemas"]["EntryType"];
                 search?: string;
+                status?: components["schemas"]["EntryStatus"];
                 sort_by?: components["schemas"]["SortField"];
                 sort_order?: components["schemas"]["SortOrder"];
                 page?: number;
@@ -2888,13 +2919,13 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Conflicto con el estado actual */
+            /** @description Edición desactualizada (code = entry_modified), historial incompatible o título duplicado */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ErrorBody"];
+                    "application/json": components["schemas"]["EntryConflict"];
                 };
             };
             /** @description Cuerpo demasiado grande */

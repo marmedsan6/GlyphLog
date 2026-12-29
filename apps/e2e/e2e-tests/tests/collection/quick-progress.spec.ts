@@ -1,116 +1,123 @@
 import { test, expect } from '@playwright/test';
 import { CollectionPage } from '../../page-objects/CollectionPage';
 import { createTestUserAndLogin } from '../../utils/auth-helper';
-import { createEntryViaApi } from '../../utils/helpers';
+import { createEntryViaApi, getEntryViaApi } from '../../utils/helpers';
 
 /**
- * Acceptance tests para quick progress desde la tarjeta de colección (RF-8).
- * Cubre el botón rápido (+1 ep), el editor inline y la validación de límites.
- * Contrato: HUs del GitHub Project #2 — issues #34 (acciones rápidas) y #39
- * (edición inline desde EntryCard).
+ * «Sigue por aquí»: apuntar el siguiente episodio desde la biblioteca y deshacerlo.
  */
 
-test.describe('Quick progress desde tarjeta', () => {
-  test('should increment progress with quick button without reloading', async ({ page }) => {
-    // ARRANGE — anime con total 12 y progreso 0
+test.describe('Progreso desde la biblioteca', () => {
+  test('should bring five entries in progress up to date with five taps', async ({ page }) => {
+    // ARRANGE — cinco series en curso
+    const { token } = await createTestUserAndLogin(page);
+    const entries = [];
+    for (const title of ['Serie Uno', 'Serie Dos', 'Serie Tres', 'Serie Cuatro', 'Serie Cinco']) {
+      entries.push(await createEntryViaApi(page, token, { title, progressTotal: 12 }));
+    }
+
+    const collectionPage = new CollectionPage(page);
+    await collectionPage.navigate();
+    const titles = collectionPage.entryCards.getByRole('heading');
+    await expect(titles).toHaveCount(5);
+    const order = await titles.allTextContents();
+
+    // ACT — un toque en cada una, sin abrir ninguna ficha
+    for (const entry of entries) {
+      await page.getByRole('button', { name: `Visto el 1: ${entry.title}` }).click();
+    }
+
+    // ASSERT — las cinco quedan guardadas, sin diálogos y sin cambiar de sitio
+    for (const entry of entries) {
+      await expect(page.getByRole('button', { name: `Visto el 2: ${entry.title}` })).toBeVisible();
+      await expect
+        .poll(async () => (await getEntryViaApi(page, token, entry.id)).current_progress)
+        .toBe(1);
+    }
+    await expect(page.getByRole('alertdialog')).toHaveCount(0);
+    await expect(titles).toHaveText(order);
+    await expect(page).toHaveURL('/collection');
+  });
+
+  test('should undo five taps on the same entry with a single toast', async ({ page }) => {
+    // ARRANGE
     const { token } = await createTestUserAndLogin(page);
     const entry = await createEntryViaApi(page, token, {
-      title: 'E2E Quick Plus',
-      type: 'anime',
+      title: 'E2E Cinco toques',
       progressTotal: 12,
     });
 
     const collectionPage = new CollectionPage(page);
     await collectionPage.navigate();
-    const card = collectionPage.entryCard(entry.title);
 
-    // ASSERT — progreso inicial "0 / 12"
-    await expect(card.inlineEditorButton).toHaveAttribute(
-      'aria-label',
-      new RegExp(`Editar progreso de ${entry.title}: 0 / 12`)
-    );
+    // ACT — cinco toques seguidos
+    for (let tap = 0; tap < 5; tap += 1) {
+      await collectionPage.stepButton(entry.title).click();
+    }
+    await expect
+      .poll(async () => (await getEntryViaApi(page, token, entry.id)).current_progress)
+      .toBe(5);
 
-    // ACT — incrementar un episodio
-    await card.quickProgressButton.click();
+    // ASSERT — un solo aviso, que deshace los cinco
+    await expect(collectionPage.undoButton).toHaveCount(1);
+    await collectionPage.undoButton.click();
 
-    // ASSERT — la card refleja "1 / 12" sin recargar
-    await expect(card.inlineEditorButton).toHaveAttribute(
-      'aria-label',
-      new RegExp(`Editar progreso de ${entry.title}: 1 / 12`)
-    );
+    await expect(page.getByRole('button', { name: `Visto el 1: ${entry.title}` })).toBeVisible();
+    await expect
+      .poll(async () => (await getEntryViaApi(page, token, entry.id)).current_progress)
+      .toBe(0);
   });
 
-  test('should prompt for completion when quick button reaches the total', async ({ page }) => {
-    // ARRANGE — anime con total 1: el botón rápido alcanza el total en un click
+  test('should move a paused entry to watching and give the status back on undo', async ({
+    page,
+  }) => {
+    // ARRANGE — una entrada en pausa, corregida desde su ficha
     const { token } = await createTestUserAndLogin(page);
     const entry = await createEntryViaApi(page, token, {
-      title: 'E2E Quick Complete',
-      type: 'anime',
+      title: 'E2E Pausada',
+      status: 'on_hold',
+      progressTotal: 12,
+    });
+    await page.goto(`/entries/${entry.id}`);
+
+    // ACT
+    await page.getByRole('button', { name: 'Sumar progreso' }).click();
+    await expect(page.getByRole('button', { name: 'Viendo', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await page.getByRole('button', { name: 'Deshacer', exact: true }).click();
+
+    // ASSERT — vuelven el progreso y el estado anteriores
+    await expect
+      .poll(async () => {
+        const saved = await getEntryViaApi(page, token, entry.id);
+        return `${saved.status} ${saved.current_progress ?? 0}`;
+      })
+      .toBe('on_hold 0');
+  });
+
+  test('should offer to complete when it is unknown whether the show has ended', async ({
+    page,
+  }) => {
+    // ARRANGE — sin catálogo no se sabe si ha terminado
+    const { token } = await createTestUserAndLogin(page);
+    const entry = await createEntryViaApi(page, token, {
+      title: 'E2E Un capítulo',
       progressTotal: 1,
     });
 
     const collectionPage = new CollectionPage(page);
     await collectionPage.navigate();
-    const card = collectionPage.entryCard(entry.title);
 
-    // ACT — click en el botón rápido (reachesTotal → confirmación)
-    await card.quickProgressButton.click();
+    // ACT
+    await collectionPage.stepButton(entry.title).click();
+    await page.getByRole('button', { name: 'Marcar como completada' }).click();
 
-    // ASSERT — aparece el diálogo de completado
-    const dialog = page.getByRole('alertdialog', { name: '¿Completar entrada?' });
-    await expect(dialog).toBeVisible();
-
-    // ACT — confirmar completado
-    await dialog.getByRole('button', { name: 'Marcar como completada' }).click();
-
-    // ASSERT — la card pasa a estado "Completado"
-    await expect(card.card.getByText('Completado')).toBeVisible();
-  });
-
-  test('should edit progress inline and persist the value', async ({ page }) => {
-    // ARRANGE — anime con total 12
-    const { token } = await createTestUserAndLogin(page);
-    const entry = await createEntryViaApi(page, token, {
-      title: 'E2E Inline Edit',
-      type: 'anime',
-      progressTotal: 12,
-    });
-
-    const collectionPage = new CollectionPage(page);
-    await collectionPage.navigate();
-    const card = collectionPage.entryCard(entry.title);
-
-    // ACT — entrar en modo edición inline y escribir un valor
-    await card.inlineEditorButton.click();
-    await card.inlineProgressInput.fill('5');
-    await card.inlineProgressInput.press('Enter');
-
-    // ASSERT — el valor se persiste en la card
-    await expect(card.inlineEditorButton).toHaveAttribute(
-      'aria-label',
-      new RegExp(`Editar progreso de ${entry.title}: 5 / 12`)
-    );
-  });
-
-  test('should reject inline value greater than total', async ({ page }) => {
-    // ARRANGE — anime con total 12
-    const { token } = await createTestUserAndLogin(page);
-    const entry = await createEntryViaApi(page, token, {
-      title: 'E2E Inline Invalid',
-      type: 'anime',
-      progressTotal: 12,
-    });
-
-    const collectionPage = new CollectionPage(page);
-    await collectionPage.navigate();
-    const card = collectionPage.entryCard(entry.title);
-
-    // ACT — escribir un valor mayor al total
-    await card.inlineEditorButton.click();
-    await card.inlineProgressInput.fill('15');
-    await card.inlineProgressInput.press('Enter');
-
-    // ASSERT — mensaje de validación inline
-    await expect(card.card.getByText('El valor no puede superar 12')).toBeVisible();
+    // ASSERT
+    await expect
+      .poll(async () => (await getEntryViaApi(page, token, entry.id)).status)
+      .toBe('completed');
+    await expect(collectionPage.sectionToggle('Completado')).toBeVisible();
   });
 });

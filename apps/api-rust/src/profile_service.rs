@@ -41,7 +41,7 @@ pub(crate) struct Changes<'a> {
     #[schema(min_length = 3, max_length = 20, pattern = "^[a-zA-Z0-9_]+$")]
     username: Option<String>,
     #[schema(max_length = 500)]
-    bio: Option<&'a str>,
+    bio: Option<Option<&'a str>>,
 }
 
 impl<'a> Changes<'a> {
@@ -67,7 +67,9 @@ impl<'a> Changes<'a> {
             if value.is_some_and(|text| text.chars().count() > 500) {
                 return Err("String should have at most 500 characters");
             }
-            Ok(value.map(trim_python).filter(|text| !text.is_empty()))
+            Ok(fields
+                .contains_key("bio")
+                .then(|| value.map(trim_python).filter(|text| !text.is_empty())))
         });
         match (username, bio) {
             (Ok(username), Ok(bio)) => Ok(Self { username, bio }),
@@ -139,26 +141,20 @@ pub(crate) async fn update(
     let mut tx = pool.begin().await?;
     let id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
     let changes = Changes::parse(&body)?;
-    let current = profile_repository::find(&mut tx, id, false)
+    let current = profile_repository::find(&mut tx, id, true)
         .await?
         .ok_or(USER_MISSING)?;
-    // SQLAlchemy solo aplica onupdate cuando cambia algún valor. Null y bio vacía
-    // se omiten, por lo que también se conserva updated_at en esos casos.
     let username = changes
         .username
         .as_deref()
         .filter(|name| Some(*name) != current.username.as_deref());
-    let bio = changes
-        .bio
-        .filter(|text| Some(*text) != current.bio.as_deref());
-    if let Some(name) = username {
-        match profile_repository::username_matches(&mut tx, name).await? {
-            0 => (),
-            1 => return Err(USERNAME_CONFLICT),
-            _ => return Err(ApiError::Internal),
-        }
+    let bio = changes.bio.unwrap_or(current.bio.as_deref());
+    if let Some(name) = username
+        && profile_repository::username_taken(&mut tx, name).await?
+    {
+        return Err(USERNAME_CONFLICT);
     }
-    let result = if username.is_some() || bio.is_some() {
+    let result = if username.is_some() || bio != current.bio.as_deref() {
         profile_repository::update(&mut tx, id, username, bio).await?
     } else {
         current

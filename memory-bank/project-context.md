@@ -67,17 +67,17 @@ GlyphLog es una aplicación web personal para registrar, organizar y hacer segui
   - Mypy pasa sin errores en `app/`
 - Frontend implementado:
   - Página `/collection` con estados de carga, vacío, error y éxito
-  - Filtros por tipo (Todos, Anime, Manga, Juego) y paginación
-  - Componentes `EntryCard`, `EntryFilters`, `EntryPagination`
+  - Filtros por tipo y estado en la URL; «Sigue por aquí» y secciones plegables por estado que cargan por tandas
+  - Componentes de la biblioteca en `components/shared/library/`
   - Hook `useEntries` con TanStack Query y `useCreateEntry` con invalidación automática
   - Tipos OpenAPI regenerados (`EntryResponse`, `EntryUpdate`, `PaginatedEntryResponse`, `EntryListItem`)
   - Servicios `getEntry`, `updateEntry`, `deleteEntry` y `uploadCoverImage` en `entry.service.ts`
   - Hooks `useEntry`, `useUpdateEntry`, `useDeleteEntry` con invalidación de queries
-  - Página `/entries/:id` con modo lectura, modo edición, cambio/eliminación de imagen de portada y diálogo de confirmación para eliminar
-  - Navegación desde `EntryCard` al detalle mediante `Link`
+  - Página `/entries/:id` con el seguimiento editable en el sitio (guardado automático con «Deshacer», `lib/entry-saver.ts`), «Corregir datos» para el resto y diálogo de confirmación para eliminar
+  - Navegación desde la portada o el título al detalle mediante `Link`
   - Componentes de formulario compartidos extraídos a `components/shared/entry-form/`
   - Utilidad `getApiErrorMessage` para parsear errores 422 tanto en string como en array de validación
-  - Tests para `useEntries`, `useEntry`, `useUpdateEntry`, `useDeleteEntry`, `EntryCard` y `EntryDetailPage`
+  - Tests para `useEntries`, `useEntry`, `useUpdateEntry`, `useDeleteEntry`, `CollectionPage` y `EntryDetailPage`
 - Auth con Google OAuth implementada (issues #15, #16, #17):
   - Columnas `provider` y `provider_id` en `users` con índice único parcial (migración Alembic)
   - `POST /api/v1/auth/google` con verificación de `id_token` JWT (librería oficial `google-auth`)
