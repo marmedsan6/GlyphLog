@@ -36,10 +36,15 @@ use crate::simkl_service::{
     SimklSettings, SimklStatus,
 };
 use crate::{
-    account_input::{Activation, AssistantTokenRequest, Credentials, device_uuid, google_token},
+    account_data_service,
+    account_input::{
+        AccountDeletion, Activation, AssistantTokenRequest, Credentials, PasswordChange,
+        PasswordConfirmation, RecoverRequest, device_uuid, google_token,
+    },
     account_service::{AccountService, RegisterResponse, TokenResponse},
     ai_quota,
     auth::{JwtVerifier, authenticate, authenticate_jwt, bearer_token},
+    auth_repository::Account,
     avatar,
     chat_bedrock::ChatBedrock,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
@@ -65,8 +70,9 @@ use crate::{
     progress_history::{self, HistoryPage, ResetRequest},
     proxy_headers::{ClientHost, ForwardedScheme},
     rate_limit, recommendation_service,
+    recovery_service::{self, RecoveryCodeResponse},
     season::GameWindow,
-    session_service::{Rotated, SessionService},
+    session_service::{self, Opened, SessionList, SessionService},
     stats_service::{self, Overview},
     youtube_client::YoutubeClient,
     youtube_service,
@@ -169,6 +175,9 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(google))
         .routes(routes!(refresh_token))
         .routes(routes!(logout))
+        .routes(routes!(list_sessions))
+        .routes(routes!(revoke_session))
+        .routes(routes!(recover_account))
         .route("/api/v1/devices", get(devices_redirect))
         .routes(routes!(list_devices))
         .routes(routes!(revoke_device))
@@ -187,7 +196,12 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update_progress))
         .routes(routes!(reset_progress))
         .routes(routes!(get_history))
-        .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::disable()))
+        .routes(
+            routes!(get_profile, update_profile, delete_account).layer(DefaultBodyLimit::disable()),
+        )
+        .routes(routes!(export_account))
+        .routes(routes!(change_password))
+        .routes(routes!(renew_recovery_code))
         .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::disable()))
         .routes(routes!(stats_overview))
         .routes(routes!(search_external))
@@ -261,8 +275,9 @@ async fn register(
         .account
         .limiter
         .check(rate_limit::Route::Register, client_host(peer, client))?;
-    let response = state.account.register(&state.pool, credentials).await?;
-    let cookies = open_session(&state, response.user_id(), &headers).await?;
+    let (user, code) = state.account.register(&state.pool, credentials).await?;
+    let (cookies, session) = open_session(&state, &user, &headers).await?;
+    let response = state.account.register_response(user, session, Some(code))?;
     Ok((StatusCode::CREATED, cookies, Json(response)))
 }
 
@@ -290,8 +305,9 @@ async fn login(
         .account
         .limiter
         .check(rate_limit::Route::Login, client_host(peer, client))?;
-    let (response, user_id) = state.account.login(&state.pool, credentials).await?;
-    let cookies = open_session(&state, user_id, &headers).await?;
+    let user = state.account.login(&state.pool, credentials).await?;
+    let (cookies, session) = open_session(&state, &user, &headers).await?;
+    let response = state.account.issue_token(user.id, session)?;
     Ok((cookies, Json(response)))
 }
 
@@ -321,8 +337,9 @@ async fn google(
         .account
         .limiter
         .check(rate_limit::Route::Google, client_host(peer, client))?;
-    let response = state.account.google(&state.pool, &token).await?;
-    let cookies = open_session(&state, response.user_id(), &headers).await?;
+    let user = state.account.google(&state.pool, &token).await?;
+    let (cookies, session) = open_session(&state, &user, &headers).await?;
+    let response = state.account.register_response(user, session, None)?;
     Ok((cookies, Json(response)))
 }
 
@@ -354,11 +371,15 @@ async fn refresh_token(
     trust_origin(&state, &headers)?;
     let presented = presented_refresh_token(&headers)
         .ok_or(ApiError::Unauthorized("No hay sesión que renovar"))?;
-    let Rotated { token, user_id } = state
+    let Opened {
+        token,
+        user_id,
+        session_id,
+    } = state
         .sessions
         .rotate(&state.pool, &presented, user_agent(&headers))
         .await?;
-    let access = state.account.issue_token(user_id)?;
+    let access = state.account.issue_token(user_id, session_id)?;
     let mut cookies = HeaderMap::new();
     cookies.append(header::CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
     cookies.append(header::SET_COOKIE, refresh_cookie(&state, &token)?);
@@ -389,19 +410,236 @@ async fn logout(
 
 async fn open_session(
     state: &AppState,
-    user_id: Uuid,
+    user: &Account,
     headers: &HeaderMap,
-) -> Result<HeaderMap, ApiError> {
-    let token = state
+) -> Result<(HeaderMap, Uuid), ApiError> {
+    let Opened {
+        token, session_id, ..
+    } = state
         .sessions
-        .start(&state.pool, user_id, user_agent(headers))
+        .start(
+            &state.pool,
+            user.id,
+            user.hashed_password.as_deref(),
+            user_agent(headers),
+        )
         .await?;
     let mut cookies = HeaderMap::new();
     // La respuesta lleva un token en el cuerpo y una cookie de sesión: que no
     // la guarde ninguna caché por el camino.
     cookies.append(header::CACHE_CONTROL, HeaderValue::from_static(NO_STORE));
     cookies.append(header::SET_COOKIE, refresh_cookie(state, &token)?);
-    Ok(cookies)
+    Ok((cookies, session_id))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/auth/sessions", tag = "auth",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Sesiones web abiertas, la más reciente primero", body = SessionList),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn list_sessions(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<SessionList>, ApiError> {
+    session_service::list(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/auth/sessions/{session_id}", tag = "auth",
+    security(("bearer" = [])),
+    params(
+        ("session_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 204, description = "Sesión cerrada"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "No es una sesión tuya o ya estaba cerrada", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn revoke_session(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    session_service::revoke(&state.pool, &state.jwt, token, device_uuid(&id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Contraseña y código de recuperación (SPEC-recuperacion-cuenta.md) ────────
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/recover", tag = "auth",
+    request_body = RecoverRequest,
+    responses(
+        (status = 200, description = "Contraseña cambiada; el código usado deja de valer", body = RecoveryCodeResponse),
+        (status = 400, description = "El correo o el código no son correctos", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn recover_account(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<
+    (
+        [(header::HeaderName, &'static str); 1],
+        Json<RecoveryCodeResponse>,
+    ),
+    ApiError,
+> {
+    let request = RecoverRequest::parse(parse_json(&headers, &body)?)?;
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Recover, client_host(peer, client))?;
+    let response = recovery_service::recover(&state.pool, request).await?;
+    Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/users/me/password", tag = "users",
+    security(("bearer" = [])),
+    request_body = PasswordChange,
+    responses(
+        (status = 204, description = "Contraseña cambiada; se cierran las demás sesiones y los dispositivos"),
+        (status = 400, description = "La contraseña actual no es correcta", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 409, description = "La cuenta entra con Google", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn change_password(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    let request = parse_json(&headers, &body).and_then(PasswordChange::parse);
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Password, client_host(peer, client))?;
+    recovery_service::change_password(&state.pool, &state.jwt, token, request).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/users/me/recovery-code", tag = "users",
+    security(("bearer" = [])),
+    request_body = PasswordConfirmation,
+    responses(
+        (status = 200, description = "Código nuevo; el anterior deja de valer", body = RecoveryCodeResponse),
+        (status = 400, description = "La contraseña actual no es correcta", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 409, description = "La cuenta entra con Google", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn renew_recovery_code(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<
+    (
+        [(header::HeaderName, &'static str); 1],
+        Json<RecoveryCodeResponse>,
+    ),
+    ApiError,
+> {
+    let token = bearer_token(&headers)?;
+    let request = parse_json(&headers, &body).and_then(PasswordConfirmation::parse);
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Password, client_host(peer, client))?;
+    let response = recovery_service::renew_code(&state.pool, &state.jwt, token, request).await?;
+    Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
+}
+
+// ── Descargar los datos y borrar la cuenta (RF-7 y RF-9) ─────────────────────
+
+#[utoipa::path(
+    get, path = "/api/v1/users/me/export", tag = "users",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Todos los datos de la cuenta", body = Object),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn export_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let data =
+        account_data_service::export(&state.pool, &state.jwt, bearer_token(&headers)?).await?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"glyphlog-datos.json\"",
+            ),
+            (header::CACHE_CONTROL, NO_STORE),
+        ],
+        data,
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/users/me", tag = "users",
+    security(("bearer" = [])),
+    request_body = AccountDeletion,
+    responses(
+        (status = 204, description = "Cuenta y datos eliminados"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Falta la confirmación", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn delete_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<(HeaderMap, StatusCode), ApiError> {
+    let token = bearer_token(&headers)?;
+    let confirmed = parse_json(&headers, &body).and_then(|body| AccountDeletion::check(&body));
+    account_data_service::delete(
+        &state.pool,
+        &state.jwt,
+        token,
+        confirmed,
+        state.simkl.clone(),
+    )
+    .await?;
+    let mut cookies = HeaderMap::new();
+    cookies.append(header::SET_COOKIE, cleared_cookie(&state)?);
+    Ok((cookies, StatusCode::NO_CONTENT))
 }
 
 fn refresh_cookie(state: &AppState, token: &str) -> Result<HeaderValue, ApiError> {

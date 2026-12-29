@@ -26,6 +26,9 @@ mod details;
 #[path = "http_account_tests.rs"]
 mod account;
 
+#[path = "http_credentials_tests.rs"]
+mod credentials;
+
 #[path = "http_ai_tests.rs"]
 mod ai;
 
@@ -234,6 +237,16 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::GET, &format!("{entry}/progress/history"), Web),
         route(Method::GET, "/api/v1/users/me", Assistant),
         route(Method::PATCH, "/api/v1/users/me", Web),
+        route(Method::DELETE, "/api/v1/users/me", Web),
+        route(Method::GET, "/api/v1/users/me/export", Web),
+        route(Method::PUT, "/api/v1/users/me/password", Web),
+        route(Method::POST, "/api/v1/users/me/recovery-code", Web),
+        route(Method::GET, "/api/v1/auth/sessions", Web),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/auth/sessions/{SOME_ID}"),
+            Web,
+        ),
         route(Method::POST, "/api/v1/users/me/avatar", Web),
         route(Method::DELETE, "/api/v1/users/me/avatar", Web),
         route(Method::GET, "/api/v1/stats/overview", AnyDevice),

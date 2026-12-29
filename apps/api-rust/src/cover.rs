@@ -1,6 +1,10 @@
 //! Validación y almacenamiento de portadas en el formato compartido con FastAPI.
 
-use std::{fs, io, path::PathBuf};
+use std::{
+    ffi::OsStr,
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 use axum::body::Bytes;
 use sqlx::PgPool;
@@ -74,6 +78,19 @@ impl Drop for PendingCover {
         if let Some(path) = &self.file {
             let _ = fs::remove_file(path);
         }
+    }
+}
+
+/// Borra una portada subida a partir de la URL guardada en la entrada.
+pub(crate) async fn remove(url: &str) -> Result<(), ApiError> {
+    // La URL es texto del usuario: solo vale un nombre de archivo dentro de la carpeta.
+    let name = url
+        .strip_prefix(&format!("/{DIRECTORY}/"))
+        .filter(|name| Path::new(name).file_name() == Some(OsStr::new(name)))
+        .ok_or(ApiError::Internal)?;
+    match tokio::fs::remove_file(Path::new(DIRECTORY).join(name)).await {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(ApiError::Internal),
+        _ => Ok(()),
     }
 }
 

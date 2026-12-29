@@ -141,6 +141,18 @@ pub(crate) async fn list(
     .await
 }
 
+/// Revoca todos los dispositivos y asistentes, también los códigos sin activar.
+pub(crate) async fn revoke_all(db: &mut PgConnection, user: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE device_tokens SET is_revoked = TRUE, updated_at = now()
+         WHERE user_id = $1 AND is_revoked IS FALSE",
+    )
+    .bind(user)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub(crate) async fn revoke(
     db: &mut PgConnection,
     id: Uuid,

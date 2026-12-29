@@ -28,7 +28,7 @@ impl JwtVerifier {
         }
     }
 
-    fn verify(&self, token: &str) -> Result<Uuid, ApiError> {
+    fn verify(&self, token: &str) -> Result<WebSession, ApiError> {
         let invalid = || ApiError::Unauthorized("Token inválido");
         let decoded =
             decode::<Value>(token, &self.key, &self.rules).map_err(|error| match error.kind() {
@@ -58,13 +58,33 @@ impl JwtVerifier {
         if subject.is_empty() {
             return Err(ApiError::Unauthorized("Token inválido: falta el subject"));
         }
-        Uuid::parse_str(subject)
-            .map_err(|_| ApiError::Unauthorized("Token inválido: subject no es un UUID válido"))
+        let user_id = Uuid::parse_str(subject)
+            .map_err(|_| ApiError::Unauthorized("Token inválido: subject no es un UUID válido"))?;
+        let session_id = claims
+            .get("sid")
+            .map(|id| {
+                id.as_str()
+                    .and_then(|id| Uuid::parse_str(id).ok())
+                    .ok_or_else(invalid)
+            })
+            .transpose()?;
+        Ok(WebSession {
+            user_id,
+            session_id,
+        })
     }
 }
 
 fn claim_time(value: &Value) -> Option<i64> {
     value.as_i64().or_else(|| value.as_str()?.parse().ok())
+}
+
+/// De quién es el token y de qué sesión salió (`sid`, la familia de `auth_sessions`).
+/// Los emitidos antes de que existiera `sid` no la llevan y caducan solos en una hora.
+#[derive(Debug)]
+pub(crate) struct WebSession {
+    pub(crate) user_id: Uuid,
+    pub(crate) session_id: Option<Uuid>,
 }
 
 pub(crate) struct AuthenticatedUser {
@@ -102,9 +122,23 @@ pub(crate) async fn authenticate_jwt(
     jwt: &JwtVerifier,
     token: &str,
 ) -> Result<Uuid, ApiError> {
-    let id = jwt.verify(token)?;
-    assert_user_exists(db, id).await?;
-    Ok(id)
+    Ok(authenticate_session(db, jwt, token).await?.user_id)
+}
+
+/// Un JWT vale hasta que caduca, así que por sí solo seguiría sirviendo una hora
+/// después de cerrar la sesión. Por eso se mira también que la sesión siga abierta.
+pub(crate) async fn authenticate_session(
+    db: &mut PgConnection,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<WebSession, ApiError> {
+    let session = jwt.verify(token)?;
+    assert_user_exists(db, session.user_id).await?;
+    if auth_repository::session_open(db, session.user_id, session.session_id).await? {
+        Ok(session)
+    } else {
+        Err(ApiError::Unauthorized("La sesión está cerrada"))
+    }
 }
 
 async fn authenticate_device(
@@ -228,7 +262,7 @@ mod tests {
         let user = Uuid::nil();
         let claims = json!({"sub": user, "exp": Utc::now().timestamp() + 60});
         let valid = encode(&header, &claims, &key).unwrap();
-        assert_eq!(verifier.verify(&valid).unwrap(), user);
+        assert_eq!(verifier.verify(&valid).unwrap().user_id, user);
         let claims = json!({"sub": user, "exp": Utc::now().timestamp() - 60});
         let expired = encode(&header, &claims, &key).unwrap();
         assert!(matches!(
@@ -253,7 +287,7 @@ mod tests {
 
         for claims in [json!({"sub": user}), json!({"sub": user, "iat": now - 60})] {
             let token = encode(&header, &claims, &key).unwrap();
-            assert_eq!(verifier.verify(&token).unwrap(), user);
+            assert_eq!(verifier.verify(&token).unwrap().user_id, user);
         }
 
         for issued_at in [json!(now + 60), json!("invalid timestamp")] {

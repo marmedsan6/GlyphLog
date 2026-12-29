@@ -15,6 +15,8 @@ pub(crate) enum Route {
     Register,
     Login,
     Google,
+    Recover,
+    Password,
     Simkl,
 }
 
@@ -66,7 +68,7 @@ impl RateLimiter {
     fn check_at(&self, route: Route, client: &ClientHost, now: Instant) -> Result<(), ApiError> {
         let limits = match route {
             Route::Register | Route::Simkl => &self.register,
-            Route::Login | Route::Google => &self.login,
+            Route::Login | Route::Google | Route::Recover | Route::Password => &self.login,
         };
         let mut windows = self.windows.lock().map_err(|_| ApiError::Internal)?;
         if now.duration_since(windows.last_cleanup) >= Duration::from_secs(60) {

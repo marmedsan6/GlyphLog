@@ -38,6 +38,89 @@ impl Credentials {
     }
 }
 
+/// Recuperar la cuenta con el código, sin sesión.
+#[derive(utoipa::ToSchema)]
+pub(crate) struct RecoverRequest {
+    #[schema(format = Email)]
+    pub(crate) email: String,
+    /// Se aceptan minúsculas, espacios y guiones.
+    #[schema(rename = "recovery_code")]
+    pub(crate) code: String,
+    #[schema(min_length = 8, max_length = 128)]
+    pub(crate) new_password: String,
+}
+
+impl RecoverRequest {
+    pub(crate) fn parse(value: Value) -> Result<Self, ApiError> {
+        let fields = body_object(&value)?;
+        // Un correo mal escrito no puede tener cuenta: sigue adelante y recibe la misma
+        // respuesta que cualquier otro que no coincida.
+        let email = field(fields, "email")
+            .map(|email| normalize_email(email).unwrap_or_else(|| email.to_owned()));
+        let (email, code) = combine(email, field(fields, "recovery_code"))?;
+        Ok(Self {
+            email,
+            code: code.to_owned(),
+            new_password: new_password(fields)?,
+        })
+    }
+}
+
+#[derive(utoipa::ToSchema)]
+pub(crate) struct PasswordChange {
+    pub(crate) current_password: String,
+    #[schema(min_length = 8, max_length = 128)]
+    pub(crate) new_password: String,
+}
+
+impl PasswordChange {
+    pub(crate) fn parse(value: Value) -> Result<Self, ApiError> {
+        Ok(Self {
+            new_password: new_password(body_object(&value)?)?,
+            current_password: PasswordConfirmation::parse(value)?.current_password,
+        })
+    }
+}
+
+#[derive(utoipa::ToSchema)]
+pub(crate) struct PasswordConfirmation {
+    pub(crate) current_password: String,
+}
+
+impl PasswordConfirmation {
+    pub(crate) fn parse(value: Value) -> Result<Self, ApiError> {
+        let current_password = field(body_object(&value)?, "current_password")
+            .map_err(|detail| ApiError::Invalid(detail.into()))?
+            .to_owned();
+        Ok(Self { current_password })
+    }
+}
+
+/// Lo que hay que escribir para borrar la cuenta.
+#[derive(utoipa::ToSchema)]
+pub(crate) struct AccountDeletion {
+    #[schema(pattern = "^BORRAR$")]
+    #[allow(dead_code)]
+    confirmation: String,
+}
+
+impl AccountDeletion {
+    pub(crate) fn check(value: &Value) -> Result<(), ApiError> {
+        match field(body_object(value)?, "confirmation") {
+            Ok("BORRAR") => Ok(()),
+            _ => Err(ApiError::Invalid(
+                "Escribe BORRAR para confirmar que quieres eliminar la cuenta".into(),
+            )),
+        }
+    }
+}
+
+fn new_password(fields: &Map<String, Value>) -> Result<String, ApiError> {
+    field(fields, "new_password")
+        .and_then(|password| validate_password(password).map(|()| password.to_owned()))
+        .map_err(|detail| ApiError::Invalid(detail.into()))
+}
+
 #[derive(utoipa::ToSchema)]
 #[schema(as = ActivateDeviceRequest)]
 pub(crate) struct Activation {

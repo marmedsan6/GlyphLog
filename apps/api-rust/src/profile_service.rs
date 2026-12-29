@@ -27,6 +27,9 @@ pub(crate) struct ProfileResponse {
     avatar_url: String,
     #[schema(required)]
     bio: Option<String>,
+    /// Las cuentas de Google no tienen contraseña ni código de recuperación.
+    has_password: bool,
+    has_recovery_code: bool,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -115,6 +118,8 @@ impl Profile {
             email: self.email,
             username: self.username,
             bio: self.bio,
+            has_password: self.has_password,
+            has_recovery_code: self.has_recovery_code,
         }
     }
 }
