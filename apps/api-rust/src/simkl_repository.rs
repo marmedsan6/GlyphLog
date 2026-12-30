@@ -272,7 +272,7 @@ pub(crate) async fn entries(db: &mut PgConnection, user: Uuid, lock: bool) -> Re
     .await?)
 }
 
-/// Vacío si mientras tanto apareció otra entrada con el mismo título, que es único.
+/// Vacío si mientras tanto apareció otra entrada de la misma obra, que es única.
 pub(crate) async fn create(
     db: &mut PgConnection,
     user: Uuid,

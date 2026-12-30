@@ -104,7 +104,7 @@ async fn mentions_are_marked_against_the_own_collection_and_invalid_ones_dropped
                 mention("Elden Ring", "game", "positive"),
                 mention("Monster", "anime", "mixed"),
                 mention("Berserk", "manga", "negative"),
-                mention("Tipo raro", "movie", "positive"),
+                mention("Tipo raro", "podcast", "positive"),
                 mention("Opinión rara", "game", "meh"),
                 incomplete,
             ])
@@ -166,7 +166,7 @@ async fn channels_without_videos_skip_the_model_and_broken_answers_fail() {
         .unwrap_or_else(|error| panic!("{error:?}"));
     assert_eq!(
         response.chat_text(),
-        "No encontré menciones de anime/manga/videojuegos en esos canales."
+        "No encontré menciones de anime, manga, videojuegos, series ni películas en esos canales."
     );
     let body = serde_json::to_value(&response).unwrap();
     assert_eq!(body["suggestions"], json!([]));

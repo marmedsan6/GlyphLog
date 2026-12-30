@@ -370,7 +370,7 @@ async fn new_entries_are_batched_and_a_bad_item_does_not_block_the_rest() {
 async fn repeated_titles_and_airing_totals_do_not_break_the_import() {
     let (s, p, u, f) = fixture().await;
     connect(&s, &p, u, &f).await;
-    // Misma obra en nombre, otro id: el título es único por persona.
+    // Mismo nombre, otra obra: la importación los distingue por el año.
     let known = entry(&p, u, "90").await;
     sqlx::query("UPDATE entries SET title='Repetido' WHERE id=$1")
         .bind(known)
@@ -386,13 +386,8 @@ async fn repeated_titles_and_airing_totals_do_not_break_the_import() {
     let view = serde_json::to_value(s.preview(&p, u).await.unwrap()).unwrap();
     assert_eq!(view["created"][0]["title"], "Repetido (2020)");
     assert_eq!(view["skipped"].as_array().unwrap().len(), 1);
-    // Aparece otra entrada con ese título entre la vista previa y la confirmación.
-    let late = entry(&p, u, "93").await;
-    sqlx::query("UPDATE entries SET title='Repetido (2020)' WHERE id=$1")
-        .bind(late)
-        .execute(&p)
-        .await
-        .unwrap();
+    // Alguien añade esa obra entre la vista previa y la confirmación.
+    entry(&p, u, "91").await;
     let result = s.import(&p, u, import_input()).await.unwrap();
     assert_eq!(
         serde_json::to_value(result).unwrap(),

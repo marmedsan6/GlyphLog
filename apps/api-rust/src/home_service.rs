@@ -484,7 +484,7 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(&weeks[7]).unwrap(),
-            json!({"week_start": "2026-12-14", "episodes": 3.0, "chapters": 10.0, "hours": 2.5})
+            json!({"week_start": "2026-12-14", "episodes": 3.0, "chapters": 10.0, "hours": 2.5, "movies": 0.0})
         );
     }
 
@@ -632,6 +632,7 @@ mod tests {
                 "type": "anime",
                 "cover_image": null,
                 "season": "fall",
+                "seasons": null,
                 "year": 2026,
                 "current_progress": 10.0,
                 "progress_total": 12.0,

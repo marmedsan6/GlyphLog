@@ -190,7 +190,10 @@ async fn stats_summarize_only_the_own_collection() {
     assert_eq!(empty["completion_rate"], 0.0);
     assert_eq!(empty["current_streak_days"], 0);
     assert_eq!(empty["entries_by_month"], json!([]));
-    assert_eq!(empty["by_type"], json!({"anime": 0, "manga": 0, "game": 0}));
+    assert_eq!(
+        empty["by_type"],
+        json!({"anime": 0, "manga": 0, "game": 0, "series": 0, "movie": 0})
+    );
 
     // Datos de otro usuario que no deben contar.
     let other = api.session().await;
@@ -228,7 +231,10 @@ async fn stats_summarize_only_the_own_collection() {
     let (status, stats) = api.get(path, &user.token).await;
     assert_eq!(status, StatusCode::OK, "{stats}");
     assert_eq!(stats["total_entries"], 4);
-    assert_eq!(stats["by_type"], json!({"anime": 2, "manga": 1, "game": 1}));
+    assert_eq!(
+        stats["by_type"],
+        json!({"anime": 2, "manga": 1, "game": 1, "series": 0, "movie": 0})
+    );
     assert_eq!(
         stats["by_status"],
         json!({"watching": 1, "completed": 2, "on_hold": 0, "dropped": 0, "plan_to_watch": 1})
@@ -237,12 +243,12 @@ async fn stats_summarize_only_the_own_collection() {
     assert!((average - 23.5 / 3.0).abs() < 1e-9, "{average}");
     assert_eq!(
         stats["avg_rating_by_type"],
-        json!({"anime": 6.75, "manga": 10.0, "game": 0.0})
+        json!({"anime": 6.75, "manga": 10.0, "game": 0.0, "series": 0.0, "movie": 0.0})
     );
     assert_eq!(stats["completion_rate"], 50.0);
     assert_eq!(
         stats["completion_rate_by_type"],
-        json!({"anime": 50.0, "manga": 0.0, "game": 100.0})
+        json!({"anime": 50.0, "manga": 0.0, "game": 100.0, "series": 0.0, "movie": 0.0})
     );
     // 5,5 redondea a 6 y las diez notas posibles aparecen siempre.
     assert_eq!(

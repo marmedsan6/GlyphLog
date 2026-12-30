@@ -286,6 +286,8 @@ pub(crate) struct EntryListItem {
     #[schema(required)]
     pub(crate) rating: Option<Decimal>,
     #[schema(required)]
+    pub(crate) year: Option<i32>,
+    #[schema(required)]
     cover_image: Option<String>,
     #[schema(required, value_type = Option<Vec<String>>)]
     genres: Option<Json<Vec<String>>>,
@@ -307,7 +309,7 @@ pub(crate) struct EntryListItem {
     /// tipos y en una serie sin estructura conocida.
     #[serde(serialize_with = "serialize_seasons")]
     #[schema(required, value_type = Option<Vec<SeasonProgress>>)]
-    seasons: Option<Json<Vec<WorkSeason>>>,
+    pub(crate) seasons: Option<Json<Vec<WorkSeason>>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -386,7 +388,7 @@ pub(crate) async fn list_owned(
         SortOrder::Descending => " DESC",
     };
     let mut query = QueryBuilder::new(
-        "SELECT id, title, type, status, rating, cover_image,
+        "SELECT id, title, type, status, rating, year, cover_image,
             NULLIF(genres::jsonb, 'null'::jsonb) AS genres, progress_unit, progress_total,
             current_progress, created_at, updated_at, release_status::text,
             (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
@@ -534,26 +536,32 @@ pub(crate) async fn insert_entry_with_id(
 pub(crate) async fn import_titles(
     pool: &PgPool,
     user_id: Uuid,
-) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT title FROM entries WHERE user_id = $1")
+) -> Result<Vec<(String, EntryType, Option<i32>)>, sqlx::Error> {
+    sqlx::query_as("SELECT title, type, year FROM entries WHERE user_id = $1")
         .bind(user_id)
         .fetch_all(pool)
         .await
 }
 
-pub(crate) async fn import_title_count(
+/// Lo importado no trae la obra del catálogo: es la misma si coinciden título, tipo y año, y
+/// un año que falta cuenta como el mismo.
+pub(crate) async fn import_exists(
     db: &mut PgConnection,
     user_id: Uuid,
     normalized_title: &str,
-) -> Result<i64, sqlx::Error> {
-    // Dos coincidencias bastan para reproducir scalar_one_or_none del repositorio Python.
+    kind: EntryType,
+    year: Option<i32>,
+) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT count(*) FROM (
-            SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 LIMIT 2
-         ) AS matching",
+        "SELECT EXISTS (
+            SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 AND type = $3
+            AND (year IS NULL OR $4 IS NULL OR year = $4)
+         )",
     )
     .bind(user_id)
     .bind(normalized_title)
+    .bind(kind)
+    .bind(year)
     .fetch_one(db)
     .await
 }

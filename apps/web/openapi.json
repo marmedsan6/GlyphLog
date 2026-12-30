@@ -5905,6 +5905,7 @@
           "type",
           "status",
           "rating",
+          "year",
           "cover_image",
           "genres",
           "progress_unit",
@@ -6002,6 +6003,13 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
           }
         }
       },

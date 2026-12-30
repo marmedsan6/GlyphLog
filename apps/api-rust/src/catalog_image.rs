@@ -126,3 +126,74 @@ impl CatalogImages {
         tokio::fs::rename(&partial, path).await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    use axum::{Router, http::Uri, response::IntoResponse};
+
+    use super::*;
+    use crate::support_tests::serve;
+
+    const WEBP: &[u8] = b"RIFF\x04\0\0\0WEBPVP8 ";
+
+    async fn images(hits: Arc<AtomicUsize>) -> CatalogImages {
+        let app = Router::new().fallback(move |uri: Uri| {
+            hits.fetch_add(1, Ordering::Relaxed);
+            async move {
+                match uri.path() {
+                    "/movies/1/medium/poster.webp" => WEBP.into_response(),
+                    "/movies/2/medium/poster.webp" => "<script>".into_response(),
+                    _ => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+        });
+        CatalogImages {
+            base_url: serve(app).await,
+            signer: ImageSigner::new("secreto"),
+            directory: std::env::temp_dir().join(format!("glyphlog-{}", uuid::Uuid::new_v4())),
+        }
+    }
+
+    #[tokio::test]
+    async fn only_signed_images_are_fetched_and_only_once() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let images = images(hits.clone()).await;
+        let sign = |group: &str, id: u64| images.signer.signature(group, id, "poster");
+
+        let good = sign("movies", 1);
+        for _ in 0..2 {
+            let image = images.load("movies", "1", &good, "poster.webp").await;
+            assert_eq!(image.unwrap(), WEBP);
+        }
+        assert_eq!(hits.load(Ordering::Relaxed), 1, "la segunda sale del disco");
+
+        // La firma de otra obra, de otro grupo o de otra imagen no vale.
+        for (group, id, signature, file) in [
+            ("movies", "2", good.as_str(), "poster.webp"),
+            ("shows", "1", &good, "poster.webp"),
+            ("movies", "1", &good, "fanart.webp"),
+            ("movies", "1", "", "poster.webp"),
+            ("..", "1", &good, "poster.webp"),
+            ("movies", "../1", &good, "poster.webp"),
+            ("movies", "1", &good, "poster.html"),
+        ] {
+            let refused = images.load(group, id, signature, file).await;
+            assert!(matches!(refused, Err(ApiError::Missing(_))), "{group}/{id}");
+        }
+        assert_eq!(hits.load(Ordering::Relaxed), 1, "nada de eso llega a Trakt");
+
+        // Lo que no es una imagen no se sirve ni se guarda.
+        let (second, third) = (sign("movies", 2), sign("movies", 3));
+        let fake = images.load("movies", "2", &second, "poster.webp");
+        assert!(matches!(fake.await, Err(ApiError::Unavailable(_))));
+        let missing = images.load("movies", "3", &third, "poster.webp");
+        assert!(matches!(missing.await, Err(ApiError::Missing(_))));
+        assert_eq!(std::fs::read_dir(&images.directory).unwrap().count(), 1);
+        std::fs::remove_dir_all(&images.directory).unwrap();
+    }
+}

@@ -61,7 +61,7 @@ pub(crate) struct Candidate {
     seen: Option<(Uuid, SimklState)>,
 }
 impl Candidate {
-    /// El título es único por persona y tipo, y AniList repite alguno entre temporadas.
+    /// AniList repite algún título entre temporadas: con el año se distinguen en la biblioteca.
     fn claim_title(&mut self, taken: &mut HashSet<String>) -> bool {
         if taken.insert(self.item.title.clone()) {
             return true;

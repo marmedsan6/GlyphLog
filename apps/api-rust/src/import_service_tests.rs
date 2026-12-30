@@ -184,3 +184,59 @@ async fn saving_an_import_keeps_existing_entries_and_reports_the_bad_ones() {
         "la existente no se sobrescribe"
     );
 }
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn movies_and_series_are_told_apart_by_type_and_year() {
+    let db = database().await;
+    let user = new_user(&db).await;
+    let row = |title: &str, kind: &str, status: &str, year: Option<i32>| {
+        json!({"title": title, "type": kind, "status": status, "year": year,
+               "progress_total": 2.5, "confidence": 1})
+    };
+    let mut fargo = row("Fargo", "series", "completed", Some(2014));
+    fargo["progress_total"] = json!(51);
+    let entries = execute_request(json!({"entries": [
+        row("Dune", "movie", "completed", Some(1984)),
+        row("Dune", "movie", "watching", Some(2021)),
+        row("DUNE", "movie", "completed", Some(1984)),
+        // Sin año puede ser cualquiera de las dos: no se duplica.
+        row("Dune", "movie", "completed", None),
+        row("Fargo", "movie", "dropped", Some(1996)),
+        fargo,
+    ]}))
+    .unwrap();
+
+    let response = execute(
+        &mut db.acquire().await.unwrap(),
+        &catalog().await,
+        user,
+        entries,
+    )
+    .await;
+
+    let errors: Vec<_> = response.errors.iter().map(|error| &error.error).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!((response.created, response.skipped), (4, 2));
+    let rows: Vec<(String, i32, String, i32, i32)> = sqlx::query_as(
+        "SELECT title, year, status::text, current_progress::int, progress_total::int
+         FROM entries WHERE user_id = $1 ORDER BY title, year",
+    )
+    .bind(user)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let row = |title: &str, year, status: &str, current, total| {
+        (title.to_owned(), year, status.to_owned(), current, total)
+    };
+    assert_eq!(
+        rows,
+        [
+            row("Dune", 1984, "completed", 1, 1),
+            // Una película no se queda a medias: pasa a pendiente.
+            row("Dune", 2021, "plan_to_watch", 0, 1),
+            row("Fargo", 1996, "dropped", 0, 1),
+            row("Fargo", 2014, "completed", 0, 51),
+        ]
+    );
+}

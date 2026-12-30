@@ -18,7 +18,8 @@ use crate::{
     llm::{JsonLlm, LlmError},
 };
 
-const SYSTEM: &str = "You are a recommendation engine for anime/manga/videogames.";
+const SYSTEM: &str =
+    "You are a recommendation engine for anime, manga, videogames, TV series and movies.";
 const INVALID_TYPE: &str = "Input should be 'anime', 'manga', 'game', 'series' or 'movie'";
 const INTERNAL: &str = "Error interno al generar recomendaciones";
 pub(crate) const UNEXPECTED: &str =
@@ -382,10 +383,11 @@ PATTERNS:
 
 Recommend {limit} titles the user hasn't watched/read/played yet.
 Prioritize titles similar to their highest-rated entries and matching their favorite genres.
+Unless a type is required above, recommend only the types that appear in the collection.
 
 For each recommendation, provide:
 - title (string)
-- type (anime | manga | game)
+- type (anime | manga | game | series | movie). Japanese animation is anime, films included
 - match_percentage (0-100, based on similarity to their taste)
 - reason (string, explain WHY this matches their taste, reference specific titles they rated high)
 - genres (array of strings)

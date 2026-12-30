@@ -1151,6 +1151,8 @@ export interface components {
             type: components["schemas"]["EntryType"];
             /** Format: date-time */
             updated_at: string;
+            /** Format: int32 */
+            year: number | null;
         };
         EntryMultipart: components["schemas"]["EntryFields"] & {
             /**

@@ -288,6 +288,11 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9]);
+        // Sin series ni películas, las tres de la etapa 5 se bajan sin condiciones.
+        for _ in 0..3 {
+            success(command(url, "--migrate-revert").output().unwrap());
+        }
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
         success(command(url, "--migrate-revert").output().unwrap());
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5]);
@@ -334,11 +339,13 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
                 '[\"Drama\"]', v.season, 2023, 28, 17, v.release, v.source, v.external_id
             FROM users u, (VALUES
                 ('Frieren', 'anime', 'https://s4.anilist.co/f.jpg', 'fall', 'ongoing', 'anilist', '1'),
-                ('Corregida', 'anime', '/uploads/covers/a.png', 'spring', 'ongoing', 'anilist', '1'),
-                ('Hades', 'game', 'https://images.igdb.com/h.jpg', NULL, NULL, 'igdb', '1')
+                ('Corregida', 'anime', '/uploads/covers/a.png', 'spring', 'ongoing', 'anilist', '2'),
+                ('Hades', 'game', 'https://images.igdb.com/h.jpg', NULL, NULL, 'igdb', '1'),
+                ('Serie', 'series', '/api/v1/external/images/shows/1/ab/poster.webp', NULL, 'ongoing', 'trakt', '1')
             ) AS v(title, type, cover, season, release, source, external_id);
             INSERT INTO works (source, external_id, data) VALUES
-                ('anilist', '1', '{\"season\": \"fall\"}'), ('simkl', '1', '{}'), ('igdb', '1', '{}')",
+                ('anilist', '1', '{\"season\": \"fall\"}'), ('anilist', '2', '{\"season\": \"fall\"}'), ('simkl', '1', '{}'), ('igdb', '1', '{}'),
+                ('trakt_show', '1', '{}'), ('trakt_film', '1', '{}'), ('simkl_show', '1', '{}')",
         )
         .await
         .unwrap();
@@ -349,6 +356,7 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
         };
         assert!(!purge("otra").output().unwrap().status.success());
         success(purge("anilist").output().unwrap());
+        success(purge("trakt").output().unwrap());
 
         type Row = (String, Option<String>, Option<String>, bool, bool);
         let rows: Vec<Row> = sqlx::query_as(
@@ -368,13 +376,58 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
                 row("Corregida", Some("/uploads/covers/a.png"), Some("spring"), true),
                 row("Frieren", None, None, true),
                 row("Hades", Some("https://images.igdb.com/h.jpg"), None, false),
+                row("Serie", None, None, true),
             ]
         );
         let left: Vec<String> = sqlx::query_scalar("SELECT source::text FROM works ORDER BY 1")
             .fetch_all(&mut *db)
             .await
             .unwrap();
-        assert_eq!(left, ["igdb", "simkl"]);
+        assert_eq!(left, ["igdb", "simkl", "simkl_show"]);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        success(command(url, "--migrate-revert").output().unwrap());
+        db.execute(
+            "INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'dup@example.invalid');
+            INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
+            SELECT gen_random_uuid(), id, title, 'anime', 'watching', 'anilist', '1'
+            FROM users, (VALUES ('Frieren'), ('Sousou no Frieren')) AS v(title)",
+        )
+        .await
+        .unwrap();
+        // La persona decide cuál se queda: la migración para y las nombra.
+        rejected(url, "--migrate", "Sousou no Frieren");
+        let left: i64 = sqlx::query_scalar("SELECT count(*) FROM entries")
+            .fetch_one(&mut *db)
+            .await
+            .unwrap();
+        assert_eq!(left, 2);
+
+        db.execute("DELETE FROM entries WHERE title = 'Frieren'")
+            .await
+            .unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        db.execute(
+            "INSERT INTO entries (id, user_id, title, type, status)
+            SELECT gen_random_uuid(), id, 'Breaking Bad', 'series', 'watching' FROM users",
+        )
+        .await
+        .unwrap();
+        success(command(url, "--migrate-revert").output().unwrap());
+        success(command(url, "--migrate-revert").output().unwrap());
+        rejected(url, "--migrate-revert", "Hay series o películas guardadas");
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM entries WHERE type = 'series'")
+            .fetch_one(db)
+            .await
+            .unwrap();
+        assert_eq!(kept, 1);
     })
     .await;
 }
