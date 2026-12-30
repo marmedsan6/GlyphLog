@@ -137,7 +137,7 @@ pub(crate) struct RelatedWork {
     pub(crate) progress_total: Option<u32>,
 }
 
-/// `EntryType` solo se serializa en las respuestas; aquí hace falta también leerlo del JSON.
+/// Tipo de una obra tal como se guarda en `works`.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum WorkKind {

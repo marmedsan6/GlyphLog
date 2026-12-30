@@ -1,6 +1,10 @@
 use super::*;
+use crate::{
+    details_service,
+    work::{DetailSource, Work, WorkSeason},
+};
 use EntryStatus::*;
-use futures_util::{StreamExt, stream};
+use futures_util::{StreamExt, future::join_all, stream};
 use std::time::Instant;
 
 const HISTORY: &str = "history?skip_auto_watching=yes";
@@ -13,22 +17,73 @@ struct Step<'a> {
     sent: SimklState,
 }
 
-fn episodes(from: i32, to: i32) -> Vec<Value> {
-    (from + 1..=to)
-        .map(|number| json!({"number":number}))
-        .collect()
+/// Una entrada pendiente y cómo la conoce Simkl.
+struct Outgoing<'a> {
+    entry: &'a db::Pending,
+    /// Vacío si la obra no tiene ningún id que Simkl entienda.
+    ids: Value,
+    /// Aquí los episodios de una serie se cuentan seguidos; en Simkl, por temporadas.
+    seasons: Vec<WorkSeason>,
 }
 
-// Sin episodios, Simkl elimina la obra completa de la biblioteca.
-fn removal(id: i64, from: i32, to: i32) -> Option<Value> {
-    (from > to && to >= 0).then(|| json!({"ids":{"anilist":id},"episodes":episodes(to,from)}))
+impl Outgoing<'_> {
+    /// Añade a `payload` los episodios que van después de `from` y hasta `to`. `false` si no
+    /// se conoce ninguno: una temporada que Trakt todavía no tiene.
+    fn add_episodes(&self, payload: &mut Value, from: i32, to: i32) -> bool {
+        let numbers = |from: i32, to: i32| -> Vec<Value> {
+            (from + 1..=to)
+                .map(|number| json!({"number":number}))
+                .collect()
+        };
+        if self.entry.r#type != EntryType::Series {
+            payload["episodes"] = json!(numbers(from, to));
+            return from < to;
+        }
+        let mut before = 0;
+        let mut seasons = Vec::new();
+        for season in &self.seasons {
+            let episodes = season.episodes as i32;
+            let watched = numbers((from - before).max(0), (to - before).min(episodes));
+            if !watched.is_empty() {
+                seasons.push(json!({"number":season.number,"episodes":watched}));
+            }
+            before += episodes;
+        }
+        let found = !seasons.is_empty();
+        payload["seasons"] = json!(seasons);
+        // Trakt reparte las temporadas como TMDB; Simkl, por defecto, como TVDB.
+        payload["use_tmdb_seasons"] = json!(true);
+        found
+    }
+
+    /// Episodios vistos que no están en ninguna temporada conocida.
+    fn has_unknown_episodes(&self) -> bool {
+        let known: i32 = self
+            .seasons
+            .iter()
+            .map(|season| season.episodes as i32)
+            .sum();
+        self.entry.r#type == EntryType::Series
+            && self.entry.state.progress.unwrap_or_default() > known
+    }
+
+    // Sin episodios, Simkl elimina la obra completa de la biblioteca.
+    fn removal(&self, from: i32, to: i32) -> Option<Value> {
+        let mut payload = json!({"ids":self.ids});
+        (self.entry.r#type != EntryType::Movie
+            && to >= 0
+            && self.add_episodes(&mut payload, to, from))
+        .then_some(payload)
+    }
 }
 
-fn steps(e: &db::Pending) -> Vec<Step<'_>> {
+fn steps<'a>(out: &Outgoing<'a>) -> Vec<Step<'a>> {
+    let e = out.entry;
+    let ids = &out.ids;
     let mut actions = vec![];
-    let Ok(id) = e.external_id.parse::<i64>() else {
+    if ids.is_null() {
         return actions;
-    };
+    }
     let mut current = e.state;
     let before = e.old_progress.unwrap_or_default();
     // Guardar también los avances parciales permite continuar en la siguiente pasada.
@@ -52,13 +107,12 @@ fn steps(e: &db::Pending) -> Vec<Step<'_>> {
         OnHold => "hold",
         Dropped => "dropped",
     };
-    let ids = json!({"anilist":id});
     let mut sent = SimklState {
         status: e.old_status.unwrap_or(current.status),
         progress: e.old_progress,
         rating: e.old_rating,
     };
-    if let Some(payload) = removal(id, before, after).filter(|_| corrects) {
+    if corrects && let Some(payload) = out.removal(before, after) {
         sent.progress = current.progress;
         actions.push(Step {
             entry: e,
@@ -67,11 +121,16 @@ fn steps(e: &db::Pending) -> Vec<Step<'_>> {
             sent,
         });
     }
-    if after > before || (current.status == Completed && e.old_status != Some(Completed)) {
-        let mut payload = json!({"ids":ids,"status":status,"watched_at":e.updated_at});
-        if after > before {
-            payload["episodes"] = json!(episodes(before, after));
-        }
+    let mut payload = json!({"ids":ids,"status":status,"watched_at":e.updated_at});
+    let advances = after > before
+        && e.r#type != EntryType::Movie
+        && out.add_episodes(&mut payload, before, after);
+    if !advances && let Some(payload) = payload.as_object_mut() {
+        // Completar una obra sin nombrar episodios los marca todos.
+        payload
+            .retain(|key, _| !matches!(key.as_str(), "episodes" | "seasons" | "use_tmdb_seasons"));
+    }
+    if advances || (current.status == Completed && e.old_status != Some(Completed)) {
         sent.status = current.status;
         sent.progress = current.progress;
         if let Some(rating) = current.rating
@@ -116,12 +175,30 @@ fn steps(e: &db::Pending) -> Vec<Step<'_>> {
 }
 
 /// Simkl responde 201 también a lo que no encuentra, y devuelve lo que se le envió.
-fn not_found(response: &Value, external_id: &str) -> bool {
-    ["shows", "anime", "episodes"]
+fn not_found(response: &Value, ids: &Value) -> bool {
+    let same = |item: &Value| match (&ids["imdb"], number(&ids["anilist"])) {
+        (Value::String(imdb), _) => item["ids"]["imdb"] == *imdb,
+        (_, id) => id.is_some() && number(&item["ids"]["anilist"]) == id,
+    };
+    ["shows", "movies", "anime", "episodes"]
         .iter()
         .filter_map(|kind| response["not_found"][kind].as_array())
         .flatten()
-        .any(|item| number(&item["ids"]["anilist"]) == external_id.parse().ok())
+        .any(same)
+}
+
+/// Simkl separa las películas de lo demás.
+fn body(group: &[&Step]) -> Value {
+    let (movies, shows): (Vec<&Step>, Vec<&Step>) = group
+        .iter()
+        .partition(|s| s.entry.r#type == EntryType::Movie);
+    let mut body = json!({});
+    for (kind, steps) in [("shows", shows), ("movies", movies)] {
+        if !steps.is_empty() {
+            body[kind] = json!(steps.iter().map(|s| &s.payload).collect::<Vec<_>>());
+        }
+    }
+    body
 }
 
 impl Simkl {
@@ -141,6 +218,39 @@ impl Simkl {
         }
         Ok(())
     }
+    /// Vacío si aún no se sabe cómo llama Simkl a la obra: se intenta en la siguiente pasada.
+    async fn outgoing<'a>(
+        &self,
+        pool: &PgPool,
+        entry: &'a db::Pending,
+    ) -> Result<Option<Outgoing<'a>>> {
+        let out = |ids, seasons| {
+            Ok(Some(Outgoing {
+                entry,
+                ids,
+                seasons,
+            }))
+        };
+        if entry.r#type == EntryType::Anime {
+            let id = entry.external_id.parse::<i64>();
+            return out(id.map_or(Value::Null, |id| json!({"anilist":id})), vec![]);
+        }
+        let row = details_service::load(
+            pool,
+            &self.catalog,
+            DetailSource::Trakt,
+            entry.r#type,
+            &entry.external_id,
+            Work::default(),
+        )
+        .await?;
+        let Some(row) = row else { return Ok(None) };
+        let imdb = row.work.imdb_id;
+        out(
+            imdb.map_or(Value::Null, |id| json!({"imdb":id})),
+            row.work.seasons,
+        )
+    }
     async fn send_batch(
         &self,
         pool: &PgPool,
@@ -150,11 +260,23 @@ impl Simkl {
     ) -> Result<()> {
         let mut actions = Vec::new();
         let mut settled = Vec::new();
-        for entry in entries {
-            let steps = steps(entry);
+        let mut unsent = HashSet::new();
+        let mut known = Vec::new();
+        // De ocho en ocho: cada obra que no esté al día son varias peticiones a Trakt.
+        for group in entries.chunks(8) {
+            known.extend(join_all(group.iter().map(|entry| self.outgoing(pool, entry))).await);
+        }
+        for out in known {
+            let Some(out) = out? else { continue };
+            let entry = out.entry;
+            let steps = steps(&out);
+            if out.ids.is_null() || out.has_unknown_episodes() {
+                unsent.insert(entry.id);
+            }
             if steps.is_empty() {
                 // Un reinicio no se envía: se anota para no volver a compararlo en cada pasada.
-                settled.push((entry.id, entry.external_id.as_str(), entry.state, false));
+                let external = entry.external_id.as_str();
+                settled.push((entry.id, external, entry.state, unsent.contains(&entry.id)));
             }
             actions.extend(steps);
         }
@@ -162,7 +284,6 @@ impl Simkl {
             db::checkpoint(pool, user, grant, &settled).await?;
         }
         let mut failed = HashSet::new();
-        let mut unsent = HashSet::new();
         for path in [REMOVE, HISTORY, "add-to-list", "ratings", "ratings/remove"] {
             let mut groups = Vec::new();
             let batch: Vec<_> = actions
@@ -172,15 +293,16 @@ impl Simkl {
             if !batch.is_empty() {
                 groups.push(batch.as_slice());
                 while let Some(group) = groups.pop() {
-                    let body = json!({"shows":group.iter().map(|s|&s.payload).collect::<Vec<_>>()});
-                    let result = self.sync(pool, user, grant, path, None, Some(&body)).await;
+                    let result = self
+                        .sync(pool, user, grant, path, None, Some(&body(group)))
+                        .await;
                     let permanent = match result {
                         Ok(response) => {
                             // Desmarcar un episodio que Simkl no tiene ya es lo que se quería.
                             if path != REMOVE && path != "ratings/remove" {
                                 let missing = group
                                     .iter()
-                                    .filter(|s| not_found(&response, &s.entry.external_id));
+                                    .filter(|s| not_found(&response, &s.payload["ids"]));
                                 unsent.extend(missing.map(|s| s.entry.id));
                             }
                             false
@@ -244,7 +366,7 @@ impl Simkl {
     }
 }
 pub async fn run_simkl(pool: PgPool) {
-    let Some(service) = Simkl::from_env() else {
+    let Some(service) = Simkl::from_env(Arc::new(ExternalSearchService::from_env())) else {
         return;
     };
     let mut backoff = HashMap::new();
@@ -255,13 +377,75 @@ pub async fn run_simkl(pool: PgPool) {
         }
     }
 }
+#[cfg(test)]
+fn outgoing_series(old: (EntryStatus, i32), new: (EntryStatus, i32)) -> db::Pending {
+    db::Pending {
+        id: Uuid::nil(),
+        r#type: EntryType::Series,
+        external_id: "1".into(),
+        updated_at: Utc::now(),
+        state: SimklState {
+            status: new.0,
+            progress: Some(new.1),
+            rating: None,
+        },
+        old_status: Some(old.0),
+        old_progress: Some(old.1),
+        old_rating: None,
+    }
+}
+#[cfg(test)]
+fn known(entry: &db::Pending) -> Outgoing<'_> {
+    let season = |number, episodes| WorkSeason {
+        number,
+        episodes,
+        pending: vec![],
+    };
+    Outgoing {
+        entry,
+        ids: json!({"imdb":"tt1"}),
+        seasons: vec![season(1, 3), season(2, 2)],
+    }
+}
 #[test]
 fn removal_always_names_episodes() {
-    assert!(removal(1, 2, 2).is_none());
-    assert!(removal(1, 1, 2).is_none());
-    assert!(removal(1, 0, -1).is_none());
+    let mut entry = outgoing_series((Watching, 0), (Watching, 0));
+    for (from, to) in [(2, 2), (1, 2), (0, -1), (9, 5)] {
+        assert!(known(&entry).removal(from, to).is_none(), "{from} {to}");
+    }
+    let removal = known(&entry).removal(4, 2).unwrap();
     assert_eq!(
-        removal(1, 2, 0).unwrap()["episodes"],
+        removal["seasons"],
+        json!([{"number":1,"episodes":[{"number":3}]},{"number":2,"episodes":[{"number":1}]}])
+    );
+    entry.r#type = EntryType::Movie;
+    assert!(known(&entry).removal(1, 0).is_none());
+    entry.r#type = EntryType::Anime;
+    assert!(known(&entry).removal(2, 2).is_none());
+    assert_eq!(
+        known(&entry).removal(2, 0).unwrap()["episodes"],
         json!([{"number":1},{"number":2}])
     );
+}
+#[test]
+fn episodes_nobody_knows_are_never_sent_as_the_whole_series() {
+    // Trakt aún no tiene la temporada: no hay episodios que nombrar.
+    let entry = outgoing_series((Watching, 5), (Watching, 7));
+    let out = known(&entry);
+    assert!(steps(&out).is_empty() && out.has_unknown_episodes());
+
+    let entry = outgoing_series((Watching, 7), (OnHold, 6));
+    let out = known(&entry);
+    let sent = steps(&out);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].path, "add-to-list");
+
+    let entry = outgoing_series((Watching, 4), (Completed, 5));
+    let sent = steps(&known(&entry));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].payload["seasons"],
+        json!([{"number":2,"episodes":[{"number":2}]}])
+    );
+    assert_eq!(sent[0].payload["use_tmdb_seasons"], true);
 }

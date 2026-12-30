@@ -168,3 +168,57 @@ fn seasons_that_make_no_sense_are_an_outage_and_not_an_empty_series() {
         assert!(parse_seasons(&broken, now).is_none(), "{broken}");
     }
 }
+
+#[tokio::test]
+async fn a_work_is_found_by_the_id_of_another_catalog_and_only_if_it_is_the_same_kind() {
+    let fake = FakeTrakt::start().await;
+    let http = Client::new();
+    let item = |id: &str, title: &str, imdb: &str, tmdb: u64| {
+        let mut item = FakeTrakt::item(id, title, 2021, "released");
+        item["ids"]["imdb"] = json!(imdb);
+        item["ids"]["tmdb"] = json!(tmdb);
+        item
+    };
+    fake.set(
+        "/search/imdb/tt1",
+        json!([
+            {"type": "show", "show": item("1", "Otra cosa", "tt1", 5)},
+            {"type": "movie", "movie": item("2", "Dune", "tt1", 5)},
+        ]),
+    );
+    // TMDB numera aparte series y películas: el mismo número son dos obras.
+    fake.set(
+        "/search/tmdb/7",
+        json!([
+            {"type": "movie", "movie": item("3", "Película", "tt3", 7)},
+            {"type": "show", "show": item("4", "Serie", "tt4", 7)},
+        ]),
+    );
+    let ids = |imdb: Option<&str>, tmdb: Option<&str>| ScreenIds {
+        imdb: imdb.map(Into::into),
+        tmdb: tmdb.map(Into::into),
+    };
+    let client = client(&fake);
+    let find = async |kind, ids: ScreenIds| {
+        let found = client.find(&http, kind, &ids).await.ok()?;
+        Some(found.and_then(|found| found.external_id))
+    };
+
+    let dune = ids(Some("tt1"), None);
+    assert!(client.already_found(WorkKind::Movie, &dune).is_none());
+    let found = find(WorkKind::Movie, dune.clone()).await;
+    assert_eq!(found, Some(Some("2".into())));
+    assert!(client.already_found(WorkKind::Movie, &dune).is_some());
+    let by_tmdb = find(WorkKind::Series, ids(Some("tt9"), Some("7"))).await;
+    assert_eq!(by_tmdb, Some(Some("4".into())));
+    // Un número distinto del pedido no es la obra.
+    fake.set(
+        "/search/tmdb/8",
+        json!([{"type": "show", "show": item("4", "Serie", "tt4", 7)}]),
+    );
+    let other = find(WorkKind::Series, ids(None, Some("8"))).await;
+    assert_eq!(other, Some(None));
+
+    *fake.down.lock().unwrap() = true;
+    assert_eq!(find(WorkKind::Movie, ids(Some("tt2"), None)).await, None);
+}

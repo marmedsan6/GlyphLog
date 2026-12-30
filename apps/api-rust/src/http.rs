@@ -130,6 +130,7 @@ fn router_with_discover(
             header::CONTENT_TYPE,
         ]);
     let (router, _) = api_routes().split_for_parts();
+    let catalog = Arc::new(ExternalSearchService::from_env());
     router
         .nest_service("/uploads/covers", ServeDir::new(cover::DIRECTORY))
         .nest(
@@ -140,7 +141,7 @@ fn router_with_discover(
         )
         .layer(cors)
         .with_state(AppState {
-            simkl: Simkl::from_env().map(Arc::new),
+            simkl: Simkl::from_env(catalog.clone()).map(Arc::new),
             simkl_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             pool,
             jwt,
@@ -149,7 +150,7 @@ fn router_with_discover(
             origins: Arc::new(allowed_origins),
             llm: Arc::default(),
             chat_llm: Arc::default(),
-            catalog: Arc::new(ExternalSearchService::from_env()),
+            catalog,
             discover,
         })
 }

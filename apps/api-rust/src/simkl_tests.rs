@@ -1,7 +1,7 @@
 use super::*;
-use crate::support_tests::{database, new_user, serve};
+use crate::support_tests::{FakeTrakt, database, new_user, new_work_id, serve};
 use axum::{Json, Router, body::Bytes, extract::State, http::Uri};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 #[derive(Default)]
 struct Fake {
@@ -9,6 +9,8 @@ struct Fake {
     challenge: String,
     activities: Value,
     items: Value,
+    shows: Value,
+    movies: Value,
     ratings: Value,
     reject: Option<&'static str>,
     failure: Option<StatusCode>,
@@ -56,21 +58,27 @@ async fn handle(State(fake): State<Shared>, uri: Uri, body: Bytes) -> (StatusCod
     let value = match path {
         "/sync/activities" => f.activities.clone(),
         "/sync/all-items/anime" => f.items.clone(),
+        "/sync/all-items/shows" => f.shows.clone(),
+        "/sync/all-items/movies" => f.movies.clone(),
         "/sync/ratings/anime" => f.ratings.clone(),
         "/anilist" => {
             json!({"data":{"Page":{"media":[{"id":4,"idMal":44,"title":{"english":"Cuatro"},"episodes":12,"season":"FALL","seasonYear":2020,"genres":["Drama"],"status":"FINISHED","coverImage":{"large":"https://example.invalid/a"}}]}}})
         }
-        _ => json!({"not_found":{"shows":f.not_found}}),
+        _ => json!({"not_found":{"shows":f.not_found,"movies":f.not_found}}),
     };
     (StatusCode::OK, Json(value))
 }
 async fn fixture() -> (Simkl, PgPool, Uuid, Shared) {
+    fixture_with(ExternalSearchService::new(Default::default())).await
+}
+async fn fixture_with(catalog: ExternalSearchService) -> (Simkl, PgPool, Uuid, Shared) {
     let fake = Shared::default();
     let base = serve(Router::new().fallback(handle).with_state(fake.clone())).await;
     let service = Simkl {
-        catalog: AniListClient {
+        anilist: AniListClient {
             url: format!("{base}/anilist"),
         },
+        catalog: Arc::new(catalog),
         authorize: Url::parse(&format!("{base}/authorize")).unwrap(),
         base,
         http: Client::new(),
@@ -479,4 +487,318 @@ async fn what_simkl_does_not_know_is_counted_and_never_repeated() {
     assert_eq!(db::pending(&p, u).await.unwrap().len(), 1);
     s.send_user(&p, u, grant).await.unwrap();
     assert_eq!(status(&p, u, true).await.unwrap().unsent, 0);
+}
+
+/// Obra que Trakt encuentra por su id de IMDb, que aquí es «tt» y el mismo número.
+fn on_trakt(trakt: &FakeTrakt, movie: bool, id: &str, title: &str, year: i32) {
+    let name = if movie { "movie" } else { "show" };
+    let mut item = FakeTrakt::item(id, title, year, if movie { "released" } else { "ended" });
+    item["ids"]["imdb"] = json!(format!("tt{id}"));
+    trakt.set(
+        &format!("/search/imdb/tt{id}"),
+        json!([{"type": name, name: item}]),
+    );
+    trakt.set(&format!("/{name}s/{id}"), item);
+}
+fn screen_row(id: &str, title: &str, year: i32, status: &str, seen: i32, total: i32) -> Value {
+    let name = if total == 0 { "movie" } else { "show" };
+    json!({name: {"ids": {"imdb": format!("tt{id}")}, "title": title, "year": year},
+        "status": status, "watched_episodes_count": seen, "total_episodes_count": total})
+}
+async fn screen_entry(
+    p: &PgPool,
+    u: Uuid,
+    kind: EntryType,
+    title: &str,
+    year: Option<i32>,
+    id: Option<&str>,
+) -> Uuid {
+    sqlx::query_scalar(
+        "INSERT INTO entries(id,user_id,title,type,status,progress_unit,current_progress,year,
+            external_source,external_id)
+        VALUES(gen_random_uuid(),$1,$2,$3,'plan_to_watch',$4,0,$5,
+            CASE WHEN $6::text IS NOT NULL THEN 'trakt' END,$6) RETURNING id",
+    )
+    .bind(u)
+    .bind(title)
+    .bind(kind)
+    .bind(kind.fixed_unit())
+    .bind(year)
+    .bind(id)
+    .fetch_one(p)
+    .await
+    .unwrap()
+}
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL desechable"]
+async fn series_and_movies_arrive_linked_to_their_catalog() {
+    let trakt = FakeTrakt::start().await;
+    let (s, p, u, f) = fixture_with(trakt.catalog()).await;
+    connect(&s, &p, u, &f).await;
+    let [serie, old, new, linked, unknown] = std::array::from_fn(|_| new_work_id());
+    on_trakt(&trakt, false, &serie, "Fundación", 2021);
+    on_trakt(&trakt, true, &old, "Dune", 1984);
+    on_trakt(&trakt, true, &new, "Dune", 2021);
+    on_trakt(&trakt, false, &linked, "Vinculada", 2010);
+    // Escrita a mano: es la de 2021, no la de 1984.
+    let by_hand = screen_entry(&p, u, EntryType::Movie, "Dune", Some(2021), None).await;
+    let known = screen_entry(&p, u, EntryType::Series, "V", None, Some(&linked)).await;
+    // Ya se leyó el anime con la versión anterior, que no apuntaba las listas.
+    let prior = json!({"all":"2026-01-01T00:00:00Z","anime":{"all":"a"}});
+    sqlx::query("UPDATE simkl_connections SET activities=$2 WHERE user_id=$1")
+        .bind(u)
+        .bind(&prior)
+        .execute(&p)
+        .await
+        .unwrap();
+    {
+        let mut fake = f.lock().unwrap();
+        fake.activities = json!({"all":"2026-01-02T00:00:00Z","anime":{"all":"a"},"tv_shows":{"all":"s"},"movies":{"all":"m"}});
+        fake.shows = json!({"shows":[
+            screen_row(&serie, "Foundation", 2021, "watching", 7, 20),
+            screen_row(&linked, "Linked", 2010, "completed", 12, 12),
+            screen_row(&unknown, "Nadie la tiene", 2010, "watching", 1, 2),
+        ]});
+        fake.movies = json!({"movies":[
+            screen_row(&old, "Dune", 1984, "completed", 0, 0),
+            screen_row(&new, "Dune", 2021, "completed", 0, 0),
+        ]});
+        fake.calls.clear();
+    }
+    let view = serde_json::to_value(s.preview(&p, u).await.unwrap()).unwrap();
+    let urls: Vec<_> = f
+        .lock()
+        .unwrap()
+        .calls
+        .iter()
+        .map(|c| c.0.clone())
+        .collect();
+    assert_eq!(urls.len(), 3, "el anime no ha cambiado: {urls:?}");
+    assert!(urls.iter().all(|url| !url.contains("date_from")));
+    let created: Vec<_> = view["created"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| (&item["type"], &item["title"], &item["year"]))
+        .collect();
+    assert_eq!(
+        json!(created),
+        json!([["series", "Fundación", 2021], ["movie", "Dune", 1984]])
+    );
+    let conflicts = view["conflicts"].as_array().unwrap();
+    assert_eq!(conflicts.len(), 2);
+    assert_eq!(conflicts[0]["entry_id"], json!(known));
+    assert_eq!(conflicts[1]["entry_id"], json!(by_hand));
+    assert_eq!(conflicts[1]["simkl"]["progress"], 1);
+    assert_eq!(view["skipped"][0]["reason"], "No se encontró en Trakt.");
+    assert_eq!(view["remaining"], 0);
+
+    let chosen = serde_json::from_value(json!({"use_simkl":[known, by_hand]})).unwrap();
+    let result = s.import(&p, u, chosen).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({"created":2,"updated":2,"kept":0})
+    );
+    type Row = (
+        String,
+        String,
+        String,
+        i32,
+        Option<i32>,
+        Option<String>,
+        String,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT title, type::text, status::text, current_progress::int, progress_total::int,
+            external_id, progress_unit::text
+        FROM entries WHERE user_id=$1 ORDER BY title, year",
+    )
+    .bind(u)
+    .fetch_all(&p)
+    .await
+    .unwrap();
+    let row =
+        |title: &str, kind: &str, status: &str, seen, total, id: Option<&String>, unit: &str| {
+            let text = |s: &str| s.to_owned();
+            (
+                text(title),
+                text(kind),
+                text(status),
+                seen,
+                total,
+                id.cloned(),
+                text(unit),
+            )
+        };
+    assert_eq!(
+        rows,
+        [
+            row(
+                "Dune",
+                "movie",
+                "completed",
+                1,
+                Some(1),
+                Some(&old),
+                "views"
+            ),
+            row("Dune", "movie", "completed", 1, None, None, "views"),
+            row(
+                "Fundación",
+                "series",
+                "watching",
+                7,
+                Some(20),
+                Some(&serie),
+                "episodes"
+            ),
+            row(
+                "V",
+                "series",
+                "completed",
+                12,
+                None,
+                Some(&linked),
+                "episodes"
+            ),
+        ]
+    );
+
+    // Leídas las tres, solo se pide lo que cambie.
+    {
+        let mut fake = f.lock().unwrap();
+        fake.calls.clear();
+        fake.activities["movies"]["all"] = json!("m2");
+        fake.movies = json!({});
+    }
+    s.preview(&p, u).await.unwrap();
+    let calls = &f.lock().unwrap().calls;
+    assert_eq!(calls.len(), 2);
+    assert!(calls[1].0.contains("/movies?date_from=2026-01-02"));
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL desechable"]
+async fn what_trakt_could_not_answer_is_asked_again_next_time() {
+    let trakt = FakeTrakt::start().await;
+    let (s, p, u, f) = fixture_with(trakt.catalog()).await;
+    connect(&s, &p, u, &f).await;
+    let id = new_work_id();
+    on_trakt(&trakt, true, &id, "Alien", 1979);
+    {
+        let mut fake = f.lock().unwrap();
+        fake.activities = json!({"all":"2026-01-02T00:00:00Z"});
+        fake.items = json!({});
+        fake.shows = json!({});
+        fake.movies = json!({"movies":[screen_row(&id, "Alien", 1979, "watching", 0, 0)]});
+    }
+    *trakt.down.lock().unwrap() = true;
+    let view = serde_json::to_value(s.preview(&p, u).await.unwrap()).unwrap();
+    assert_eq!(
+        (&view["remaining"], &view["skipped"]),
+        (&json!(1), &json!([]))
+    );
+
+    *trakt.down.lock().unwrap() = false;
+    f.lock().unwrap().calls.clear();
+    let view = serde_json::to_value(s.preview(&p, u).await.unwrap()).unwrap();
+    // Una película no se deja a medias.
+    assert_eq!(view["created"][0]["state"]["status"], "plan_to_watch");
+    let calls = &f.lock().unwrap().calls;
+    assert_eq!(calls.len(), 2, "solo se repite la lista incompleta");
+    assert!(calls[1].0.starts_with("/sync/all-items/movies?client_id"));
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL desechable"]
+async fn series_travel_by_season_and_movies_are_never_removed() {
+    use EntryStatus::*;
+    let trakt = FakeTrakt::start().await;
+    let (s, p, u, f) = fixture_with(trakt.catalog()).await;
+    let grant = connect(&s, &p, u, &f).await;
+    let [serie, movie, late, strange] = std::array::from_fn(|_| new_work_id());
+    trakt.show(&serie, "Serie", "ended", &[(3, 3), (4, 4)]);
+    let mut item = FakeTrakt::item(&serie, "Serie", 2010, "ended");
+    item["ids"]["imdb"] = json!(format!("tt{serie}"));
+    trakt.set(&format!("/shows/{serie}"), item);
+    on_trakt(&trakt, true, &movie, "Película", 2010);
+    trakt.movie(&strange, "Sin id de IMDb", 2010);
+    let serie_id = screen_entry(&p, u, EntryType::Series, "Serie", None, Some(&serie)).await;
+    let movie_id = screen_entry(&p, u, EntryType::Movie, "Película", None, Some(&movie)).await;
+    // Lo que ya había al activar el envío no viaja.
+    s.configure(&p, u, SimklSettings { send_changes: true })
+        .await
+        .unwrap();
+    f.lock().unwrap().calls.clear();
+    s.send_user(&p, u, grant).await.unwrap();
+    assert!(f.lock().unwrap().calls.is_empty());
+
+    edit(&p, serie_id, Watching, 5, None).await;
+    edit(&p, movie_id, Completed, 1, Some(9)).await;
+    s.send_user(&p, u, grant).await.unwrap();
+    {
+        let fake = f.lock().unwrap();
+        assert_eq!(fake.calls.len(), 1);
+        let show = &fake.calls[0].1["shows"][0];
+        assert_eq!(show["ids"], json!({"imdb": format!("tt{serie}")}));
+        assert_eq!(show["use_tmdb_seasons"], true);
+        assert_eq!(
+            show["seasons"],
+            json!([
+                {"number":1,"episodes":[{"number":1},{"number":2},{"number":3}]},
+                {"number":2,"episodes":[{"number":1},{"number":2}]},
+            ])
+        );
+        let film = &fake.calls[0].1["movies"][0];
+        assert_eq!(film["ids"], json!({"imdb": format!("tt{movie}")}));
+        assert_eq!(
+            (&film["status"], &film["rating"]),
+            (&json!("completed"), &json!(9))
+        );
+        assert!(film.get("episodes").is_none() && film.get("seasons").is_none());
+    }
+
+    f.lock().unwrap().calls.clear();
+    edit(&p, serie_id, Watching, 4, None).await;
+    edit(&p, movie_id, PlanToWatch, 0, Some(9)).await;
+    s.send_user(&p, u, grant).await.unwrap();
+    {
+        let fake = f.lock().unwrap();
+        let removed = &fake.calls[0].1;
+        assert!(fake.calls[0].0.starts_with("/sync/history/remove"));
+        assert_eq!(
+            removed["shows"][0]["seasons"],
+            json!([{"number":2,"episodes":[{"number":2}]}])
+        );
+        assert!(removed.get("movies").is_none());
+        assert!(fake.calls[1].0.starts_with("/sync/add-to-list"));
+        assert_eq!(fake.calls[1].1["movies"][0]["to"], "plantowatch");
+        assert_eq!(fake.calls.len(), 2);
+    }
+
+    // Sin id de IMDb no hay forma de nombrarla: se avisa y no se repite.
+    let nameless = screen_entry(&p, u, EntryType::Movie, "Rara", None, Some(&strange)).await;
+    edit(&p, nameless, Dropped, 0, None).await;
+    f.lock().unwrap().calls.clear();
+    s.send_user(&p, u, grant).await.unwrap();
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 1);
+    assert!(f.lock().unwrap().calls.is_empty());
+    // Si Trakt no contesta, se espera a que lo haga.
+    let waiting = screen_entry(&p, u, EntryType::Movie, "Luego", None, Some(&late)).await;
+    edit(&p, waiting, Dropped, 0, None).await;
+    *trakt.down.lock().unwrap() = true;
+    s.send_user(&p, u, grant).await.unwrap();
+    assert_eq!(db::pending(&p, u).await.unwrap().len(), 1);
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 1);
+    sqlx::query("DELETE FROM entries WHERE id=$1")
+        .bind(waiting)
+        .execute(&p)
+        .await
+        .unwrap();
+
+    f.lock().unwrap().not_found = json!([{"ids":{"imdb":format!("tt{movie}")},"to":"dropped"}]);
+    edit(&p, movie_id, Dropped, 0, Some(9)).await;
+    s.send_user(&p, u, grant).await.unwrap();
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 2);
+    assert!(db::pending(&p, u).await.unwrap().is_empty());
 }

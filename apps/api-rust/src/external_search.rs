@@ -17,7 +17,7 @@ use crate::{
     collection::EntryUpdate,
     entry_repository::{EntryType, ReleaseLookup, ReleaseStatus},
     import_input::python_trim,
-    trakt_client::TraktClient,
+    trakt_client::{ScreenIds, TraktClient},
     work::{DetailSource, Work, WorkKind},
     work_clients::{Fetched, SimklClient, SteamClient, Unreachable},
 };
@@ -222,6 +222,28 @@ impl ExternalSearchService {
 
     pub(crate) fn has_simkl(&self) -> bool {
         self.simkl.is_configured()
+    }
+
+    pub(crate) fn has_trakt(&self) -> bool {
+        self.trakt.is_configured()
+    }
+
+    /// Serie o película de Trakt con ese id de IMDb o TMDB, si ya se había buscado.
+    pub(crate) fn known_screen(
+        &self,
+        kind: EntryType,
+        ids: &ScreenIds,
+    ) -> Option<Option<SearchResult>> {
+        self.trakt.already_found(kind.into(), ids)
+    }
+
+    pub(crate) async fn find_screen(
+        &self,
+        kind: EntryType,
+        ids: &ScreenIds,
+    ) -> Result<Option<SearchResult>, Unreachable> {
+        let client = http_client(redirect::Policy::none()).ok_or(Unreachable)?;
+        self.trakt.find(&client, kind.into(), ids).await
     }
 
     /// Pide la obra a una fuente. Tras un fallo no se insiste durante un minuto.

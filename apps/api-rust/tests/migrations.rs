@@ -288,9 +288,9 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9]);
-        // Sin series ni películas, las tres de la etapa 5 se bajan sin condiciones.
-        for _ in 0..3 {
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10]);
+        // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
+        for _ in 0..4 {
             success(command(url, "--migrate-revert").output().unwrap());
         }
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
@@ -393,7 +393,9 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
 async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
-        success(command(url, "--migrate-revert").output().unwrap());
+        for _ in 0..2 {
+            success(command(url, "--migrate-revert").output().unwrap());
+        }
         db.execute(
             "INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'dup@example.invalid');
             INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
@@ -420,14 +422,59 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
         )
         .await
         .unwrap();
-        success(command(url, "--migrate-revert").output().unwrap());
-        success(command(url, "--migrate-revert").output().unwrap());
+        for _ in 0..3 {
+            success(command(url, "--migrate-revert").output().unwrap());
+        }
         rejected(url, "--migrate-revert", "Hay series o películas guardadas");
         let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM entries WHERE type = 'series'")
             .fetch_one(db)
             .await
             .unwrap();
         assert_eq!(kept, 1);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn sending_series_to_simkl_starts_from_what_is_already_there() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        success(command(url, "--migrate-revert").output().unwrap());
+        db.execute(
+            "INSERT INTO users (id, email) VALUES
+                (gen_random_uuid(), 'sends@example.invalid'), (gen_random_uuid(), 'reads@example.invalid');
+            INSERT INTO simkl_connections (user_id, grant_id, tokens, expires_at, can_write, send_changes, activities)
+            SELECT id, gen_random_uuid(), '', now(), true, email LIKE 'sends%', '{\"all\": \"a\"}' FROM users;
+            INSERT INTO entries (id, user_id, title, type, status, current_progress, external_source, external_id)
+            SELECT gen_random_uuid(), u.id, v.title, v.type::entry_type, 'completed', v.seen, v.source, v.id
+            FROM users u, (VALUES
+                ('Serie', 'series', 5, 'trakt', '1'), ('Película', 'movie', 1, 'trakt', '1'),
+                ('A mano', 'series', 5, NULL, NULL), ('Anime', 'anime', 5, 'anilist', '1')
+            ) AS v(title, type, seen, source, id)",
+        )
+        .await
+        .unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        let synced = "SELECT u.email || ' ' || e.title || ' ' || s.progress FROM simkl_synced_entries s
+            JOIN entries e ON e.id = s.entry_id JOIN users u ON u.id = s.user_id ORDER BY 1";
+        let rows: Vec<String> = sqlx::query_scalar(synced).fetch_all(&mut *db).await.unwrap();
+        // El anime sin marcar es un cambio pendiente de verdad: sigue así.
+        assert_eq!(rows, ["sends@example.invalid Película 1", "sends@example.invalid Serie 5"]);
+
+        db.execute("UPDATE simkl_connections SET activities = '{\"all\": \"a\", \"lists\": [\"shows\"]}'")
+            .await
+            .unwrap();
+        success(command(url, "--migrate-revert").output().unwrap());
+        let rows: Vec<String> = sqlx::query_scalar(synced).fetch_all(&mut *db).await.unwrap();
+        assert!(rows.is_empty());
+        let lists: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM simkl_connections WHERE activities <> '{\"all\": \"a\"}'::jsonb",
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+        assert_eq!(lists, 0);
     })
     .await;
 }
