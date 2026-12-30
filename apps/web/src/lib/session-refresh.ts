@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import { setAccessToken } from '@/lib/auth-token'
 import { refreshAccessToken } from '@/services/auth.service'
 
@@ -26,16 +27,18 @@ export function renewAccessToken(): Promise<string> {
   return inFlight
 }
 
-/**
- * Al arrancar: si hay cookie de sesión, recupera el token sin molestar.
- *
- * Devuelve el token o `null` si no había sesión. Un fallo de red no se distingue
- * de una sesión caducada a propósito: en los dos casos se pinta el acceso.
- */
-export async function restoreSession(): Promise<string | null> {
+export type RestoredSession =
+  | { state: 'open'; token: string }
+  | { state: 'closed' }
+  // Sin respuesta útil del servidor: no se sabe si la sesión sigue abierta.
+  | { state: 'unreachable' }
+
+/** Al arrancar: si hay cookie de sesión, recupera el token sin molestar. */
+export async function restoreSession(): Promise<RestoredSession> {
   try {
-    return await renewAccessToken()
-  } catch {
-    return null
+    return { state: 'open', token: await renewAccessToken() }
+  } catch (error) {
+    const unreachable = isAxiosError(error) && (error.response?.status ?? 500) >= 500
+    return { state: unreachable ? 'unreachable' : 'closed' }
   }
 }

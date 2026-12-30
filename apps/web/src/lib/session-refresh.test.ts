@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearAccessToken, getAccessToken } from '@/lib/auth-token'
 import { renewAccessToken, restoreSession } from '@/lib/session-refresh'
@@ -47,12 +48,19 @@ describe('renovación silenciosa', () => {
 
   it('al arrancar devuelve el token si hay cookie de sesión', async () => {
     mocks.refreshAccessToken.mockResolvedValue('restaurado')
-    await expect(restoreSession()).resolves.toBe('restaurado')
+    await expect(restoreSession()).resolves.toEqual({ state: 'open', token: 'restaurado' })
   })
 
-  it('al arrancar devuelve null y no revienta si no hay sesión', async () => {
-    mocks.refreshAccessToken.mockRejectedValue(new Error('401'))
-    await expect(restoreSession()).resolves.toBeNull()
+  it.each([
+    ['closed', 401],
+    ['unreachable', 502],
+    ['unreachable', undefined],
+  ])('al arrancar distingue la sesión cerrada del servidor caído: %s (%s)', async (state, status) => {
+    const response = status ? ({ status } as AxiosResponse) : undefined
+    mocks.refreshAccessToken.mockRejectedValue(
+      new AxiosError('fallo', undefined, undefined, undefined, response)
+    )
+    await expect(restoreSession()).resolves.toEqual({ state })
     expect(getAccessToken()).toBeNull()
   })
 })
