@@ -1,7 +1,11 @@
 //! Validación del progreso y reglas compartidas de su registro.
 
-use crate::entry_repository::{Entry, EntryStatus, EntryType, ReleaseStatus};
+use crate::{
+    entry_repository::{Entry, EntryStatus, EntryType, ReleaseStatus},
+    work::aired_episodes,
+};
 
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::Value;
@@ -22,6 +26,8 @@ pub(crate) enum ProgressUnit {
     Minutes,
     Percentage,
     Hours,
+    /// Visionados de una película: 0 o 1.
+    Views,
 }
 
 #[derive(utoipa::ToSchema, Debug)]
@@ -121,6 +127,19 @@ pub(crate) fn status_after_progress(
     explicit: Option<EntryStatus>,
     mark_completed: bool,
 ) -> EntryStatus {
+    // En una película el progreso y el estado dicen lo mismo: vista o no.
+    if kind == EntryType::Movie {
+        return if current.is_some_and(|value| !value.is_zero()) {
+            EntryStatus::Completed
+        } else {
+            let status = explicit.unwrap_or(entry.status);
+            if status == EntryStatus::Completed || !kind.allows(status) {
+                EntryStatus::PlanToWatch
+            } else {
+                status
+            }
+        };
+    }
     if let Some(status) = explicit {
         return status;
     }
@@ -143,6 +162,30 @@ pub(crate) fn status_after_progress(
     } else {
         entry.status
     }
+}
+
+/// Un episodio anunciado no se puede marcar. Lo que ya estaba marcado se queda, y bajar
+/// siempre se puede.
+pub(crate) fn check_aired(
+    entry: &Entry,
+    kind: EntryType,
+    current: Option<Decimal>,
+    now: DateTime<Utc>,
+) -> Result<(), String> {
+    let (Some(seasons), Some(value)) = (&entry.seasons, current) else {
+        return Ok(());
+    };
+    let aired = aired_episodes(seasons, now);
+    if kind == EntryType::Series
+        && entry.r#type == kind
+        && value > entry.current_progress.unwrap_or_default()
+        && value > Decimal::from(aired)
+    {
+        return Err(format!(
+            "Ese episodio todavía no se ha emitido. De momento van {aired}."
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn progress_unit(unit: Option<ProgressUnit>) -> Result<ProgressUnit, String> {

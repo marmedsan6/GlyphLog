@@ -1,21 +1,28 @@
 //! Reglas de negocio de la colección, independientes del transporte HTTP.
 
 use axum::body::Bytes;
+use chrono::Utc;
 use sqlx::PgPool;
 use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::{
     auth::{self, JwtVerifier},
-    collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, PROGRESS_LIMIT, unit_label},
+    collection::{
+        EntryCreate, EntryPage, EntryUpdate, ListQuery, MOVIE_STATUS, PROGRESS_LIMIT, unit_label,
+    },
     cover::{self, PendingCover},
-    entry_repository::{self, Entry, EntryType, ExternalSource},
+    details_service,
+    entry_repository::{self, Entry, EntryStatus, EntryType, ExternalRef, ExternalSource},
     entry_service::{self, ProgressChange},
     error::ApiError,
     external_search::{ExternalSearchService, StoredCatalogFields},
-    progress::{ProgressUnit, WHOLE_UNIT, status_after_progress},
+    progress::{ProgressUnit, WHOLE_UNIT, check_aired, status_after_progress},
+    work::{DetailSource, Work},
+    works_repository,
 };
 
+const DUPLICATE: &str = "Ya tienes una entrada con ese título y tipo";
 const TYPE_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar el tipo, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
 const UNIT_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar la unidad, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
 
@@ -58,6 +65,11 @@ pub(crate) async fn create_entry(
     request: Result<(EntryCreate, Option<Bytes>), ApiError>,
     catalog: Arc<ExternalSearchService>,
 ) -> Result<Entry, ApiError> {
+    // Trakt se consulta antes de abrir la transacción: no se retiene una conexión esperando.
+    let work = match &request {
+        Ok((data, _)) => screen_work(pool, jwt, token, &catalog, data).await?,
+        Err(_) => None,
+    };
     let mut tx = pool.begin().await?;
     let user = auth::authenticate(&mut tx, jwt, token).await?;
     let (mut data, cover) = request?;
@@ -68,7 +80,14 @@ pub(crate) async fn create_entry(
     } else {
         None
     };
-    let entry = create_owned(&mut tx, user.id, data).await?;
+    let mut entry = create_owned(&mut tx, user.id, user.source, data).await?;
+    if let (Some(work), Some(id)) = (work, entry.external_id.clone()) {
+        works_repository::link(&mut tx, entry.id, ExternalSource::Trakt, &id, &work).await?;
+        works_repository::complete_series(&mut tx, entry.id, &work).await?;
+        entry = entry_repository::find_owned(&mut tx, entry.id, user.id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+    }
     tx.commit().await?;
     if let Some(cover) = cover {
         cover.keep();
@@ -76,6 +95,7 @@ pub(crate) async fn create_entry(
     let stored = StoredCatalogFields {
         season: entry.season.is_some(),
         external_ref: entry.external_id.is_some(),
+        year: entry.year,
     };
     let missing_season = entry.r#type == EntryType::Anime && !stored.season;
     if entry.genres.as_deref().is_none_or(Vec::is_empty) || missing_season || !stored.external_ref {
@@ -87,7 +107,9 @@ pub(crate) async fn create_entry(
             if let Some(update) = catalog.enrichment(&title, kind, false, stored).await {
                 let result = async {
                     let mut db = pool.acquire().await?;
-                    entry_repository::enrich_owned(&mut db, user_id, id, update).await
+                    entry_repository::enrich_owned(&mut db, user_id, id, update).await?;
+                    drop(db);
+                    details_service::fill_screen(&pool, &catalog, user_id, id).await
                 }
                 .await;
                 if result.is_err() {
@@ -99,14 +121,77 @@ pub(crate) async fn create_entry(
     Ok(entry)
 }
 
+/// Obra de una serie o película que se añade desde el catálogo. `None` si no viene de él o si
+/// Trakt no responde: la entrada se crea igual y la ficha la completa después.
+async fn screen_work(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    catalog: &ExternalSearchService,
+    data: &EntryCreate,
+) -> Result<Option<Work>, ApiError> {
+    let Some(external) = data
+        .external_ref
+        .as_ref()
+        .filter(|external| external.source == ExternalSource::Trakt)
+    else {
+        return Ok(None);
+    };
+    {
+        let mut db = pool.acquire().await?;
+        auth::lookup_owner(&mut db, jwt, token, false).await?;
+    }
+    let row = details_service::load(
+        pool,
+        catalog,
+        DetailSource::Trakt,
+        data.entry_type,
+        &external.id,
+        Work::default(),
+    )
+    .await?;
+    match row {
+        Some(row) if row.work.url.is_none() => {
+            Err(ApiError::Invalid("Trakt no tiene esa obra".into()))
+        }
+        row => Ok(row.map(|row| row.work)),
+    }
+}
+
 pub(crate) async fn create_owned(
     db: &mut sqlx::PgConnection,
     user: Uuid,
-    data: EntryCreate,
+    source: &str,
+    mut data: EntryCreate,
 ) -> Result<Entry, ApiError> {
+    const DUPLICATE: &str = "Ya tienes esta entrada en tu colección";
+    if data.entry_type == EntryType::Movie {
+        data.progress_total = Some(1.0);
+    }
+    if !data.entry_type.allows(data.status) {
+        return Err(ApiError::Invalid(MOVIE_STATUS.into()));
+    }
+    if entry_repository::has_duplicate(
+        db,
+        user,
+        None,
+        data.entry_type,
+        &data.title,
+        data.year,
+        data.external_ref.as_ref(),
+    )
+    .await?
+    {
+        return Err(ApiError::Conflict(DUPLICATE));
+    }
+    let seen = data.entry_type == EntryType::Movie && data.status == EntryStatus::Completed;
+    // Dos altas a la vez pasan la comprobación; las para el índice único.
     let id = entry_repository::insert_entry(db, user, data)
         .await
-        .map_err(|error| map_integrity(error, "Ya tienes esta entrada en tu colección"))?;
+        .map_err(|error| map_integrity(error, DUPLICATE))?;
+    if seen {
+        entry_repository::record_first_viewing(db, id, user, source).await?;
+    }
     entry_repository::find_owned(db, id, user)
         .await?
         .ok_or(ApiError::NotFound)
@@ -175,6 +260,9 @@ pub(crate) async fn update_owned(
     let kind = data.entry_type.unwrap_or(entry.r#type);
     let fixed_unit = kind.fixed_unit();
     let unit = data.progress_unit.flatten();
+    if kind == EntryType::Movie {
+        data.apply_movie_rules(entry.status, entry.current_progress)?;
+    }
 
     if entry.has_history && kind != entry.r#type {
         return Err(ApiError::Conflict(TYPE_CONFLICT));
@@ -209,6 +297,7 @@ pub(crate) async fn update_owned(
         if unit != ProgressUnit::Hours && current.is_some_and(|value| !value.fract().is_zero()) {
             return Err(ApiError::Invalid(WHOLE_UNIT.into()));
         }
+        check_aired(&entry, kind, current, Utc::now()).map_err(ApiError::Invalid)?;
         entry_service::refresh_locked(db, &mut entry, data.release.as_ref(), current, total)
             .await?;
         data.status = Some(status_after_progress(
@@ -232,9 +321,32 @@ pub(crate) async fn update_owned(
         .await?;
     }
 
+    let title = data.title.as_deref().unwrap_or(&entry.title);
+    let year = data.year.unwrap_or(entry.year);
+    if (title, kind, year) != (entry.title.as_str(), entry.r#type, entry.year) {
+        let external = match &data.external_ref {
+            Some(external) => external.clone(),
+            None => stored_source
+                .zip(entry.external_id.clone())
+                .map(|(source, id)| ExternalRef { source, id }),
+        };
+        if entry_repository::has_duplicate(
+            db,
+            user_id,
+            Some(entry_id),
+            kind,
+            title,
+            year,
+            external.as_ref(),
+        )
+        .await?
+        {
+            return Err(ApiError::Conflict(DUPLICATE));
+        }
+    }
     entry_repository::modify_entry(db, &entry, data)
         .await
-        .map_err(|error| map_integrity(error, "Ya tienes una entrada con ese título y tipo"))?;
+        .map_err(|error| map_integrity(error, DUPLICATE))?;
     entry_repository::find_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)
@@ -256,7 +368,7 @@ pub(crate) async fn delete_entry(
     Ok(())
 }
 
-fn map_integrity(error: sqlx::Error, detail: &'static str) -> ApiError {
+pub(crate) fn map_integrity(error: sqlx::Error, detail: &'static str) -> ApiError {
     if error
         .as_database_error()
         .is_some_and(|database| database.is_unique_violation())

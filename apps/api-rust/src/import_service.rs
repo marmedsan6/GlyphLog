@@ -181,7 +181,10 @@ async fn import_entry(
             }
             reason
         })?;
-    let stored = StoredCatalogFields::default();
+    let stored = StoredCatalogFields {
+        year: data.year,
+        ..StoredCatalogFields::default()
+    };
     if let Some(update) = catalog
         .enrichment(&data.title, data.entry_type, true, stored)
         .await

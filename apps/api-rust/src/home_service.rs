@@ -22,6 +22,7 @@ use crate::{
     progress::ProgressUnit,
     season::madrid_date,
     title_match::{catalog_titles, normalize_title},
+    work::{self, SeasonProgress},
 };
 
 const CONTINUING_LIMIT: usize = 8;
@@ -60,6 +61,9 @@ pub(crate) struct ContinuingItem {
     available_episode: Option<i64>,
     #[schema(required)]
     next_episode: Option<NextEpisode>,
+    /// Como en la entrada: `null` salvo en una serie con temporadas conocidas.
+    #[schema(required)]
+    seasons: Option<Vec<SeasonProgress>>,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -70,9 +74,12 @@ struct Pace {
 #[derive(utoipa::ToSchema, Debug, PartialEq, Serialize)]
 pub(crate) struct WeekPace {
     week_start: NaiveDate,
+    /// De anime y de series.
     episodes: f64,
     chapters: f64,
     hours: f64,
+    /// Películas vistas.
+    movies: f64,
 }
 
 /// Títulos de las entradas sin id externo, tal como están guardados, por tipo.
@@ -213,12 +220,13 @@ fn pace_since(now: DateTime<Utc>) -> DateTime<Utc> {
 /// Madrid) que terminan en la actual. Solo cuentan los avances (`update` con delta positivo).
 pub(crate) fn weekly_pace(events: &[PaceEvent], now: DateTime<Utc>) -> Vec<WeekPace> {
     let first = first_week_start(now);
-    let mut totals = [[Decimal::ZERO; 3]; PACE_WEEKS];
+    let mut totals = [[Decimal::ZERO; 4]; PACE_WEEKS];
     for event in events {
         let slot = match event.unit {
             ProgressUnit::Episodes => 0,
             ProgressUnit::Chapters => 1,
             ProgressUnit::Hours => 2,
+            ProgressUnit::Views => 3,
             _ => continue,
         };
         let delta = event.current_value - event.previous_value.unwrap_or_default();
@@ -236,11 +244,12 @@ pub(crate) fn weekly_pace(events: &[PaceEvent], now: DateTime<Utc>) -> Vec<WeekP
     totals
         .iter()
         .zip(0..)
-        .map(|([episodes, chapters, hours], index)| WeekPace {
+        .map(|([episodes, chapters, hours, movies], index)| WeekPace {
             week_start: first + Days::new(7 * index),
             episodes: episodes.as_f64(),
             chapters: chapters.as_f64(),
             hours: hours.as_f64(),
+            movies: movies.as_f64(),
         })
         .collect()
 }
@@ -248,12 +257,15 @@ pub(crate) fn weekly_pace(events: &[PaceEvent], now: DateTime<Utc>) -> Vec<WeekP
 /// Entradas en curso: primero las que tienen un episodio emitido sin marcar, después por
 /// última actividad (desc.) y título; como mucho 8.
 pub(crate) fn continuing(library: &[LibraryEntry], popular: &[AnimeItem]) -> Vec<ContinuingItem> {
+    let now = Utc::now();
     let mut rows: Vec<(&LibraryEntry, Option<&AnimeItem>, Option<i64>, String)> = library
         .iter()
         .filter(|entry| entry.status == EntryStatus::Watching)
         .map(|entry| {
             let airing = airing_match(entry, popular);
-            let available = airing.and_then(|anime| available_episode(entry, anime));
+            let available = airing
+                .and_then(|anime| available_episode(entry, anime))
+                .or_else(|| available_in_series(entry, now));
             (entry, airing, available, normalize_title(&entry.title))
         })
         .collect();
@@ -281,6 +293,10 @@ pub(crate) fn continuing(library: &[LibraryEntry], popular: &[AnimeItem]) -> Vec
             progress_unit: entry.progress_unit,
             available_episode,
             next_episode: airing.and_then(|anime| anime.next_episode.clone()),
+            seasons: entry
+                .seasons
+                .as_ref()
+                .map(|seasons| seasons.iter().map(|season| season.at(now)).collect()),
         })
         .collect()
 }
@@ -323,6 +339,12 @@ fn available_episode(entry: &LibraryEntry, anime: &AnimeItem) -> Option<i64> {
     }
 }
 
+fn available_in_series(entry: &LibraryEntry, now: DateTime<Utc>) -> Option<i64> {
+    let aired = Decimal::from(work::aired_episodes(entry.seasons.as_ref()?, now));
+    let progress = entry.current_progress.unwrap_or_default();
+    (aired > progress).then(|| (progress.floor() + Decimal::ONE).to_i64())?
+}
+
 fn last_activity(entry: &LibraryEntry) -> DateTime<Utc> {
     entry.last_event_at.unwrap_or(entry.updated_at)
 }
@@ -334,6 +356,8 @@ pub(crate) fn library_titles(library: &[LibraryEntry]) -> LibraryTitles {
             EntryType::Anime => &mut titles.anime,
             EntryType::Manga => &mut titles.manga,
             EntryType::Game => &mut titles.game,
+            // La portada no propone series ni películas: no hay nada con qué cruzarlas.
+            EntryType::Series | EntryType::Movie => continue,
         };
         group.push(entry.title.clone());
     }
@@ -348,6 +372,7 @@ pub(crate) fn library_external_ids(library: &[LibraryEntry]) -> LibraryExternalI
                 EntryType::Anime => &mut ids.anilist.anime,
                 EntryType::Manga => &mut ids.anilist.manga,
                 EntryType::Game => &mut ids.igdb.game,
+                EntryType::Series | EntryType::Movie => continue,
             };
             group.push(id.to_owned());
         }
@@ -400,6 +425,7 @@ mod tests {
             episodes,
             chapters,
             hours,
+            movies: 0.0,
         }
     }
 

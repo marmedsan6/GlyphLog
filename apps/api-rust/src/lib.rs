@@ -11,6 +11,7 @@ mod auth;
 mod auth_repository;
 mod avatar;
 mod catalog_clients;
+mod catalog_image;
 mod chat_bedrock;
 mod collection;
 mod collection_service;
@@ -67,6 +68,7 @@ mod stats_service;
 #[cfg(test)]
 mod support_tests;
 mod title_match;
+mod trakt_client;
 mod work;
 mod work_clients;
 mod works_repository;

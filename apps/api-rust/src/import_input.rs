@@ -129,10 +129,9 @@ impl ParsedEntry {
         let title = collect(required(fields, "title", string), &mut errors);
         let entry_type = collect(
             required(fields, "type", |value| {
-                value
-                    .as_str()
-                    .and_then(EntryType::parse)
-                    .ok_or_else(|| "Input should be 'anime', 'manga' or 'game'".into())
+                value.as_str().and_then(EntryType::parse).ok_or_else(|| {
+                    "Input should be 'anime', 'manga', 'game', 'series' or 'movie'".into()
+                })
             }),
             &mut errors,
         );

@@ -388,7 +388,7 @@ async fn create(db: &mut PgConnection, user: Uuid, args: &Value) -> Result<Entry
         data.notes = Some(String::new());
     }
     let progress = progress_update(&args["current_progress"])?;
-    let mut entry = collection_service::create_owned(db, user, data).await?;
+    let mut entry = collection_service::create_owned(db, user, PROGRESS_SOURCE, data).await?;
     if args["genres"].is_array() {
         let genres = EntryUpdate::parse(json!({"genres": args["genres"]}))?;
         entry =

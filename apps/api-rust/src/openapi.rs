@@ -36,6 +36,7 @@ pub(crate) enum CatalogSource {
     AniList,
     #[schema(rename = "IGDB")]
     Igdb,
+    Trakt,
 }
 
 #[derive(ToSchema)]

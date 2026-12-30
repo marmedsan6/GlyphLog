@@ -205,6 +205,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(stats_overview))
         .routes(routes!(search_external))
         .routes(routes!(game_playtime))
+        .routes(routes!(catalog_image))
         .routes(routes!(generate_recommendations))
         .routes(routes!(analyze_youtube))
         .routes(routes!(discover_anime_season))
@@ -1415,7 +1416,7 @@ async fn search_external(
         errors.push("Field required");
     }
     if raw_kind.is_some() && kind.is_none() {
-        errors.push("Input should be 'anime', 'manga' or 'game'");
+        errors.push("Input should be 'anime', 'manga', 'game', 'series' or 'movie'");
     }
     if !errors.is_empty() {
         return Err(ApiError::Invalid(errors.join("; ")));
@@ -1430,6 +1431,36 @@ async fn search_external(
     // get_db cierra la sesión de FastAPI sin commit para estas lecturas.
     tx.rollback().await?;
     Ok(Json(response))
+}
+
+/// Portada o fondo de una serie o película. Las direcciones las da la API en `cover_image` y
+/// `banner_image`; no se construyen a mano.
+#[utoipa::path(
+    get, path = "/api/v1/external/images/{group}/{id}/{signature}/{file}", tag = "external",
+    params(
+        ("group" = String, Path), ("id" = String, Path),
+        ("signature" = String, Path), ("file" = String, Path)
+    ),
+    responses(
+        (status = 200, description = "OK", content_type = "image/webp", body = [u8]),
+        (status = 404, description = "Imagen no encontrada", body = ErrorBody),
+        (status = 503, description = "El catálogo no responde", body = ErrorBody),
+    )
+)]
+async fn catalog_image(
+    State(state): State<AppState>,
+    Path((group, id, signature, file)): Path<(String, String, String, String)>,
+) -> Result<impl IntoResponse, ApiError> {
+    let image = state
+        .catalog
+        .images
+        .load(&group, &id, &signature, &file)
+        .await?;
+    let headers = [
+        (header::CONTENT_TYPE, "image/webp"),
+        (header::CACHE_CONTROL, "public, max-age=2592000"),
+    ];
+    Ok((headers, image))
 }
 
 #[utoipa::path(

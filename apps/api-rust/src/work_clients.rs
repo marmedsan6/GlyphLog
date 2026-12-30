@@ -22,7 +22,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RELATED: usize = 24;
 const MAX_SERIES: usize = 12;
 const APP: &str = "app-name=glyphlog&app-version=1.0";
-const USER_AGENT: &str = "glyphlog/1.0";
+pub(crate) const USER_AGENT: &str = "glyphlog/1.0";
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Unreachable;
@@ -458,31 +458,44 @@ impl SimklClient {
     }
 
     /// `known_id` evita `/redirect`, que Simkl limita, cuando ya se sabe qué obra es.
-    pub(crate) async fn anime(
+    /// `lookup` es el id de AniList de un anime o el de IMDb de una serie o película.
+    pub(crate) async fn work(
         &self,
         http: &Client,
-        anilist_id: &str,
+        kind: WorkKind,
+        lookup: &str,
         known_id: Option<u64>,
     ) -> Fetched {
+        let (group, catalog) = match kind {
+            WorkKind::Series => ("tv", "imdb"),
+            WorkKind::Movie => ("movies", "imdb"),
+            _ => ("anime", "anilist"),
+        };
         let id = match known_id {
             Some(id) => id,
-            None => match self.resolve(http, anilist_id).await? {
+            None => match self.resolve(http, group, catalog, lookup).await? {
                 Some(id) => id,
                 None => return Ok(Work::default()),
             },
         };
-        let response = self.get(http, &format!("/anime/{id}"), &[]).await?;
+        let response = self.get(http, &format!("/{group}/{id}"), &[]).await?;
         // Un id desconocido llega como una lista vacía con estado 200.
         let body = json_body(response).await?;
         Ok(if body.is_object() {
-            parse_simkl(&body, id)
+            parse_simkl(&body, group, id)
         } else {
             Work::default()
         })
     }
 
-    async fn resolve(&self, http: &Client, anilist_id: &str) -> Result<Option<u64>, Unreachable> {
-        let query = [("to", "simkl"), ("anilist", anilist_id)];
+    async fn resolve(
+        &self,
+        http: &Client,
+        group: &str,
+        catalog: &str,
+        id: &str,
+    ) -> Result<Option<u64>, Unreachable> {
+        let query = [("to", "simkl"), (catalog, id)];
         let response = self.get(http, "/redirect", &query).await?;
         let status = response.status();
         if status == StatusCode::NOT_FOUND {
@@ -491,12 +504,12 @@ impl SimklClient {
         if !status.is_redirection() {
             return Err(Unreachable);
         }
-        // https://simkl.com/anime/{id}/{slug}. Cualquier otro destino es que no la encontró.
+        // https://simkl.com/{grupo}/{id}/{slug}. Cualquier otro destino es que no la encontró.
         Ok(response
             .headers()
             .get(header::LOCATION)
             .and_then(|location| location.to_str().ok())
-            .and_then(|location| location.split_once("/anime/"))
+            .and_then(|location| location.split_once(&format!("/{group}/")))
             .and_then(|(_, path)| path.split('/').next()?.parse().ok()))
     }
 
@@ -517,7 +530,7 @@ impl SimklClient {
     }
 }
 
-fn parse_simkl(body: &Value, id: u64) -> Work {
+fn parse_simkl(body: &Value, group: &str, id: u64) -> Work {
     let slug = text(&body["ids"]["slug"]).unwrap_or_default();
     let ratings = [
         ("imdb", RatingProvider::Imdb),
@@ -531,7 +544,7 @@ fn parse_simkl(body: &Value, id: u64) -> Work {
     })
     .collect();
     Work {
-        url: Some(format!("https://simkl.com/anime/{id}/{slug}")),
+        url: Some(format!("https://simkl.com/{group}/{id}/{slug}")),
         ratings,
         pages: text(&body["ids"]["imdb"])
             .filter(|id| id.starts_with("tt") && id[2..].bytes().all(|b| b.is_ascii_digit()))
@@ -599,7 +612,7 @@ fn list<T>(items: &Value, parse: impl Fn(&Value) -> Option<T>) -> Vec<T> {
         .collect()
 }
 
-fn text(value: &Value) -> Option<String> {
+pub(crate) fn text(value: &Value) -> Option<String> {
     let text = value.as_str()?.trim();
     (!text.is_empty()).then(|| text.to_owned())
 }
@@ -611,7 +624,7 @@ fn positive(value: &Value) -> Option<u32> {
 }
 
 /// Las direcciones acaban en enlaces e imágenes de la ficha: solo se aceptan páginas web.
-fn web_url(value: &Value) -> Option<String> {
+pub(crate) fn web_url(value: &Value) -> Option<String> {
     text(value).filter(|url| url.starts_with("https://") || url.starts_with("http://"))
 }
 

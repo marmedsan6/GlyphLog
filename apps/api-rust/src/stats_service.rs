@@ -13,7 +13,7 @@ use crate::{
     stats_repository,
 };
 
-const TYPES: [&str; 3] = ["anime", "manga", "game"];
+const TYPES: [&str; 5] = ["anime", "manga", "game", "series", "movie"];
 const STATUSES: [&str; 5] = [
     "watching",
     "completed",

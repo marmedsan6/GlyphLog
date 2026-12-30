@@ -102,8 +102,8 @@ fn format_cursor(timestamp: DateTime<Utc>) -> String {
 pub(crate) struct ResetRequest {
     #[schema(max_length = 500)]
     reason: Option<String>,
-    /// anime, manga o game. Si se omite, es nulo o está vacío se conserva el tipo.
-    #[schema(max_length = 20, pattern = "^(anime|manga|game)?$")]
+    /// anime, manga, game, series o movie. Si se omite, es nulo o está vacío se conserva el tipo.
+    #[schema(max_length = 20, pattern = "^(anime|manga|game|series|movie)?$")]
     new_type: Option<String>,
     #[schema(minimum = 0)]
     new_progress_total: Option<f64>,
@@ -171,7 +171,13 @@ pub(crate) async fn reset(
         None => entry.r#type,
     };
     let unit = entry_type.fixed_unit();
-    let total = reset_total(data.new_progress_total, entry.progress_total, unit)?;
+    let total = if entry_type == EntryType::Movie {
+        Some(Decimal::ONE)
+    } else if entry.r#type == EntryType::Movie && data.new_progress_total.is_none() {
+        None
+    } else {
+        reset_total(data.new_progress_total, entry.progress_total, unit)?
+    };
     let note = match data.reason.as_deref().filter(|value| !value.is_empty()) {
         Some(reason) => format!("Reinicio del seguimiento: {reason}"),
         None => "Reinicio del seguimiento".to_owned(),
