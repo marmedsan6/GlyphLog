@@ -16,6 +16,7 @@ La API es `apps/api-rust`, un binario `glyphlog-api-rust`. ADR-019 y ADR-028 rec
 | jsonwebtoken | 10 | Firma y verificación de JWT propios y de Google |
 | bcrypt | 0.17 | Hashing de contraseñas |
 | reqwest | 0.12 | Cliente HTTP a catálogos, YouTube y JWKS (Rustls) |
+| ring | 0.17 | HMAC de las direcciones de las imágenes de catálogo (ADR-036) |
 | image + webp | 0.25 / 0.3 | Avatares WebP |
 | aws-sdk-bedrockruntime | 1 | Chat SSE y generación JSON con Bedrock |
 | chrono + chrono-tz | 0.4 / 0.10 | Fechas y fronteras horarias de Madrid |
@@ -38,6 +39,8 @@ apps/api-rust/
 │   ├── rate_limit.rs        # Cuotas por IP y ruta
 │   ├── migrations.rs        # --migrate y --migrate-revert (ADR-027)
 │   ├── purge.rs             # --purge-source: retira una fuente y lo que vino de ella (ADR-030)
+│   ├── trakt_client.rs      # Búsqueda y ficha de series y películas, y sus imágenes (ADR-036)
+│   ├── catalog_image.rs     # Guarda las imágenes de Trakt y firma sus direcciones (ADR-036)
 │   ├── simkl_*.rs           # Conexión opcional con Simkl: OAuth, cifrado, traer lista y enviar cambios (ADR-031)
 │   └── *_clients.rs, llm.rs, chat_bedrock.rs, google_auth.rs, …  # Integraciones externas
 ├── migrations/              # NNNN_nombre.up.sql y .down.sql, en orden
@@ -119,8 +122,9 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/stats/overview` | Estadísticas de la colección | JWT o dispositivo |
 | `GET` | `/home/me` | Resumen personal del inicio | JWT o dispositivo |
 | `GET` | `/home/for-you` | Recomendaciones del inicio | JWT o dispositivo |
-| `GET` | `/external/search` | Búsqueda en catálogos externos (AniList/IGDB) | JWT o dispositivo |
+| `GET` | `/external/search` | Búsqueda en catálogos externos (AniList, IGDB y Trakt) | JWT o dispositivo |
 | `GET` | `/external/games/playtime` | Tiempo de juego (IGDB) | JWT o dispositivo |
+| `GET` | `/external/images/{group}/{id}/{signature}/{file}` | Portada o fondo de una serie o película, firmado y guardado en `uploads/catalog` (ADR-036) | No |
 | `GET` | `/discover/anime-season` | Anime de la temporada | No |
 | `GET` | `/discover/manga` | Manga en tendencia o nuevo | No |
 | `GET` | `/discover/games` | Juegos esperados | No |
@@ -170,6 +174,8 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `SIMKL_TOKEN_KEY` | Clave de los tokens de Simkl: 32 bytes en hexadecimal. Vacía o mal formada, la integración queda desactivada | `openssl rand -hex 32` |
 | `SIMKL_AUTHORIZE_URL` | Override opcional de la página de permiso de Simkl | `https://simkl.com/oauth2/authorize` |
 | `SIMKL_BASE_URL`, `STEAM_BASE_URL` | Overrides opcionales de los endpoints de Simkl y Steam | `https://api.simkl.com` |
+| `TRAKT_CLIENT_ID` | Client ID de la aplicación de Trakt: la única credencial del catálogo de series y películas (ADR-036). Vacío, no se buscan series ni películas; se pueden añadir a mano | `...` |
+| `TRAKT_BASE_URL`, `TRAKT_IMAGE_BASE_URL` | Overrides opcionales de la API de Trakt y del host de sus imágenes | `https://api.trakt.tv`, `https://media.trakt.tv` |
 | `YOUTUBE_API_KEY` | API key de YouTube para descubrimiento | `...` |
 | `AI_COMPLETION_PROVIDER` | Proveedor LLM: `bedrock` (por defecto) u `openai` | `openai` / `bedrock` |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Proveedor compatible con OpenAI (ADR-014) | `sk-...` |
@@ -187,6 +193,7 @@ Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/ap
 | AniList | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de anime y manga (GraphQL) y temporada |
 | IGDB | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de videojuegos, juegos esperados y tiempo de juego (ADR-026) |
 | Simkl | `work_clients.rs`, `simkl_service.rs`, `simkl_import.rs`, `simkl_send.rs` | Notas de IMDb, MyAnimeList y Simkl de una obra de anime (ADR-030) y conexión opcional con la cuenta para traer la lista y enviar cambios (ADR-031); la primera solo necesita `SIMKL_CLIENT_ID` y la segunda, además, `SIMKL_TOKEN_KEY` |
+| Trakt | `trakt_client.rs`, `catalog_image.rs` | Búsqueda y ficha de series y películas con temporadas, fechas de emisión y sinopsis en español, más sus imágenes (ADR-036). Solo necesita `TRAKT_CLIENT_ID` |
 | Steam | `work_clients.rs` | Porcentaje de reseñas positivas de un juego, con el id que da IGDB (ADR-030) |
 | YouTube | `youtube_client.rs`, `youtube_transcript.rs` | Descubrimiento de vídeos y transcripciones |
 | Bedrock | `llm.rs`, `chat_bedrock.rs` | Generación JSON y chat por SSE |
@@ -194,6 +201,18 @@ Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/ap
 | Google | `google_auth.rs` | JWKS y validación del `id_token` |
 
 La caché de descubrimiento vive en memoria y usa las fronteras horarias de Madrid (ADR-021).
+
+---
+
+## Series y películas
+
+Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `trakt` y la obra en `works` (ADR-036). El anime y el manga siguen en AniList, los juegos en IGDB, y Simkl solo añade notas.
+
+- **Una serie, una entrada.** El progreso es un número: los episodios vistos en total. La temporada y el episodio salen de `works.data.seasons`, que se guarda sin la temporada 0 (especiales) y con la fecha de los episodios que faltaban por emitir al descargarla, así que lo emitido se sabe al día sin volver a preguntar.
+- **Una película, 0 o 1 visionados.** Unidad `views`, total 1 y solo `plan_to_watch`, `completed` y `dropped`; la restricción `ck_entries_movie_status` lo sostiene en la base. Estado y progreso se escriben juntos: el estado sale del visionado y el visionado, del estado.
+- **El catálogo manda en el total.** `works_repository::sync_series` sube `progress_total` y `release_status` cuando el catálogo anuncia o recorta una temporada, y deja en paz el total que escribió la persona. No pasa por el historial ni toca `updated_at`: no es actividad. Un episodio anunciado y sin emitir responde `422`.
+- **Imágenes.** `catalog_image.rs` descarga la portada y el fondo de Trakt, comprueba que son WebP y los guarda en `uploads/catalog`; devuelve `/api/v1/external/images/...` con una firma HMAC-SHA256 de 16 bytes, derivada de `SECRET_KEY`. La ruta es pública y responde con `Cache-Control` de 30 días; sin firma válida, `404`.
+- **Retirar la fuente.** `--purge-source trakt` borra sus filas de `works` y limpia en las entradas lo que vino de ahí: portada, géneros y final. Las imágenes ya descargadas se borran a mano.
 
 ---
 

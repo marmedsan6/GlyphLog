@@ -2,7 +2,7 @@
 
 ## Overview
 
-GlyphLog utiliza Claude Sonnet 4.5 (AWS Bedrock) para analizar la colección personal del usuario y generar recomendaciones personalizadas de animes, mangas y videojuegos. Este sistema aprovecha las capacidades de razonamiento avanzado de Claude para identificar patrones en los gustos del usuario y sugerir contenido relevante.
+GlyphLog utiliza Claude Sonnet 4.5 (AWS Bedrock) para analizar la colección personal del usuario y generar recomendaciones personalizadas de animes, mangas, videojuegos, series y películas. Este sistema aprovecha las capacidades de razonamiento avanzado de Claude para identificar patrones en los gustos del usuario y sugerir contenido relevante.
 
 ## Arquitectura
 

@@ -1707,3 +1707,62 @@ la sesión está cerrada: la copia se borra y se enseña el acceso.
 dispositivo ve la copia: títulos, progreso y notas numéricas, nunca los comentarios. Una
 sesión cerrada a distancia no la borra hasta que ese dispositivo vuelve a conectarse. Por
 eso caduca a los 30 días y se borra al cerrar sesión.
+
+## ADR-036
+
+### Series y películas, con el catálogo de Trakt
+
+**Estado:** aceptado, diciembre de 2026.
+
+GlyphLog solo entendía anime, manga y videojuegos. Una serie o una película entraba como
+anime, que falsea las estadísticas y cuenta el progreso en la unidad equivocada. Ahora son
+dos tipos más, con sus reglas propias y un catálogo nuevo detrás.
+
+**Una serie es una sola entrada.** Todas sus temporadas viven en la misma ficha y el
+progreso es un único número: los episodios vistos en total. La temporada y el episodio se
+deducen de `works.data.seasons`, que guarda los episodios de cada temporada, así que no hay
+dos campos que puedan contradecirse. Los especiales, la temporada 0, no cuentan: no entran
+en la lista ni suman al total.
+
+**Una película es 0 o 1 visionados.** Su unidad es `views`, el total es siempre 1 y solo
+admite pendiente, vista y abandonada: no hay «viéndola» ni «en pausa» en algo que dura dos
+horas. Estado y progreso son lo mismo y van juntos: marcarla vista apunta el visionado, y
+quitarlo la devuelve a pendiente.
+
+**Trakt es el único catálogo de las dos.** Busca en español, da las temporadas con sus
+episodios, la fecha de cada uno y la sinopsis, y basta el Client ID de la aplicación: nadie
+inicia sesión allí. Simkl aporta lo que Trakt no da, las notas de IMDb y de Simkl, a partir
+del id de IMDb que trae la ficha. En una prueba con 30 títulos, Trakt dio portada y sinopsis
+en español en los 30. Sin `TRAKT_CLIENT_ID` no se buscan series ni películas, pero se pueden
+añadir a mano.
+
+**Un origen por tipo de obra.** `works.source` guarda `trakt_show`, `trakt_film`,
+`simkl_show` y `simkl_film` en vez de `trakt` y `simkl` porque los dos catálogos numeran
+series y películas por separado: el 1388 existe en las dos listas y sin el sufijo una fila
+pisaría a la otra.
+
+**Las imágenes las sirve la API.** Trakt prohíbe enlazar sus imágenes, así que su dirección
+no puede ir en un `<img>`. La API las descarga, las guarda en `uploads/catalog` y devuelve
+una dirección propia, `GET /api/v1/external/images/{group}/{id}/{signature}/{file}`, firmada
+con un HMAC cuya clave se deriva de `SECRET_KEY`. La ruta es pública porque una etiqueta de
+imagen no manda cabeceras, y la firma evita que el servidor sirva de almacén de imágenes
+ajenas.
+
+**Duplicados.** Antes bastaba repetir título y tipo. Ahora manda la obra del catálogo y, sin
+vínculo, título, tipo y año, contando un año que falta como el mismo. Así caben «Dune» de
+1984 y «Dune» de 2021 sin que la segunda se rechace.
+
+**El catálogo manda en el total.** Un episodio anunciado y sin emitir no se puede marcar: la
+API responde 422 y dice cuántos van, y lo que ya estaba marcado se queda. El total y el final
+de una serie los pone el catálogo al anunciarse o recortarse una temporada, sin contar como
+actividad de la persona ni tocar su estado. Si vuelve una serie que estaba completada, la
+ficha avisa de la temporada nueva y el estado sigue en completada: no ha visto nada todavía.
+
+**Vuelta atrás.** Las tres migraciones van en orden: la 0007 solo añade valores a `entry_type`
+y `progress_unit`, y por eso la API anterior sigue leyendo mientras se despliega; la 0008
+cambia las restricciones y la 0009, los índices de duplicados. Con series o películas
+guardadas la bajada se detiene, porque una API anterior a la etapa 5 no sabría leerlas y las
+entradas se perderían: la 0008 si alguna está vinculada a Trakt y la 0007 en cualquier caso.
+La marcha atrás llega entonces hasta una API que ya lea los tipos nuevos, con el catálogo
+apagado. La bajada de la 0008 borra las obras de Trakt y de Simkl, que son
+caché y se vuelven a descargar.

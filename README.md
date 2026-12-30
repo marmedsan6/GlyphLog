@@ -1,6 +1,6 @@
 # 🎮 GlyphLog
 
-### Track your anime, manga & games — all in one place
+### Track your anime, manga, games, series & movies — all in one place
 
 ![Status](https://img.shields.io/badge/estado-en%20desarrollo-yellow?style=flat-square)
 ![License](https://img.shields.io/badge/licencia-MIT-blue?style=flat-square)
@@ -13,7 +13,7 @@
 
 ## 📖 Descripción
 
-GlyphLog es una aplicación web personal para **registrar, organizar y hacer seguimiento** de animes, mangas y videojuegos. Permite llevar un control centralizado del contenido multimedia que consumes: qué estás viendo, qué has terminado, en qué punto vas y cómo lo valoras.
+GlyphLog es una aplicación web personal para **registrar, organizar y hacer seguimiento** de animes, mangas, videojuegos, series y películas. Permite llevar un control centralizado del contenido multimedia que consumes: qué estás viendo, qué has terminado, en qué punto vas y cómo lo valoras.
 
 ### Objetivo
 

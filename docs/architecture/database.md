@@ -159,38 +159,38 @@ Almacena las cuentas de usuario. Admite registro/login local y login social (Goo
 
 ### `entries`
 
-Almacena cada ítem registrado en la colección de un usuario (anime, manga o videojuego), con su configuración de progreso y el enlace al catálogo externo.
+Almacena cada ítem registrado en la colección de un usuario (anime, manga, videojuego, serie o película), con su configuración de progreso y el enlace al catálogo externo.
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
 | `id` | `UUID` | PK | Identificador único |
 | `user_id` | `UUID` | NOT NULL, FK → `users.id` ON DELETE CASCADE | Usuario propietario |
-| `title` | `VARCHAR(500)` | NOT NULL | Título del anime, manga o videojuego |
-| `type` | `entry_type` (enum) | NOT NULL | `anime`, `manga` o `game` |
-| `status` | `entry_status` (enum) | NOT NULL | Estado de seguimiento |
+| `title` | `VARCHAR(500)` | NOT NULL | Título de la obra |
+| `type` | `entry_type` (enum) | NOT NULL | `anime`, `manga`, `game`, `series` o `movie` (ADR-036) |
+| `status` | `entry_status` (enum) | NOT NULL, CHECK `ck_entries_movie_status` | Estado de seguimiento; en `movie` solo `plan_to_watch`, `completed` o `dropped` |
 | `rating` | `NUMERIC(3,1)` | NULL | Puntuación 1.0–10.0 |
 | `year` | `INTEGER` | NULL | Año de publicación |
 | `notes` | `TEXT` | NULL | Notas personales |
 | `cover_image` | `VARCHAR(500)` | NULL | Ruta relativa de la portada |
-| `progress_unit` | `progress_unit` (enum) | NULL | Unidad de progreso (derivada del tipo, ADR-009) |
-| `progress_total` | `NUMERIC(10,2)` | NULL, CHECK `>= 0` | Total objetivo de progreso |
+| `progress_unit` | `progress_unit` (enum) | NULL | Unidad de progreso, derivada del tipo (ADR-009): `episodes` en anime y series, `chapters` en manga, `hours` en juegos y `views` en películas |
+| `progress_total` | `NUMERIC(10,2)` | NULL, CHECK `>= 0` | Total objetivo de progreso; en una película siempre es 1 |
 | `current_progress` | `NUMERIC(10,2)` | NULL, CHECK `>= 0` y `<= progress_total` | Progreso actual |
 | `genres` | `JSON` | NULL | Géneros que devuelve el catálogo |
 | `season` | `VARCHAR(6)` | NULL, solo `anime`, CHECK `winter`, `spring`, `summer` o `fall` | Temporada de emisión |
-| `external_source` | `VARCHAR(10)` | NULL, CHECK `anilist` o `igdb`, en pareja con `external_id` | Catálogo de origen |
+| `external_source` | `VARCHAR(10)` | NULL, CHECK `anilist`, `igdb` o `trakt`, en pareja con `external_id` | Catálogo de origen |
 | `external_id` | `VARCHAR(32)` | NULL, en pareja con `external_source` | Identificador en el catálogo |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Fecha de creación |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Última modificación |
 
 ### `works`
 
-Caché de catálogo compartida por todos los usuarios (ADR-030). Guarda lo que cada fuente dice de una obra, con una fila por fuente e identificador: la misma obra se descarga una vez para toda la base. `external_id` es siempre el id del catálogo de la entrada (AniList o IGDB), también en lo que aportan Simkl y Steam.
+Caché de catálogo compartida por todos los usuarios (ADR-030). Guarda lo que cada fuente dice de una obra, con una fila por fuente e identificador: la misma obra se descarga una vez para toda la base. `external_id` es el id de la obra en esa fuente: el de AniList o IGDB en el catálogo de la entrada y, en lo que aportan Simkl, Steam y Trakt, el suyo. Trakt y Simkl numeran series y películas por separado, así que cada tipo de obra tiene su origen propio (ADR-036).
 
 | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|
-| `source` | `VARCHAR(10)` | NOT NULL, PK junto a `external_id`, CHECK `anilist`, `igdb`, `simkl` o `steam` | Fuente del bloque |
-| `external_id` | `VARCHAR(32)` | NOT NULL, PK junto a `source` | Identificador de la obra en el catálogo de la entrada |
-| `data` | `JSONB` | NOT NULL | Lo que devolvió la fuente; vacío significa que no tiene la obra |
+| `source` | `VARCHAR(10)` | NOT NULL, PK junto a `external_id`, CHECK `anilist`, `igdb`, `simkl`, `steam`, `trakt_show`, `trakt_film`, `simkl_show` o `simkl_film` | Fuente del bloque |
+| `external_id` | `VARCHAR(32)` | NOT NULL, PK junto a `source` | Identificador de la obra en esa fuente |
+| `data` | `JSONB` | NOT NULL | Lo que devolvió la fuente; vacío significa que no tiene la obra. En una serie, `seasons` guarda sus temporadas sin los especiales (ADR-036) |
 | `fetched_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Última consulta a la fuente |
 
 La restricción de clave primaria es `works_pkey` (`source`, `external_id`) y el CHECK, `ck_works_source`. La fila no tiene usuario: `entries` sigue guardando sus propios campos de catálogo.
@@ -322,6 +322,8 @@ Control del gasto de GlyphAI (ADR-025).
 | `anime` | Serie o película de animación japonesa |
 | `manga` | Cómic o novela gráfica japonesa |
 | `game` | Videojuego |
+| `series` | Serie, con todas sus temporadas en una sola entrada (ADR-036) |
+| `movie` | Película: 0 o 1 visionados (ADR-036) |
 
 ### `entry_status`
 
@@ -337,9 +339,10 @@ Control del gasto de GlyphAI (ADR-025).
 
 | Valor | Descripción |
 |---|---|
-| `episodes` | Unidad fija para `anime` |
+| `episodes` | Unidad fija para `anime` y `series`; en una serie, los episodios vistos de todas las temporadas (ADR-036) |
 | `chapters` | Unidad fija para `manga` |
 | `hours` | Unidad fija para `game` |
+| `views` | Unidad fija para `movie`: 0 o 1 visionados (ADR-036) |
 | `volumes`, `minutes`, `percentage` | Obsoletos para entradas nuevas; se conservan por compatibilidad con datos históricos (ADR-009) |
 
 ### `progress_event_type`
@@ -358,7 +361,8 @@ Control del gasto de GlyphAI (ADR-025).
 | `users` | `ix_users_email` | `email` | UNIQUE INDEX | Lookup en login |
 | `users` | `ix_users_provider_provider_id` | `provider`, `provider_id` | UNIQUE PARTIAL INDEX | Unicidad de cuentas OAuth (`provider_id IS NOT NULL`) |
 | `users` | `ix_users_username_lower` | `lower(username)` | UNIQUE INDEX | Unicidad case-insensitive del username |
-| `entries` | `uq_entries_user_title_type` | `user_id`, `title`, `type` | UNIQUE INDEX | Evita duplicados del mismo tipo |
+| `entries` | `uq_entries_user_work` | `user_id`, `type`, `external_source`, `external_id` | UNIQUE PARTIAL INDEX | Una entrada por obra del catálogo (`external_id IS NOT NULL`, migración `0009_unique_work`, ADR-036) |
+| `entries` | `uq_entries_user_unlinked` | `user_id`, `title`, `type`, `COALESCE(year, 0)` | UNIQUE PARTIAL INDEX | Sin vínculo, un título por tipo y año; un año que falta cuenta como el mismo (`external_id IS NULL`, ADR-036) |
 | `entries` | `ix_entries_title_trigram` | `title` | GIN (`pg_trgm`) | Búsqueda por similitud de título |
 | `entries` | `ix_entries_user_id_created_at` | `user_id`, `created_at` | COMPOSITE INDEX | Listados paginados ordenados por fecha |
 | `entries` | `ix_entries_user_type_created` | `user_id`, `type`, `created_at` | COMPOSITE INDEX | Listados filtrados por tipo |
@@ -409,4 +413,5 @@ Una base creada con Alembic se adopta si está en la revisión `f8c4e6a1b3d5`: s
 - Nunca modificar una migración ya aplicada en producción. Si hay que corregir algo, se añade una nueva.
 - El servidor no migra al arrancar: el despliegue lanza `--migrate` antes de sustituir la API, y un fallo deja la versión anterior en marcha.
 - La reversión de un despliegue es, si el esquema cambió, `--migrate-revert` con la imagen nueva y después la imagen anterior de Rust.
+- La 0007 (`series_and_movies`) solo añade valores a `entry_type` y `progress_unit`, así que la API anterior sigue leyendo mientras se despliega. Con series o películas guardadas no se puede deshacer: la bajada de la 0008 falla si alguna está vinculada a Trakt, y la de la 0007 se niega siempre, porque la versión anterior no sabría leerlas (ADR-036).
 - `apps/api-rust/tests/migrations.rs` crea bases desechables y comprueba la subida desde cero, la adopción de Alembic, el rechazo de un catálogo divergente y la negativa a deshacer la foto inicial.
