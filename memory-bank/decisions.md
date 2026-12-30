@@ -40,6 +40,7 @@
 | [ADR-032](#adr-032) | Web instalable y copia de la biblioteca en el dispositivo | Aceptada | diciembre 2026 |
 | [ADR-033](#adr-033) | Sesión que dura 90 días y token de acceso en memoria | Aceptada | diciembre 2026 |
 | [ADR-034](#adr-034) | Recuperar la cuenta sin correo y cerrar sesiones al momento | Aceptada | diciembre 2026 |
+| [ADR-035](#adr-035) | Abrir la biblioteca sin conexión | Aceptada | diciembre 2026 |
 
 ---
 
@@ -1548,9 +1549,8 @@ coincide con la de la sesión recuperada al arrancar (ADR-033); si no, se borra.
 al cerrar sesión no bastaba: una sesión cerrada a distancia (ADR-034) no pasa por ahí, y
 otra pestaña con la sesión anterior podía volver a escribirla.
 
-**Lo que falta para que la promesa se cumpla del todo.** La copia sirve a quien pierde la
-red con la app ya abierta. Al abrirla sin red no se puede renovar la sesión, así que se
-ve la pantalla de acceso y no la biblioteca.
+**Hasta dónde llega.** Esta copia sirve a quien pierde la red con la app ya abierta. Para
+abrirla sin red está la de ADR-035.
 
 ## ADR-033
 
@@ -1609,9 +1609,8 @@ haga el rollback.
 distancia (RF-6) llega con ADR-034, y el `Origin` protege de un sitio ajeno, no de un
 XSS en el propio. `/auth/refresh` no tiene cuota por IP: el token tiene
 256 bits y el hash va indexado, así que no es adivinable, pero un flood sin cookie
-es un SELECT barato por petición. Y sin red al arrancar la app no puede saber que
-había sesión: pinta el acceso en vez de la copia sin conexión de la biblioteca,
-que habrá que resolver cuando esa copia tenga su propia ruta.
+es un SELECT barato por petición. Y sin red al arrancar la app no puede saber si había
+sesión: lo que enseña entonces lo decide ADR-035.
 
 ## ADR-034
 
@@ -1646,7 +1645,8 @@ fuera no se puede averiguar qué correos tienen cuenta.
 actual: la misma transacción revoca las sesiones web y todos los tokens de dispositivo,
 así que la extensión y los asistentes MCP pierden el acceso en ese momento. Al canjear
 el código no queda ninguna sesión viva; al cambiarla con la sesión abierta, solo
-sobrevive la que lo pide.
+sobrevive la que lo pide. En los dos casos se entrega otro código y el anterior deja de
+valer: quien lo hubiera visto podría deshacer el cambio.
 
 **Cerrar una sesión vale al momento.** El token de acceso lleva ahora `sid`, la familia
 de `auth_sessions` de la que sale, y cada petición comprueba que esa familia siga
@@ -1676,7 +1676,34 @@ así que termina aunque el navegador corte, y lo que falle se anota en el regist
 
 **Lo que queda fuera.** Si se pierden la contraseña y el código, la cuenta no se
 recupera sola: no hay otra llave, y una cuenta que entra con Google no tiene ninguna de
-las dos. Cambiar la contraseña con la sesión abierta no anula el código, que se renueva
-aparte; el formulario lo avisa. El borrado no pide la contraseña: basta la sesión abierta
+las dos. El borrado no pide la contraseña: basta la sesión abierta
 y escribir `BORRAR`. Y las portadas sustituidas antes de este cambio siguen en el disco
 sin dueño conocido: habrá que limpiarlas una vez a mano.
+
+## ADR-035
+
+### Abrir la biblioteca sin conexión
+
+**Estado:** aceptado, diciembre de 2026.
+
+Al abrir la app instalada sin red no se puede renovar la sesión, y lo que se veía era la
+pantalla de acceso, que sin red no sirve de nada. Ahora, si el servidor no contesta y hay
+una copia de la biblioteca en el dispositivo, se enseña esa copia.
+
+**Una copia aparte.** La caché de consultas (ADR-032) solo tiene las páginas que se han
+visto: seis entradas en curso y nada de las secciones plegadas. Enseñarla como «tu
+biblioteca» sería mentir. `offline-library.ts` pide la lista entera, de cien en cien, al
+entrar y cada vez que cambia algo, y la guarda con su cuenta y su fecha.
+
+**Solo lectura y fuera del router.** Es una página sin enlaces ni botones de guardar, con
+buscador, progreso y nota. No hay cola de cambios pendientes: resolver conflictos al
+volver la red es otro problema. Como no cambia la dirección, al recuperar la conexión se
+recarga y aparece la página que se había pedido. Las portadas no se guardan.
+
+**Cuándo sale.** Solo si no hay respuesta o el servidor da un 5xx. Un 401 significa que
+la sesión está cerrada: la copia se borra y se enseña el acceso.
+
+**Lo que se acepta.** Sin red no se puede comprobar la sesión, así que quien tenga el
+dispositivo ve la copia: títulos, progreso y notas numéricas, nunca los comentarios. Una
+sesión cerrada a distancia no la borra hasta que ese dispositivo vuelve a conectarse. Por
+eso caduca a los 30 días y se borra al cerrar sesión.

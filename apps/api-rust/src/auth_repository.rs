@@ -122,14 +122,16 @@ pub(crate) async fn replace_password(
     user: Uuid,
     current: &str,
     password: &str,
+    code: &[u8],
 ) -> Result<bool, sqlx::Error> {
     let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, updated_at = now()
+        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now()
          WHERE id = $1 AND hashed_password = $2",
     )
     .bind(user)
     .bind(current)
     .bind(password)
+    .bind(code)
     .execute(db)
     .await?;
     Ok(updated.rows_affected() == 1)

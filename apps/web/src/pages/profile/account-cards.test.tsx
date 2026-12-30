@@ -65,6 +65,26 @@ describe('SecurityCard', () => {
   })
 })
 
+describe('Cambiar la contraseña', () => {
+  it('avisa de que el código cambia y enseña el nuevo', async () => {
+    vi.mocked(account.changePassword).mockResolvedValue('NNNN-VVVV')
+    const user = renderCard(<SecurityCard hasRecoveryCode />)
+
+    await user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
+    expect(screen.getByText(/el que tienes dejará de valer/)).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Contraseña actual'), 'secreto123')
+    await user.type(screen.getByLabelText('Contraseña nueva'), 'secreto456')
+    await user.type(screen.getByLabelText('Repite la contraseña nueva'), 'secreto456')
+    await user.click(screen.getByRole('button', { name: 'Guardar contraseña' }))
+
+    expect(await screen.findByTestId('recovery-code')).toHaveTextContent('NNNN-VVVV')
+    expect(screen.getByRole('status')).toHaveTextContent('el anterior ya no vale')
+    await user.click(screen.getByLabelText('Lo he guardado'))
+    await user.click(screen.getByRole('button', { name: 'Terminar' }))
+    expect(screen.getByRole('button', { name: 'Cambiar contraseña' })).toBeInTheDocument()
+  })
+})
+
 describe('AccountDataCard', () => {
   async function openDialog() {
     const user = renderCard(<AccountDataCard />)

@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   closeEntrySavers: vi.fn(),
   queryClientClear: vi.fn(),
   clearPersistedQueryCache: vi.fn(() => Promise.resolve()),
+  clearOfflineLibrary: vi.fn(() => Promise.resolve()),
 }))
 
 vi.mock('@/lib/auth-token', () => ({ clearAccessToken: mocks.clearAccessToken }))
@@ -16,6 +17,8 @@ vi.mock('@/lib/query-client', () => ({ queryClient: { clear: mocks.queryClientCl
 vi.mock('@/lib/query-persist', () => ({
   clearPersistedQueryCache: mocks.clearPersistedQueryCache,
 }))
+
+vi.mock('@/lib/offline-library', () => ({ clearOfflineLibrary: mocks.clearOfflineLibrary }))
 
 describe('clearSession', () => {
   beforeEach(() => {
@@ -31,5 +34,6 @@ describe('clearSession', () => {
     // La copia del dispositivo para leer sin conexión también se borra: si no,
     // el siguiente que abra la app vería la biblioteca del anterior.
     expect(mocks.clearPersistedQueryCache).toHaveBeenCalledOnce()
+    expect(mocks.clearOfflineLibrary).toHaveBeenCalledOnce()
   })
 })

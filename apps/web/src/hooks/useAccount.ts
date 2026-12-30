@@ -29,9 +29,10 @@ export function useChangePassword() {
 
   return useMutation({
     mutationFn: changePassword,
-    // El servidor cierra las demás sesiones y desconecta los dispositivos.
+    // El servidor cierra las demás sesiones, desconecta los dispositivos y crea otro código.
     onSuccess: async () => {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
         queryClient.invalidateQueries({ queryKey: [SESSIONS_QUERY_KEY] }),
         queryClient.invalidateQueries({ queryKey: [DEVICES_QUERY_KEY] }),
       ])

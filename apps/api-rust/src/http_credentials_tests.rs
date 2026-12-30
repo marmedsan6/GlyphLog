@@ -246,7 +246,7 @@ async fn recuperar_la_cuenta_no_deja_colarse_a_nadie_a_la_vez() {
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn cambiar_la_contrasena_pide_la_actual_y_conserva_solo_esta_sesion() {
+async fn cambiar_la_contrasena_conserva_solo_esta_sesion_y_anula_el_codigo() {
     let api = Api::start().await;
     let path = "/api/v1/users/me/password";
     let (email, here) = api.sign_up().await;
@@ -265,10 +265,8 @@ async fn cambiar_la_contrasena_pide_la_actual_y_conserva_solo_esta_sesion() {
     );
     assert_eq!(api.get(ME, &there.token).await.0, StatusCode::OK);
 
-    assert_eq!(
-        change(PASSWORD, NEW_PASSWORD).await.0,
-        StatusCode::NO_CONTENT
-    );
+    let (status, body) = change(PASSWORD, NEW_PASSWORD).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(api.alive(&here).await, (true, true));
     assert_eq!(api.alive(&there).await, (false, false));
     assert_eq!(
@@ -276,6 +274,12 @@ async fn cambiar_la_contrasena_pide_la_actual_y_conserva_solo_esta_sesion() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
+
+    // El código de antes ya no vale; el que se acaba de entregar, sí.
+    let old = here.code.as_deref().unwrap();
+    assert_eq!(api.recover(&email, old, PASSWORD).await, wrong_code());
+    let new = body["recovery_code"].as_str().unwrap();
+    assert_eq!(api.recover(&email, new, PASSWORD).await.0, StatusCode::OK);
 }
 
 #[tokio::test]

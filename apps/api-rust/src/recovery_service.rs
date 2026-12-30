@@ -103,26 +103,31 @@ pub(crate) async fn recover(
 }
 
 /// Cambia la contraseña con la sesión abierta. Solo sigue viva la sesión que lo pide.
+/// También cambia el código: quien hubiera visto el anterior podría deshacer el cambio.
 pub(crate) async fn change_password(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
     request: Result<PasswordChange, ApiError>,
-) -> Result<(), ApiError> {
+) -> Result<RecoveryCodeResponse, ApiError> {
     let session = auth::authenticate_session(&mut *pool.acquire().await?, jwt, token).await?;
     let request = request?;
     let current = check_password(pool, session.user_id, request.current_password).await?;
     let password = hash_password(request.new_password).await?;
+    let (code, hash) = new_code()?;
 
     let mut tx = pool.begin().await?;
-    auth_repository::lock_user(&mut tx, session.user_id).await?;
-    if !auth_repository::replace_password(&mut tx, session.user_id, &current, &password).await? {
+    let user = session.user_id;
+    auth_repository::lock_user(&mut tx, user).await?;
+    if !auth_repository::replace_password(&mut tx, user, &current, &password, &hash).await? {
         return Err(WRONG_PASSWORD);
     }
-    session_repository::revoke_all(&mut tx, session.user_id, session.session_id).await?;
-    device_repository::revoke_all(&mut tx, session.user_id).await?;
+    session_repository::revoke_all(&mut tx, user, session.session_id).await?;
+    device_repository::revoke_all(&mut tx, user).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(RecoveryCodeResponse {
+        recovery_code: code,
+    })
 }
 
 /// Genera otro código y anula el anterior. Pide la contraseña porque el código la

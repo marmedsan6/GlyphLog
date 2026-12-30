@@ -514,7 +514,7 @@ async fn recover_account(
     security(("bearer" = [])),
     request_body = PasswordChange,
     responses(
-        (status = 204, description = "Contraseña cambiada; se cierran las demás sesiones y los dispositivos"),
+        (status = 200, description = "Contraseña cambiada, con otro código de recuperación; se cierran las demás sesiones y los dispositivos", body = RecoveryCodeResponse),
         (status = 400, description = "La contraseña actual no es correcta", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 409, description = "La cuenta entra con Google", body = ErrorBody),
@@ -530,15 +530,16 @@ async fn change_password(
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<StatusCode, ApiError> {
+) -> Result<impl IntoResponse, ApiError> {
     let token = bearer_token(&headers)?;
     let request = parse_json(&headers, &body).and_then(PasswordChange::parse);
     state
         .account
         .limiter
         .check(rate_limit::Route::Password, client_host(peer, client))?;
-    recovery_service::change_password(&state.pool, &state.jwt, token, request).await?;
-    Ok(StatusCode::NO_CONTENT)
+    let response =
+        recovery_service::change_password(&state.pool, &state.jwt, token, request).await?;
+    Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
 }
 
 #[utoipa::path(
