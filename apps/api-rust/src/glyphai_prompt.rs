@@ -6,6 +6,9 @@ use rust_decimal::Decimal;
 
 use crate::entry_repository::{ChatEntry, EntryStatus};
 
+/// Entradas de la colección que como mucho van en el contexto.
+pub(crate) const CONTEXT_ENTRIES: usize = 200;
+
 const IDENTITY: &str = r#"Eres GlyphAI, el asistente personal de GlyphLog, especializado exclusivamente en anime, manga, videojuegos, series y películas.
 
 Conoces la colección del usuario (sus entradas con tipo, estado, rating, géneros, año, progreso y notas) y la usas para dar respuestas y recomendaciones personalizadas. Con tus herramientas puedes consultar la colección y proponer cambios, que el usuario guarda o descarta."#;
@@ -35,7 +38,11 @@ pub(crate) fn build(mut entries: Vec<ChatEntry>) -> String {
             entry.rating.unwrap_or_default(),
         ))
     });
-    let mut lines: Vec<_> = entries.into_iter().take(200).map(format_entry).collect();
+    let mut lines: Vec<_> = entries
+        .into_iter()
+        .take(CONTEXT_ENTRIES)
+        .map(format_entry)
+        .collect();
     let header = format!("TU COLECCIÓN ({} entradas):", lines.len());
     let mut size = header.chars().count()
         + lines

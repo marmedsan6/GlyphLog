@@ -442,20 +442,24 @@ async fn una_portada_que_ya_nadie_usa_no_se_queda_en_el_disco() {
     // Al borrar la entrada, salvo que otra persona también la use.
     let shared = upload().await;
     let (_, stranger) = api.sign_up().await;
-    let fields = [
-        ("title", "Prestada"),
-        ("type", "game"),
-        ("status", "watching"),
-        ("cover_image_url", shared.as_str()),
-    ];
-    let (status, borrowed) = api.create(&stranger.token, &fields).await;
-    assert_eq!(status, StatusCode::CREATED, "{borrowed}");
-    let borrowed = format!("/api/v1/entries/{}", borrowed["id"].as_str().unwrap());
+    let borrowed = api.game(&stranger.token, "Prestada").await;
+    borrow_cover(&api, &borrowed, &shared).await;
+    let borrowed = format!("/api/v1/entries/{borrowed}");
     for (path, token, remains) in [(&entry, token, true), (&borrowed, &stranger.token, false)] {
         let response = api.request(Method::DELETE, path, token).send().await;
         assert_eq!(response.unwrap().status(), StatusCode::NO_CONTENT);
         assert_eq!(exists(&shared), remains);
     }
+}
+
+/// Una entrada con la portada de otro, como las que pudieron crearse antes de rechazarlo.
+async fn borrow_cover(api: &Api, entry: &str, url: &str) {
+    sqlx::query("UPDATE entries SET cover_image = $2 WHERE id = $1")
+        .bind(entry.parse::<Uuid>().unwrap())
+        .bind(url)
+        .execute(&api.db)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -490,13 +494,8 @@ async fn borrar_la_cuenta_no_deja_filas_ni_archivos_y_respeta_los_ajenos() {
         ("Trampa", foreign.as_str()),
         ("Escape", "/uploads/covers/../../Cargo.toml"),
     ] {
-        let fields = [
-            ("title", title),
-            ("type", "game"),
-            ("status", "watching"),
-            ("cover_image_url", url),
-        ];
-        assert_eq!(api.create(token, &fields).await.0, StatusCode::CREATED);
+        let id = api.game(token, title).await;
+        borrow_cover(&api, &id, url).await;
     }
     sqlx::query(
         "INSERT INTO ai_calls (id, user_id, kind, model, input_tokens, output_tokens, cost_usd)
@@ -517,7 +516,7 @@ async fn borrar_la_cuenta_no_deja_filas_ni_archivos_y_respeta_los_ajenos() {
         .body(vec![b' '; 3 * 1024 * 1024]);
     assert_eq!(
         huge.send().await.unwrap().status(),
-        StatusCode::PAYLOAD_TOO_LARGE
+        StatusCode::UNAUTHORIZED
     );
     assert!(fs::exists(file(&own_cover)).unwrap() && fs::exists(&avatar).unwrap());
 

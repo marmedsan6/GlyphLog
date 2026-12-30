@@ -13,6 +13,12 @@ export const createImage = (url: string): Promise<HTMLImageElement> =>
   })
 
 /**
+ * Lado mayor del recorte. Sobra para mostrarlo y evita subir los 12 MP o más de una foto
+ * de móvil, que la API rechaza por encima de 4096 píxeles.
+ */
+export const MAX_OUTPUT_SIDE = 1600
+
+/**
  * Recorta la imagen basándose en las coordenadas de píxeles proporcionadas por react-easy-crop.
  * Devuelve un archivo File recortado listo para ser subido al servidor.
  */
@@ -29,9 +35,10 @@ export async function getCroppedImage(
     throw new Error('No se pudo obtener el contexto 2D del canvas')
   }
 
-  // Establecer el tamaño del canvas igual al tamaño del recorte final
-  canvas.width = pixelCrop.width
-  canvas.height = pixelCrop.height
+  // El canvas tiene el tamaño del recorte, reducido si supera el máximo (nunca ampliado)
+  const scale = Math.min(1, MAX_OUTPUT_SIDE / Math.max(pixelCrop.width, pixelCrop.height))
+  canvas.width = Math.max(1, Math.round(pixelCrop.width * scale))
+  canvas.height = Math.max(1, Math.round(pixelCrop.height * scale))
 
   // Dibujar la porción recortada de la imagen original en el canvas
   ctx.drawImage(
@@ -42,8 +49,8 @@ export async function getCroppedImage(
     pixelCrop.height,
     0,
     0,
-    pixelCrop.width,
-    pixelCrop.height
+    canvas.width,
+    canvas.height
   )
 
   // Exportar el contenido del canvas como un archivo File

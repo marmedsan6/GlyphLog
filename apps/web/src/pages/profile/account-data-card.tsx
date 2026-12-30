@@ -38,7 +38,12 @@ export function AccountDataCard() {
   const download = useMutation({
     mutationFn: exportAccount,
     onSuccess: saveFile,
-    onError: () => toast({ title: 'No se pudieron descargar tus datos', variant: 'destructive' }),
+    onError: (error) =>
+      toast({
+        title: 'No se pudieron descargar tus datos',
+        description: getSaveErrorMessage(error),
+        variant: 'destructive',
+      }),
   })
 
   return (

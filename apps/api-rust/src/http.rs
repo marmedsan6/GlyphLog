@@ -19,7 +19,7 @@ use axum::{
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
-use tokio::sync::OnceCell;
+use tokio::sync::{OnceCell, Semaphore};
 use tower_http::{
     cors::{AllowOrigin, CorsLayer},
     services::ServeDir,
@@ -48,7 +48,7 @@ use crate::{
     avatar,
     chat_bedrock::ChatBedrock,
     collection::{EntryCreate, EntryPage, EntryUpdate, ListQuery, query_integer},
-    collection_service, conversation_service, cover,
+    collection_service, collection_turn, conversation_service, cover,
     details_service::{self, CatalogLink, EntryDetails},
     device_service::{self, ActivationResponse, DeviceList, PairingResponse},
     discover_clients::MangaList,
@@ -78,10 +78,21 @@ use crate::{
     youtube_service,
 };
 
+#[path = "admission.rs"]
+mod admission;
+use admission::Admitted;
+
 #[derive(Clone)]
 struct AppState {
+    /// Memoria de los cuerpos grandes que se están atendiendo.
+    body_budget: Arc<Semaphore>,
     simkl: Option<Arc<Simkl>>,
     simkl_limit: Arc<rate_limit::RateLimiter>,
+    /// Por usuario: cada búsqueda gasta las cuotas de catálogo que comparten todos.
+    catalog_limit: Arc<rate_limit::RateLimiter>,
+    import_limit: Arc<rate_limit::RateLimiter>,
+    /// Por usuario y tipo: decodificar y guardar imágenes cuesta memoria y disco.
+    upload_limit: Arc<rate_limit::RateLimiter>,
     pool: PgPool,
     jwt: JwtVerifier,
     account: Arc<AccountService>,
@@ -132,6 +143,9 @@ fn router_with_discover(
     let (router, _) = api_routes().split_for_parts();
     let catalog = Arc::new(ExternalSearchService::from_env());
     router
+        // Las rutas que necesitan más lo piden una a una, con su propio tope.
+        .layer(DefaultBodyLimit::max(MAX_SMALL_BODY))
+        .layer(middleware::from_fn(admission::drain_unread))
         .nest_service("/uploads/covers", ServeDir::new(cover::DIRECTORY))
         .nest(
             "/uploads/avatars",
@@ -141,8 +155,12 @@ fn router_with_discover(
         )
         .layer(cors)
         .with_state(AppState {
+            body_budget: Arc::new(Semaphore::new(admission::BUDGET_KIB)),
             simkl: Simkl::from_env(catalog.clone()).map(Arc::new),
             simkl_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
+            catalog_limit: Arc::new(rate_limit::RateLimiter::new("30/minute", "30/minute")),
+            import_limit: Arc::new(rate_limit::RateLimiter::new("5/minute", "5/minute")),
+            upload_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             pool,
             jwt,
             account: Arc::new(account),
@@ -154,6 +172,21 @@ fn router_with_discover(
             discover,
         })
 }
+
+/// Topes de los cuerpos. Los que pasan de `MAX_SMALL_BODY` entran además con `Admitted`.
+const MAX_SMALL_BODY: usize = 128 * 1024;
+/// Las rutas sin sesión no pasan por `Admitted`: su tope es lo único que acota la memoria de
+/// miles de peticiones a la vez. Un correo, una contraseña o un token caben de sobra.
+const MAX_ANONYMOUS_BODY: usize = 16 * 1024;
+const MAX_PROFILE_BODY: usize = 64 * 1024;
+const MAX_CHAT_BODY: usize = 2 * 1024 * 1024;
+/// El análisis rechaza más de 800 kB de lista; escapada en JSON no llega al doble.
+const MAX_PARSE_BODY: usize = 2 * 1024 * 1024;
+/// 500 entradas con título y notas al máximo de caracteres rondan los 3 MB.
+const MAX_IMPORT_BODY: usize = 4 * 1024 * 1024;
+/// Un JSON de objetos diminutos ocupa en memoria cien veces su tamaño: lo que hay que
+/// limitar es cuántos valores trae. Una importación de 500 entradas ronda los 20.000.
+const MAX_JSON_VALUES: usize = 100_000;
 
 // Las redirecciones y los alias de DELETE solo reproducen el enrutado de FastAPI.
 // Los servicios de ficheros, CORS y el estado se añaden después de separar el contrato.
@@ -171,20 +204,24 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(simkl_callback))
         .routes(routes!(simkl_preview))
         .routes(routes!(simkl_import))
-        .routes(routes!(register))
-        .routes(routes!(login))
-        .routes(routes!(google))
+        .routes(routes!(register).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(login).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(google).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(refresh_token))
         .routes(routes!(logout))
         .routes(routes!(list_sessions))
         .routes(routes!(revoke_session))
-        .routes(routes!(recover_account))
+        .routes(routes!(recover_account).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .route("/api/v1/devices", get(devices_redirect))
         .routes(routes!(list_devices))
         .routes(routes!(revoke_device))
         .routes(routes!(pair_device).map(|r| r.delete(revoke_reserved_device)))
         .routes(routes!(create_assistant_token))
-        .routes(routes!(activate_device).map(|r| r.delete(revoke_reserved_device)))
+        .routes(
+            routes!(activate_device)
+                .map(|r| r.delete(revoke_reserved_device))
+                .layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)),
+        )
         .route(
             "/api/v1/entries",
             get(collection_redirect).post(collection_redirect),
@@ -197,12 +234,12 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update_progress))
         .routes(routes!(reset_progress))
         .routes(routes!(get_history))
-        .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::max(MAX_PROFILE_BODY)))
         .routes(routes!(delete_account))
         .routes(routes!(export_account))
         .routes(routes!(change_password))
         .routes(routes!(renew_recovery_code))
-        .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
         .routes(routes!(stats_overview))
         .routes(routes!(search_external))
         .routes(routes!(game_playtime))
@@ -214,15 +251,15 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(discover_games))
         .routes(routes!(home_me))
         .routes(routes!(home_for_you))
-        .routes(routes!(glyphai_chat).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(glyphai_chat).layer(DefaultBodyLimit::max(MAX_CHAT_BODY)))
         .routes(routes!(glyphai_list))
         .routes(routes!(glyphai_detail, glyphai_delete))
         .routes(routes!(glyphai_save_proposal))
         .routes(routes!(glyphai_discard_proposal))
         .routes(routes!(glyphai_recommendations))
         .routes(routes!(glyphai_youtube))
-        .routes(routes!(import_parse).layer(DefaultBodyLimit::disable()))
-        .routes(routes!(import_execute).layer(DefaultBodyLimit::disable()))
+        .routes(routes!(import_parse).layer(DefaultBodyLimit::max(MAX_PARSE_BODY)))
+        .routes(routes!(import_execute).layer(DefaultBodyLimit::max(MAX_IMPORT_BODY)))
 }
 
 /// Genera la misma descripción que usa el registro de rutas, sin construir AppState.
@@ -531,8 +568,12 @@ async fn change_password(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<impl IntoResponse, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let token = bearer_token(&headers)?;
     let request = parse_json(&headers, &body).and_then(PasswordChange::parse);
     state
@@ -564,7 +605,7 @@ async fn renew_recovery_code(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<
     (
         [(header::HeaderName, &'static str); 1],
@@ -572,6 +613,10 @@ async fn renew_recovery_code(
     ),
     ApiError,
 > {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let token = bearer_token(&headers)?;
     let request = parse_json(&headers, &body).and_then(PasswordConfirmation::parse);
     state
@@ -590,15 +635,20 @@ async fn renew_recovery_code(
     responses(
         (status = 200, description = "Todos los datos de la cuenta", body = Object),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Los datos pasan del tamaño máximo de una descarga", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
     )
 )]
 async fn export_account(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let data =
-        account_data_service::export(&state.pool, &state.jwt, bearer_token(&headers)?).await?;
+    // La sesión va antes del turno: sin ella no se hace cola.
+    web_user(&state, &headers).await?;
+    let turn = collection_turn::export().await?;
+    let token = bearer_token(&headers)?;
+    let (data, turn) = account_data_service::export(&state.pool, &state.jwt, token, turn).await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/json"),
@@ -608,7 +658,7 @@ async fn export_account(
             ),
             (header::CACHE_CONTROL, NO_STORE),
         ],
-        data,
+        collection_turn::send_holding(data, turn),
     )
         .into_response())
 }
@@ -627,8 +677,12 @@ async fn export_account(
 async fn delete_account(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<(HeaderMap, StatusCode), ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let token = bearer_token(&headers)?;
     let confirmed = parse_json(&headers, &body).and_then(|body| AccountDeletion::check(&body));
     account_data_service::delete(
@@ -637,6 +691,7 @@ async fn delete_account(
         token,
         confirmed,
         state.simkl.clone(),
+        &state.catalog,
     )
     .await?;
     let mut cookies = HeaderMap::new();
@@ -772,15 +827,23 @@ async fn pair_device(
         (status = 410, description = "Código caducado", body = ErrorBody),
         (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
 async fn activate_device(
     State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<ActivationResponse>, ApiError> {
     let activation = Activation::parse(parse_json(&headers, &body)?)?;
+    // El código es corto para poder escribirlo a mano: sin límite se podría adivinar.
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Activate, client_host(peer, client))?;
     device_service::activate(&state.pool, activation)
         .await
         .map(Json)
@@ -802,8 +865,12 @@ async fn activate_device(
 async fn create_assistant_token(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<(StatusCode, Json<ActivationResponse>), ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let token = bearer_token(&headers)?;
     let request = parse_json(&headers, &body).and_then(AssistantTokenRequest::parse);
     let response =
@@ -916,21 +983,34 @@ async fn list_entries(
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
         (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
 async fn create_entry(
     State(state): State<AppState>,
     headers: HeaderMap,
-    request: Request,
+    request: Admitted<Request>,
 ) -> Result<(StatusCode, Json<Entry>), ApiError> {
+    let Admitted {
+        body: request,
+        permit: _permit,
+    } = request;
     let mut form = EntryForm::read(request).await?;
     let token = bearer_token(&headers)?;
     let cover = form.take_file();
     let fields = EntryCreate::parse(form.fields).and_then(|data| Ok((data, cover?)));
-    collection_service::create_entry(&state.pool, &state.jwt, token, fields, state.catalog)
-        .await
-        .map(|entry| (StatusCode::CREATED, Json(entry)))
+    collection_service::create_entry(
+        &state.pool,
+        &state.jwt,
+        &state.upload_limit,
+        &state.catalog_limit,
+        token,
+        fields,
+        state.catalog,
+    )
+    .await
+    .map(|entry| (StatusCode::CREATED, Json(entry)))
 }
 
 #[utoipa::path(
@@ -980,8 +1060,12 @@ async fn update_entry(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<Entry>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let content = parse_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let fields = with_entry_id(&id, EntryUpdate::parse(content));
@@ -1061,8 +1145,12 @@ async fn link_entry(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<Entry>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let token = bearer_token(&headers)?;
     let request = with_entry_id(
         &id,
@@ -1086,6 +1174,7 @@ async fn link_entry(
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
@@ -1093,15 +1182,19 @@ async fn upload_cover(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    request: Request,
+    request: Admitted<Request>,
 ) -> Result<Json<Entry>, ApiError> {
+    let Admitted {
+        body: request,
+        permit: _permit,
+    } = request;
     let mut form = EntryForm::read(request).await?;
     let token = bearer_token(&headers)?;
     let content = form
         .take_file()
         .and_then(|cover| cover.ok_or_else(|| ApiError::Invalid("Field required".into())));
     let fields = with_entry_id(&id, content);
-    cover::replace(&state.pool, &state.jwt, token, fields)
+    cover::replace(&state.pool, &state.jwt, &state.upload_limit, token, fields)
         .await
         .map(Json)
 }
@@ -1126,10 +1219,14 @@ async fn update_progress(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<Entry>, ApiError> {
-    // FastAPI descarta JSON mal formado antes de resolver la autenticación. La validación
-    // de campos ocurre después, junto con la ruta, y comparte el mismo formato de error.
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
+    // `Admitted` ya ha comprobado la sesión. La validación de campos ocurre después, junto
+    // con la ruta, y comparte el mismo formato de error que el JSON mal formado.
     let content = parse_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let fields = with_entry_id(
@@ -1161,8 +1258,12 @@ async fn reset_progress(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<Entry>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let content = parse_json(&headers, &body)?;
     let token = bearer_token(&headers)?;
     let fields = with_entry_id(&id, ResetRequest::parse(content).map_err(ApiError::Invalid));
@@ -1232,6 +1333,7 @@ async fn get_profile(
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
         (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
@@ -1239,8 +1341,14 @@ async fn get_profile(
 async fn update_profile(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<ProfileResponse>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
+    // La sesión va antes que el JSON: sin ella no se gasta memoria en interpretar el cuerpo.
+    web_user(&state, &headers).await?;
     // Esta ruta de FastAPI exige un Content-Type JSON antes de activar el parser.
     // Los bytes sin ese encabezado llegan a la validación del modelo tras el JWT.
     let body = if !body.is_empty()
@@ -1255,7 +1363,10 @@ async fn update_profile(
             body.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&body),
         )?
     };
-    profile_service::update(&state.pool, &state.jwt, bearer_token(&headers)?, body)
+    // Se convierte antes de la siguiente espera: el JSON no se queda en memoria.
+    let changes = profile_service::Changes::parse(&body);
+    drop(body);
+    profile_service::update(&state.pool, &state.jwt, bearer_token(&headers)?, changes)
         .await
         .map(Json)
 }
@@ -1270,18 +1381,24 @@ async fn update_profile(
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
 async fn upload_avatar(
     State(state): State<AppState>,
     headers: HeaderMap,
-    request: Request,
+    request: Admitted<Request>,
 ) -> Result<Json<AvatarResponse>, ApiError> {
+    let Admitted {
+        body: request,
+        permit: _permit,
+    } = request;
     let mut form = EntryForm::read_with_file(request, "avatar", Some(avatar::MAX_SIZE + 1)).await?;
     profile_service::upload_avatar(
         &state.pool,
         &state.jwt,
+        &state.upload_limit,
         bearer_token(&headers)?,
         form.take_file(),
     )
@@ -1334,6 +1451,7 @@ async fn stats_overview(
         (status = 200, description = "OK", body = ParseResponse),
         (status = 400, description = "Petición mal formada", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
         (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
@@ -1343,14 +1461,16 @@ async fn stats_overview(
 async fn import_parse(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<ParseResponse>, ApiError> {
-    let body = strict_json(&headers, &body)?;
-    let token = bearer_token(&headers)?;
-    let user_id = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
-    ai_quota::check_budget(&state.pool).await?;
+    let Admitted { body, permit } = body;
+    // Todas las esperas van antes de interpretar el JSON, y este se convierte enseguida: la
+    // API usa un solo hilo, así que solo hay un JSON interpretado a la vez.
+    let user_id = web_user(&state, &headers).await?;
+    ai_quota::check_budget(&state.pool, user_id).await?;
     let llm = completion_client(&state).await?;
-    let request = ParseRequest::parse(body).map_err(ApiError::Invalid)?;
+    let request = ParseRequest::parse(strict_json(&headers, &body)?).map_err(ApiError::Invalid)?;
+    drop((body, permit));
     import_service::parse(&state.pool, llm, user_id, request)
         .await
         .map(Json)
@@ -1364,25 +1484,29 @@ async fn import_parse(
         (status = 200, description = "OK", body = ExecuteResponse),
         (status = 400, description = "Petición mal formada", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
 async fn import_execute(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<ExecuteResponse>, ApiError> {
-    let body = strict_json(&headers, &body)?;
-    let token = bearer_token(&headers)?;
-    let mut db = state.pool.acquire().await?;
-    let user_id = authenticate_jwt(&mut db, &state.jwt, token).await?;
+    let Admitted { body, permit } = body;
+    let user_id = web_user(&state, &headers).await?;
+    state
+        .import_limit
+        .check_user(rate_limit::Route::ImportExecute, user_id)?;
     // FastAPI resuelve esta dependencia en ambas rutas, aunque execute no invoque el modelo.
     completion_client(&state).await?;
-    let entries = execute_request(body).map_err(ApiError::Invalid)?;
-    Ok(Json(
-        import_service::execute(&mut db, &state.catalog, user_id, entries).await,
-    ))
+    let entries = execute_request(strict_json(&headers, &body)?).map_err(ApiError::Invalid)?;
+    drop((body, permit));
+    let (response, _) =
+        import_service::execute(&state.pool, state.catalog.clone(), user_id, entries).await;
+    Ok(Json(response))
 }
 
 #[utoipa::path(
@@ -1397,6 +1521,7 @@ async fn import_execute(
         (status = 400, description = "Petición mal formada", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
@@ -1406,8 +1531,7 @@ async fn search_external(
     headers: HeaderMap,
 ) -> Result<Json<SearchResponse>, ApiError> {
     let token = bearer_token(&headers)?;
-    let mut tx = state.pool.begin().await?;
-    authenticate(&mut tx, &state.jwt, token).await?;
+    let user = authenticate_read(&state.pool, &state.jwt, token).await?;
     let params = query_params(uri.query())?;
     let query = params.get("q");
     let raw_kind = params.get("type");
@@ -1428,9 +1552,10 @@ async fn search_external(
             "La consulta de búsqueda debe tener al menos 3 caracteres",
         ));
     }
+    state
+        .catalog_limit
+        .check_user(rate_limit::Route::Search, user)?;
     let response = state.catalog.search(query, kind).await;
-    // get_db cierra la sesión de FastAPI sin commit para estas lecturas.
-    tx.rollback().await?;
     Ok(Json(response))
 }
 
@@ -1475,6 +1600,7 @@ async fn catalog_image(
         (status = 400, description = "Petición mal formada", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
     )
 )]
@@ -1484,8 +1610,7 @@ async fn game_playtime(
     headers: HeaderMap,
 ) -> Result<Json<GamePlaytime>, ApiError> {
     let token = bearer_token(&headers)?;
-    let mut tx = state.pool.begin().await?;
-    authenticate(&mut tx, &state.jwt, token).await?;
+    let user = authenticate_read(&state.pool, &state.jwt, token).await?;
     let params = query_params(uri.query())?;
     let title = python_trim(
         params
@@ -1495,8 +1620,10 @@ async fn game_playtime(
     if title.is_empty() {
         return Err(ApiError::BadRequest("El título del juego es obligatorio"));
     }
+    state
+        .catalog_limit
+        .check_user(rate_limit::Route::Playtime, user)?;
     let response = state.catalog.playtime(title).await;
-    tx.rollback().await?;
     Ok(Json(response))
 }
 
@@ -1519,14 +1646,14 @@ async fn game_playtime(
 async fn generate_recommendations(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<recommendation_service::Response>, ApiError> {
-    let body = strict_json(&headers, &body)?;
-    let token = bearer_token(&headers)?;
-    let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
-    ai_quota::check_budget(&state.pool).await?;
+    let Admitted { body, permit } = body;
+    let user = web_user(&state, &headers).await?;
+    ai_quota::check_budget(&state.pool, user).await?;
     let llm = completion_client(&state).await?;
-    let request = recommendation_service::Request::parse(body)?;
+    let request = recommendation_service::Request::parse(strict_json(&headers, &body)?)?;
+    drop((body, permit));
     recommendation_service::generate(&state.pool, llm, &state.catalog, user, request)
         .await
         .map(Json)
@@ -1550,15 +1677,15 @@ async fn generate_recommendations(
 async fn analyze_youtube(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<youtube_service::Response>, ApiError> {
-    let body = strict_json(&headers, &body)?;
-    let token = bearer_token(&headers)?;
-    let user = authenticate_jwt(&mut *state.pool.acquire().await?, &state.jwt, token).await?;
-    ai_quota::check_budget(&state.pool).await?;
+    let Admitted { body, permit } = body;
+    let user = web_user(&state, &headers).await?;
+    ai_quota::check_budget(&state.pool, user).await?;
     let client = YoutubeClient::from_env()?;
     let llm = JsonLlm::bedrock_default_chain().await;
-    let channels = youtube_service::channels(&body)?;
+    let channels = youtube_service::channels(&strict_json(&headers, &body)?)?;
+    drop((body, permit));
     youtube_service::analyze(&state.pool, client, &llm, user, channels)
         .await
         .map(Json)
@@ -1636,8 +1763,8 @@ fn public_json<T: Serialize>(body: T) -> Response {
 )]
 async fn home_me(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
     let token = bearer_token(&headers)?;
-    let body = home_service::me(&state.pool, &state.jwt, token, &state.discover).await?;
-    Ok(private_json(body))
+    let (body, turn) = home_service::me(&state.pool, &state.jwt, token, &state.discover).await?;
+    private_json(&body, turn)
 }
 
 #[utoipa::path(
@@ -1655,12 +1782,22 @@ async fn home_for_you(
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let token = bearer_token(&headers)?;
-    let body = home_service::for_you(&state.pool, &state.jwt, token, &state.discover).await?;
-    Ok(private_json(body))
+    let (body, turn) =
+        home_service::for_you(&state.pool, &state.jwt, token, &state.discover).await?;
+    private_json(&body, turn)
 }
 
-fn private_json<T: Serialize>(body: T) -> Response {
-    ([(header::CACHE_CONTROL, "private, no-store")], Json(body)).into_response()
+/// Lo que sale de una lectura grande sigue en memoria hasta enviarlo: el turno va con ello.
+fn private_json<T: Serialize>(body: &T, turn: collection_turn::Turn) -> Result<Response, ApiError> {
+    let data = serde_json::to_vec(body).map_err(|_| ApiError::Internal)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (header::CACHE_CONTROL, "private, no-store"),
+        ],
+        collection_turn::send_holding(data, turn),
+    )
+        .into_response())
 }
 
 #[utoipa::path(
@@ -1697,8 +1834,12 @@ async fn simkl_status(
 async fn simkl_configure(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<SimklStatus>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let user = web_user(&state, &headers).await?;
     let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
         "La conexión con Simkl no está configurada.",
@@ -1785,8 +1926,12 @@ async fn simkl_callback(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<SimklStatus>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let user = web_user(&state, &headers).await?;
     let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
         "La conexión con Simkl no está configurada.",
@@ -1826,6 +1971,7 @@ async fn simkl_preview(
         .simkl_limit
         .check(rate_limit::Route::Simkl, client_host(peer, client))?;
 
+    let _turn = collection_turn::simkl().await?;
     service.preview(&state.pool, user).await.map(Json)
 }
 
@@ -1848,8 +1994,12 @@ async fn simkl_import(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<SimklImportResult>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
     let user = web_user(&state, &headers).await?;
     let service = state.simkl.as_ref().ok_or(ApiError::Unavailable(
         "La conexión con Simkl no está configurada.",
@@ -1859,7 +2009,21 @@ async fn simkl_import(
         .check(rate_limit::Route::Simkl, client_host(peer, client))?;
     let input = serde_json::from_value(strict_json(&headers, &body)?)
         .map_err(|_| ApiError::BadRequest("Petición de Simkl no válida."))?;
+    let _turn = collection_turn::simkl().await?;
     service.import(&state.pool, user, input).await.map(Json)
+}
+
+/// Autentica sin guardar nada y devuelve la conexión al pool. Es para las rutas que después
+/// llaman a un proveedor externo: si la retuvieran, un proveedor lento agotaría el pool.
+async fn authenticate_read(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<Uuid, ApiError> {
+    let mut tx = pool.begin().await?;
+    let user = authenticate(&mut tx, jwt, token).await?;
+    tx.rollback().await?;
+    Ok(user.id)
 }
 
 async fn web_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiError> {
@@ -1876,6 +2040,7 @@ async fn web_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiErro
         (status = 400, description = "Petición mal formada", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
         (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
@@ -1885,12 +2050,13 @@ async fn web_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiErro
 async fn glyphai_chat(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Response, ApiError> {
-    let body = strict_json(&headers, &body)?;
+    let Admitted { body, permit } = body;
     let user = web_user(&state, &headers).await?;
-    ai_quota::check_budget(&state.pool).await?;
-    let request = glyphai_input::ChatRequest::parse(&body)?;
+    ai_quota::check_budget(&state.pool, user).await?;
+    let request = glyphai_input::ChatRequest::parse(&strict_json(&headers, &body)?)?;
+    drop((body, permit));
     let body = glyphai_service::chat(state.pool, state.chat_llm, user, request).await?;
     Ok((
         [
@@ -1947,11 +2113,12 @@ async fn glyphai_detail(
     State(state): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-) -> Result<Json<conversation_service::Detail>, ApiError> {
+) -> Result<Response, ApiError> {
     let user = web_user(&state, &headers).await?;
-    conversation_service::detail(&state.pool, user, device_uuid(&id)?)
-        .await
-        .map(Json)
+    let id = device_uuid(&id)?;
+    let turn = collection_turn::read().await?;
+    let detail = conversation_service::detail(&state.pool, user, id).await?;
+    private_json(&detail, turn)
 }
 
 #[utoipa::path(
@@ -2061,17 +2228,21 @@ async fn decide_proposal(
 async fn glyphai_recommendations(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<glyphai_service::WithConversation<recommendation_service::Response>>, ApiError> {
-    let body = strict_json(&headers, &body)?;
+    let Admitted { body, permit } = body;
     let user = web_user(&state, &headers).await?;
-    ai_quota::check_budget(&state.pool).await?;
+    ai_quota::check_budget(&state.pool, user).await?;
     let llm = completion_client(&state).await?;
-    let body = recommendation_service::body_object(&body)?;
-    let (kind, id) = glyphai_input::combine(
-        recommendation_service::Request::chat_kind(body.get("type")),
-        glyphai_input::conversation_id(body.get("conversation_id")),
-    )?;
+    let (kind, id) = {
+        let body = strict_json(&headers, &body)?;
+        let fields = recommendation_service::body_object(&body)?;
+        glyphai_input::combine(
+            recommendation_service::Request::chat_kind(fields.get("type")),
+            glyphai_input::conversation_id(fields.get("conversation_id")),
+        )?
+    };
+    drop((body, permit));
     glyphai_service::recommendations(&state.pool, llm, &state.catalog, user, id, kind)
         .await
         .map(Json)
@@ -2096,18 +2267,22 @@ async fn glyphai_recommendations(
 async fn glyphai_youtube(
     State(state): State<AppState>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Admitted<Bytes>,
 ) -> Result<Json<glyphai_service::WithConversation<youtube_service::Response>>, ApiError> {
-    let body = strict_json(&headers, &body)?;
+    let Admitted { body, permit } = body;
     let user = web_user(&state, &headers).await?;
-    ai_quota::check_budget(&state.pool).await?;
+    ai_quota::check_budget(&state.pool, user).await?;
     let client = YoutubeClient::from_env()?;
     let llm = JsonLlm::bedrock_default_chain().await;
-    let fields = recommendation_service::body_object(&body)?;
-    let (channels, id) = glyphai_input::combine(
-        youtube_service::channels(&body),
-        glyphai_input::conversation_id(fields.get("conversation_id")),
-    )?;
+    let (channels, id) = {
+        let body = strict_json(&headers, &body)?;
+        let fields = recommendation_service::body_object(&body)?;
+        glyphai_input::combine(
+            youtube_service::channels(&body),
+            glyphai_input::conversation_id(fields.get("conversation_id")),
+        )?
+    };
+    drop((body, permit));
     glyphai_service::youtube(&state.pool, client, &llm, user, id, channels)
         .await
         .map(Json)
@@ -2161,6 +2336,7 @@ fn parse_json(headers: &HeaderMap, body: &[u8]) -> Result<Value, ApiError> {
     if headers.contains_key(header::CONTENT_TYPE) && !json_content_type(headers) {
         return Ok(Value::Bool(false));
     }
+    check_json_values(body)?;
     serde_json::from_slice(body).map_err(|_| ApiError::Invalid("JSON decode error".into()))
 }
 
@@ -2173,7 +2349,28 @@ fn strict_json(headers: &HeaderMap, body: &[u8]) -> Result<Value, ApiError> {
     }
     let text = import_json_text(body)
         .ok_or(ApiError::BadRequest("There was an error parsing the body"))?;
+    check_json_values(text.as_bytes())?;
     serde_json::from_str(&text).map_err(|_| ApiError::Invalid("JSON decode error".into()))
+}
+
+/// Cuenta, fuera de las cadenas, lo que precede a cada valor. Va antes de interpretar.
+fn check_json_values(text: &[u8]) -> Result<(), ApiError> {
+    let (mut values, mut quoted, mut escaped) = (0, false, false);
+    for &byte in text {
+        match byte {
+            _ if escaped => escaped = false,
+            b'\\' if quoted => escaped = true,
+            b'"' => quoted = !quoted,
+            b'{' | b'[' | b',' if !quoted => values += 1,
+            _ => {}
+        }
+    }
+    if values > MAX_JSON_VALUES {
+        return Err(ApiError::Invalid(
+            "El JSON tiene demasiados elementos".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn import_json_text(body: &[u8]) -> Option<Cow<'_, str>> {
@@ -2248,6 +2445,23 @@ fn with_entry_id<T>(id: &str, content: Result<T, ApiError>) -> Result<(Uuid, T),
         (Err(id), Err(ApiError::Invalid(body))) => Err(ApiError::Invalid(format!("{id}; {body}"))),
         (Err(detail), _) => Err(ApiError::Invalid(detail)),
         (_, Err(error)) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod json_limit_tests {
+    use super::*;
+
+    #[test]
+    fn counts_values_outside_strings() {
+        let commas = ",".repeat(MAX_JSON_VALUES + 1);
+        let text = format!(r#"{{"a":"\"{commas}","b":"\\"}}"#);
+        assert!(check_json_values(text.as_bytes()).is_ok());
+        let dense = format!("[{}0]", "0,".repeat(MAX_JSON_VALUES));
+        assert!(check_json_values(dense.as_bytes()).is_err());
+        // Una barra invertida escapada no alarga la cadena.
+        let after = format!(r#"["\\"{}]"#, ",0".repeat(MAX_JSON_VALUES));
+        assert!(check_json_values(after.as_bytes()).is_err());
     }
 }
 

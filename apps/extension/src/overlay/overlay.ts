@@ -193,7 +193,7 @@ export class OverlayComponent {
         <div class="gl-overlay">
           <div class="gl-overlay-container">
             <div class="gl-overlay-title">✓ Progreso actualizado</div>
-            <div class="gl-overlay-subtitle">${progressLabel} de ${this.data?.title}</div>
+            <div class="gl-overlay-subtitle">${progressLabel} de ${this.escapeHtml(this.data?.title ?? '')}</div>
           </div>
         </div>
       `;

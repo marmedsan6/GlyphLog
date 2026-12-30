@@ -180,6 +180,33 @@ async fn channels_without_videos_skip_the_model_and_broken_answers_fail() {
     ));
 }
 
+#[tokio::test]
+async fn a_channel_that_does_not_exist_does_not_spend_a_search() {
+    let searches: Arc<Mutex<Vec<String>>> = Arc::default();
+    let api = Router::new()
+        .route("/channels", get(|| async { Json(json!({"items": []})) }))
+        .route(
+            "/search",
+            get({
+                let searches = searches.clone();
+                move |Query(query): Query<HashMap<String, String>>| async move {
+                    searches.lock().unwrap().push(query["q"].clone());
+                    Json(json!({"items": []}))
+                }
+            }),
+        );
+    let mut client = youtube().await;
+    client.api_base = Url::parse(&format!("{}/", serve(api).await)).unwrap();
+
+    for path in ["@noexiste", "user/noexiste", "c/personalizado"] {
+        let url = format!("https://www.youtube.com/{path}");
+        assert_eq!(client.channel_id(&url).await.unwrap(), None, "{path}");
+    }
+
+    // Un nombre `/c/` no lo resuelve `channels`: es el único que hay que buscar.
+    assert_eq!(*searches.lock().unwrap(), ["personalizado"]);
+}
+
 #[test]
 fn accepts_between_one_and_five_channels() {
     for count in [1, 5] {
@@ -230,4 +257,39 @@ async fn chat_suggestions_are_saved_in_the_conversation() {
     assert!(messages[0].1.ends_with("/channel/uno"));
     assert!(messages[1].1.contains("Berserk (manga, nuevo)"));
     assert_eq!(messages[1].2.as_deref(), Some("Berserk"));
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_paused_model_does_not_give_the_youtube_quota_back() {
+    let _guard = SPEND.lock().await;
+    let db = database().await;
+    let user = new_user(&db).await;
+    // Un gasto que ya llena el mes: la reserva del modelo choca con la pausa.
+    let spend = uuid::Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ai_calls(id,user_id,kind,model,input_tokens,output_tokens,cost_usd)
+         VALUES ($1,$2,'import','test',1,1,1000)",
+    )
+    .bind(spend)
+    .bind(user)
+    .execute(&db)
+    .await
+    .unwrap();
+    let llm = fake_llm(|_| panic!("con la IA en pausa no se llama al modelo")).await;
+
+    let result = analyze(&db, youtube().await, &llm, user, urls(&["uno"])).await;
+
+    sqlx::query("DELETE FROM ai_calls WHERE id = $1")
+        .bind(spend)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(result, Err(ApiError::GlyphAiPaused)));
+    let used: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_usage WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(used, 1);
 }

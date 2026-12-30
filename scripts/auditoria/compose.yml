@@ -1,0 +1,127 @@
+# Copia aislada de producción para las pruebas de resistencia y seguridad (etapa 7).
+# Mismas imágenes y mismo nginx, con otra red, otros volúmenes, cuentas inventadas y
+# proveedores falsos. Se maneja solo con scripts/auditoria/copia.sh.
+name: glyphlog-auditoria
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: glyphlog
+      POSTGRES_PASSWORD: glyphlog
+      POSTGRES_DB: glyphlog
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glyphlog -d glyphlog"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    networks: [auditoria]
+
+  migrations:
+    image: ${API_IMAGE:-glyphlog-api-rust:minipc}
+    pull_policy: never
+    command: ["glyphlog-api-rust", "--migrate"]
+    healthcheck:
+      disable: true
+    environment:
+      DATABASE_URL: postgresql://glyphlog:glyphlog@postgres:5432/glyphlog
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [auditoria]
+
+  proveedores:
+    image: node:26-alpine
+    working_dir: /auditoria
+    command: ["node", "proveedores-falsos.mjs"]
+    volumes:
+      - .:/auditoria:ro
+    ports:
+      - "127.0.0.1:18990:18990"
+    networks: [auditoria]
+
+  api:
+    image: ${API_IMAGE:-glyphlog-api-rust:minipc}
+    pull_policy: never
+    mem_limit: 768m
+    # Sin intercambio: pasarse de la memoria tiene que verse como un reinicio.
+    memswap_limit: 768m
+    restart: unless-stopped
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
+    environment:
+      GLYPHLOG_RUST_BIND: 0.0.0.0:8000
+      DATABASE_URL: postgresql://glyphlog:glyphlog@postgres:5432/glyphlog
+      SECRET_KEY: clave-inventada-para-la-copia-de-auditoria
+      ALGORITHM: HS256
+      ACCESS_TOKEN_EXPIRE_MINUTES: "60"
+      ALLOWED_ORIGINS: '["https://glyphlog.qzz.io"]'
+      FORWARDED_ALLOW_IPS: 172.29.0.0/16
+      GLYPHAI_DAILY_LIMIT: ${GLYPHAI_DAILY_LIMIT:-30}
+      GLYPHAI_MONTHLY_BUDGET: ${GLYPHAI_MONTHLY_BUDGET:-15}
+      GLYPHAI_DAILY_BUDGET: ${GLYPHAI_DAILY_BUDGET:-2}
+      GLYPHAI_USER_DAILY_BUDGET: ${GLYPHAI_USER_DAILY_BUDGET:-1}
+      # Con OpenAI se puede apuntar a un modelo falso. El chat solo habla con Bedrock:
+      # sus pruebas van en `cargo test`, con el Bedrock falso que ya tienen.
+      AI_COMPLETION_PROVIDER: openai
+      OPENAI_API_KEY: inventada
+      OPENAI_BASE_URL: http://proveedores:18990/openai
+      OPENAI_MODEL: modelo-falso
+      ANILIST_BASE_URL: http://proveedores:18990/anilist
+      IGDB_BASE_URL: http://proveedores:18990/igdb
+      TWITCH_TOKEN_URL: http://proveedores:18990/twitch/token
+      IGDB_CLIENT_ID: inventada
+      IGDB_CLIENT_SECRET: inventada
+      STEAM_BASE_URL: http://proveedores:18990/steam
+      SIMKL_BASE_URL: http://proveedores:18990/simkl
+      SIMKL_CLIENT_ID: inventada
+      TRAKT_BASE_URL: http://proveedores:18990/trakt
+      TRAKT_IMAGE_BASE_URL: http://proveedores:18990/trakt-img
+      TRAKT_CLIENT_ID: inventada
+      YOUTUBE_API_KEY: inventada
+      YOUTUBE_DATA_API_BASE_URL: http://proveedores:18990/youtube
+      YOUTUBE_TRANSCRIPT_BASE_URL: http://proveedores:18990/youtube-web
+    volumes:
+      - uploads:/app/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [auditoria]
+
+  mcp:
+    image: ${MCP_IMAGE:-glyphlog-prod-mcp:latest}
+    pull_policy: never
+    environment:
+      GLYPHLOG_API_URL: http://api:8000
+      GLYPHLOG_MCP_BIND: 0.0.0.0
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [auditoria]
+
+  web:
+    image: ${WEB_IMAGE:-glyphlog-prod-web:latest}
+    pull_policy: never
+    ports:
+      - "127.0.0.1:8890:80"
+    volumes:
+      - ../../apps/web/nginx.minipc.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      mcp:
+        condition: service_healthy
+    networks: [auditoria]
+
+volumes:
+  postgres_data:
+  uploads:
+
+networks:
+  auditoria:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.29.0.0/16

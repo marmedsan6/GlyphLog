@@ -1,4 +1,4 @@
-//! Presupuesto mensual de GlyphAI para toda la aplicación y topes por usuario.
+//! Presupuesto mensual y diario de GlyphAI, y topes de peticiones por usuario.
 //! Cada intento reserva los bytes del cuerpo como tokens de entrada y el máximo de salida.
 //!
 //! Cada petición que llega al modelo (un mensaje de chat, unas recomendaciones, un
@@ -21,6 +21,10 @@ pub(crate) const RECOMMENDATIONS: &str = "recommendations";
 pub(crate) const YOUTUBE: &str = "youtube";
 pub(crate) const IMPORT: &str = "import";
 
+/// Cada análisis gasta cientos de unidades de la cuota diaria de la API de YouTube, que
+/// es común a toda la aplicación.
+const YOUTUBE_DAILY_LIMIT: i64 = 5;
+
 /// Lee un tope del entorno: sin valor usa `default`; `0` lo desactiva.
 fn limit(name: &str, default: i64) -> Option<i64> {
     match env::var(name) {
@@ -41,7 +45,8 @@ async fn consume(db: &mut PgConnection, user: Uuid, kind: &str) -> Result<Uuid, 
     let id = Uuid::new_v4();
     let daily = limit("GLYPHAI_DAILY_LIMIT", 30);
     let per_minute = limit("GLYPHAI_MINUTE_LIMIT", 5);
-    if daily.is_none() && per_minute.is_none() {
+    // El cupo de YouTube se cuenta aunque los topes generales estén desactivados.
+    if daily.is_none() && per_minute.is_none() && kind != YOUTUBE {
         return Ok(id);
     }
     check_limits(db, user, daily, per_minute).await?;
@@ -82,18 +87,25 @@ async fn check_limits(
 pub(crate) async fn count_youtube(db: &PgPool, user: Uuid) -> Result<Uuid, ApiError> {
     let mut tx = db.begin().await?;
     lock(&mut tx).await?;
+    let (used,): (i64,) = sqlx::query_as(
+        "SELECT count(*) FROM ai_usage
+         WHERE user_id = $1 AND kind = $2 AND created_at > now() - interval '24 hours'",
+    )
+    .bind(user)
+    .bind(YOUTUBE)
+    .fetch_one(&mut *tx)
+    .await?;
+    if used >= YOUTUBE_DAILY_LIMIT {
+        return Err(ApiError::Provider(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!(
+                "Has llegado al límite de {YOUTUBE_DAILY_LIMIT} análisis de YouTube en 24 horas. Vuelve a intentarlo mañana."
+            ),
+        ));
+    }
     let id = consume(&mut tx, user, YOUTUBE).await?;
     tx.commit().await?;
     Ok(id)
-}
-
-/// Devuelve el cupo de una petición que la pausa global dejó sin respuesta.
-pub(crate) async fn refund(db: &PgPool, id: Uuid) -> Result<(), ApiError> {
-    sqlx::query("DELETE FROM ai_usage WHERE id = $1")
-        .bind(id)
-        .execute(db)
-        .await?;
-    Ok(())
 }
 
 /// Serializa las reservas de gasto y la cuota de los usuarios en toda la aplicación.
@@ -144,6 +156,10 @@ fn exhausted(limit: i64, wait_seconds: f64) -> String {
 pub(crate) const PAUSED: &str =
     "GlyphAI está en pausa para todos hasta el mes que viene. Puedes conectar tu propio asistente.";
 
+/// Distinto de la pausa mensual: la ventana es de 24 horas y se recupera sola.
+pub(crate) const DAILY_CAPPED: &str =
+    "GlyphAI ha llegado a su tope de gasto diario. Vuelve a intentarlo mañana.";
+
 #[derive(Clone, Copy)]
 struct Prices {
     input: Decimal,
@@ -170,6 +186,38 @@ fn monthly_budget(value: Option<String>) -> Decimal {
 
 fn budget() -> Decimal {
     monthly_budget(env::var("GLYPHAI_MONTHLY_BUDGET").ok())
+}
+
+/// Tope de gasto en 24 horas: de toda la aplicación y de cada persona. `0` no deja gastar.
+#[derive(Clone, Copy)]
+struct DailyCaps {
+    total: Decimal,
+    user: Decimal,
+}
+
+impl DailyCaps {
+    fn load() -> Self {
+        let cap = |name, default| amount(env::var(name).ok(), Decimal::from(default), true);
+        Self {
+            total: cap("GLYPHAI_DAILY_BUDGET", 2),
+            user: cap("GLYPHAI_USER_DAILY_BUDGET", 1),
+        }
+    }
+}
+
+/// Gasto de las últimas 24 horas: el de toda la aplicación y el del usuario.
+async fn spent_last_day(
+    db: &mut PgConnection,
+    user: Uuid,
+) -> Result<(Decimal, Decimal), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT coalesce(sum(cost_usd), 0),
+                coalesce(sum(cost_usd) FILTER (WHERE user_id = $1), 0)
+         FROM ai_calls WHERE created_at > now() - interval '24 hours'",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
 }
 
 impl Prices {
@@ -210,10 +258,16 @@ async fn spent(
 }
 
 /// Rechazo temprano, antes incluso de consultar YouTube. La reserva vuelve a comprobarlo bajo bloqueo.
-pub(crate) async fn check_budget(db: &PgPool) -> Result<(), ApiError> {
+pub(crate) async fn check_budget(db: &PgPool, user: Uuid) -> Result<(), ApiError> {
     let cap = budget();
-    if cap.is_zero() || spent(&mut *db.acquire().await?, chrono::Utc::now()).await? >= cap {
+    let mut db = db.acquire().await?;
+    if cap.is_zero() || spent(&mut db, chrono::Utc::now()).await? >= cap {
         return Err(ApiError::GlyphAiPaused);
+    }
+    let daily = DailyCaps::load();
+    let (total, own) = spent_last_day(&mut db, user).await?;
+    if total >= daily.total || own >= daily.user {
+        return Err(ApiError::GlyphAiDailyCap);
     }
     Ok(())
 }
@@ -224,6 +278,7 @@ pub(crate) struct RequestBudget {
     kind: &'static str,
     first: bool,
     cap: Decimal,
+    daily: DailyCaps,
     prices: Prices,
 }
 
@@ -235,6 +290,7 @@ impl RequestBudget {
             kind,
             first: true,
             cap: budget(),
+            daily: DailyCaps::load(),
             prices: Prices::load(),
         }
     }
@@ -261,6 +317,11 @@ impl RequestBudget {
         let now = chrono::Utc::now();
         if self.cap.is_zero() || spent(&mut tx, now).await? + cost > self.cap {
             return Err(ApiError::GlyphAiPaused);
+        }
+        // Bajo el mismo bloqueo: dos peticiones a la vez no pueden pasar las dos del tope.
+        let (total, own) = spent_last_day(&mut tx, self.user).await?;
+        if total + cost > self.daily.total || own + cost > self.daily.user {
+            return Err(ApiError::GlyphAiDailyCap);
         }
         if self.first {
             consume(&mut tx, self.user, self.kind).await?;

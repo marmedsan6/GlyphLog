@@ -179,12 +179,13 @@ pub(crate) async fn open_sessions(
 ) -> Result<Vec<OpenSession>, sqlx::Error> {
     sqlx::query_as(
         "SELECT family_id AS id, min(created_at) AS created_at, max(last_used_at) AS last_used_at,
-                (array_agg(user_agent ORDER BY created_at DESC))[1] AS user_agent
+                (array_agg(left(user_agent, 500) ORDER BY created_at DESC))[1] AS user_agent
          FROM auth_sessions
          WHERE user_id = $1
          GROUP BY family_id
          HAVING bool_or(rotated_at IS NULL AND revoked_at IS NULL AND expires_at > now())
-         ORDER BY max(last_used_at) DESC",
+         ORDER BY max(last_used_at) DESC
+         LIMIT 100",
     )
     .bind(user)
     .fetch_all(db)

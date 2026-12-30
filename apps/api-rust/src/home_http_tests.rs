@@ -28,7 +28,8 @@ async fn home_routes_without_bearer_are_401_before_touching_database_or_anilist(
 
 #[tokio::test]
 async fn private_json_is_never_stored() {
-    let response = private_json(json!({"continuing": []}));
+    let turn = collection_turn::read().await.unwrap();
+    let response = private_json(&json!({"continuing": []}), turn).unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers()[header::CACHE_CONTROL],

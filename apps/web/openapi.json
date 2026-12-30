@@ -63,6 +63,16 @@
               }
             }
           },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Datos no válidos",
             "content": {
@@ -1413,6 +1423,16 @@
               }
             }
           },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -2115,6 +2135,16 @@
               }
             }
           },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -2546,6 +2576,16 @@
           },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -2994,6 +3034,16 @@
               }
             }
           },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -3150,6 +3200,16 @@
           },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -3323,8 +3383,28 @@
               }
             }
           },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -3394,6 +3474,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -4316,6 +4406,16 @@
               }
             }
           },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Datos no válidos",
             "content": {
@@ -4403,6 +4503,16 @@
           },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -4509,8 +4619,28 @@
               }
             }
           },
+          "422": {
+            "description": "Los datos pasan del tamaño máximo de una descarga",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Servicio no disponible",
             "content": {
               "application/json": {
                 "schema": {

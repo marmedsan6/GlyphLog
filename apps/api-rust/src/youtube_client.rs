@@ -60,16 +60,18 @@ impl YoutubeClient {
         static HANDLE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"/@([a-zA-Z0-9_.-]+)").unwrap());
         static LEGACY: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"/(?:c|user)/([a-zA-Z0-9_.-]+)").unwrap());
+            LazyLock::new(|| Regex::new(r"/(c|user)/([a-zA-Z0-9_.-]+)").unwrap());
         if let Some(matches) = CHANNEL.captures(url) {
             return Ok(Some(matches[1].to_owned()));
         }
-        let (param, name, query) = if let Some(matches) = HANDLE.captures(url) {
+        // `search` cuesta 100 unidades. Un handle o un `/user/` que `channels` no encuentra
+        // no existe; un `/c/` es un nombre personalizado que solo se puede buscar.
+        let (param, name, search) = if let Some(matches) = HANDLE.captures(url) {
             let name = matches.get(1).expect("grupo del handle").as_str();
-            ("forHandle", name, format!("@{name}"))
+            ("forHandle", name, false)
         } else if let Some(matches) = LEGACY.captures(url) {
-            let name = matches.get(1).expect("grupo del nombre").as_str();
-            ("forUsername", name, name.to_owned())
+            let name = matches.get(2).expect("grupo del nombre").as_str();
+            ("forUsername", name, &matches[1] == "c")
         } else {
             return Ok(None);
         };
@@ -79,12 +81,15 @@ impl YoutubeClient {
         if let Some(item) = items.first() {
             return Ok(Some(required_string(&item["id"])?));
         }
+        if !search {
+            return Ok(None);
+        }
         let items = self
             .items(
                 "search",
                 &[
                     ("part", "snippet"),
-                    ("q", &query),
+                    ("q", name),
                     ("type", "channel"),
                     ("maxResults", "1"),
                 ],

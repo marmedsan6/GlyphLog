@@ -10,6 +10,7 @@ use serde::Serialize;
 #[derive(Debug)]
 pub(crate) enum ApiError {
     GlyphAiPaused,
+    GlyphAiDailyCap,
     BadRequest(&'static str),
     Forbidden(&'static str),
     Conflict(&'static str),
@@ -60,6 +61,7 @@ impl IntoResponse for ApiError {
                 ),
             )
                 .into_response(),
+            Self::GlyphAiDailyCap => (StatusCode::TOO_MANY_REQUESTS, crate::ai_quota::DAILY_CAPPED),
             Self::BadRequest(detail) => (StatusCode::BAD_REQUEST, *detail),
             Self::Forbidden(detail) => (StatusCode::FORBIDDEN, *detail),
             Self::EntryModified => return (
@@ -100,7 +102,16 @@ impl From<sqlx::Error> for ApiError {
     fn from(error: sqlx::Error) -> Self {
         // Result permite propagar fallos de infraestructura sin incluir detalles SQL en el JSON.
         // Lección de Aprende Rust en https://aprenderust.dev/manejo-de-errores
-        eprintln!("Error de PostgreSQL en GlyphLog: {error}");
+        // PostgreSQL no guarda el carácter NUL (ni en texto ni en JSON): es un dato no válido.
+        if error
+            .as_database_error()
+            .and_then(|database| database.code())
+            .is_some_and(|code| code == "22021" || code == "22P05")
+        {
+            return Self::Invalid("El texto no puede contener el carácter NUL".into());
+        }
+        // El mensaje puede repetir texto del usuario: escapado no abre líneas en el registro.
+        eprintln!("Error de PostgreSQL en GlyphLog: {:?}", error.to_string());
         Self::Internal
     }
 }

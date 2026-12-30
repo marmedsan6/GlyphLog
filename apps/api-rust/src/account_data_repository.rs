@@ -8,12 +8,17 @@ use uuid::Uuid;
 /// Lo monta PostgreSQL en una sola consulta: así la copia es de un mismo instante y
 /// no hay que pasar cada tabla por Rust. Quedan fuera los secretos (contraseña,
 /// tokens y sus hashes), que no son datos de nadie y sí un riesgo dentro de un archivo.
+///
+/// Sin fila, la cuenta no existe. `Some(None)` si el JSON pasa de `max_bytes`: entonces no
+/// sale de PostgreSQL.
 pub(crate) async fn export(
     db: &mut PgConnection,
     user: Uuid,
-) -> Result<Option<String>, sqlx::Error> {
+    max_bytes: i32,
+) -> Result<Option<Option<String>>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT json_build_object(
+        // MATERIALIZED: el JSON se monta una vez, no una por cada uso.
+        "WITH copy AS MATERIALIZED (SELECT json_build_object(
             'exported_at', now(),
             'account', json_build_object(
                 'id', u.id, 'email', u.email, 'provider', u.provider, 'username', u.username,
@@ -70,10 +75,12 @@ pub(crate) async fn export(
                     'connected_at', k.connected_at, 'can_write', k.can_write,
                     'send_changes', k.send_changes, 'last_import_at', k.last_import_at)
                 FROM simkl_connections k WHERE k.user_id = u.id)
-        )::text
-        FROM users u WHERE u.id = $1",
+        )::text AS data
+        FROM users u WHERE u.id = $1)
+        SELECT CASE WHEN octet_length(data) <= $2 THEN data END FROM copy",
     )
     .bind(user)
+    .bind(max_bytes)
     .fetch_optional(db)
     .await
 }

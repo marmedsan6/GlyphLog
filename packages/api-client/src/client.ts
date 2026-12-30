@@ -86,7 +86,7 @@ export class GlyphLogClient {
   }
 
   getEntry(id: string, token?: string): Promise<Entry> {
-    return this.get(`/api/v1/entries/${id}`, token);
+    return this.get(`/api/v1/entries/${encodeURIComponent(id)}`, token);
   }
 
   /** Crea la entrada como multipart/form-data, igual que el formulario web. */
@@ -114,7 +114,7 @@ export class GlyphLogClient {
     patch: UpdateEntryInput,
     token?: string,
   ): Promise<Entry> {
-    return this.request<Entry>(`/api/v1/entries/${id}`, {
+    return this.request<Entry>(`/api/v1/entries/${encodeURIComponent(id)}`, {
       method: "PUT",
       json: patch,
       token,
@@ -122,7 +122,7 @@ export class GlyphLogClient {
   }
 
   async deleteEntry(id: string, token?: string): Promise<void> {
-    await this.request<null>(`/api/v1/entries/${id}`, {
+    await this.request<null>(`/api/v1/entries/${encodeURIComponent(id)}`, {
       method: "DELETE",
       token,
     });
@@ -133,7 +133,7 @@ export class GlyphLogClient {
     update: ProgressUpdateInput,
     token?: string,
   ): Promise<Entry> {
-    return this.request<Entry>(`/api/v1/entries/${id}/progress`, {
+    return this.request<Entry>(`/api/v1/entries/${encodeURIComponent(id)}/progress`, {
       method: "POST",
       json: {
         new_value: update.new_value,

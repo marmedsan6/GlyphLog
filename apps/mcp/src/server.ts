@@ -40,6 +40,9 @@ const ENTRY_STATUS = z.enum([
   "plan_to_watch",
 ]);
 
+// El id va en la ruta de la petición: cualquier otra cosa podría llevar a otra ruta.
+const ENTRY_ID = z.uuid();
+
 function ok(value: unknown): CallToolResult {
   return {
     content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
@@ -164,7 +167,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Detalle de una entrada",
       description: "Devuelve el detalle completo de una entrada por su UUID.",
-      inputSchema: { id: z.string().min(1) },
+      inputSchema: { id: ENTRY_ID },
     },
     async ({ id }) => {
       try {
@@ -218,7 +221,7 @@ export function createServer(deps: McpDeps): McpServer {
       description:
         "Actualiza campos de una entrada. Los campos ausentes no se tocan; los campos con null limpian el valor (rating, year, notes, cover_image). En una película solo se admiten los estados plan_to_watch, completed y dropped.",
       inputSchema: {
-        id: z.string().min(1),
+        id: ENTRY_ID,
         title: z.string().min(1).max(500).optional(),
         type: ENTRY_TYPE.optional(),
         status: ENTRY_STATUS.optional(),
@@ -246,7 +249,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Eliminar entrada",
       description: "Elimina una entrada de la colección por su UUID.",
-      inputSchema: { id: z.string().min(1) },
+      inputSchema: { id: ENTRY_ID },
     },
     async ({ id }) => {
       try {
@@ -266,7 +269,7 @@ export function createServer(deps: McpDeps): McpServer {
       description:
         'Fija el progreso actual de una entrada (episodios vistos, capítulos leídos, horas jugadas o visionados de una película). En una serie es un único número: los episodios vistos en total, sumando todas sus temporadas; si el episodio aún no se ha emitido, la API lo rechaza. Con mark_completed=true, al alcanzar el total la entrada pasa a "completed". Opcionalmente guarda una nota en el historial.',
       inputSchema: {
-        id: z.string().min(1),
+        id: ENTRY_ID,
         new_value: z.number().min(0),
         note: z.string().max(5000).optional(),
         mark_completed: z.boolean().optional(),

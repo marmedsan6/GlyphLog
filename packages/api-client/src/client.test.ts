@@ -225,4 +225,20 @@ describe("GlyphLogClient", () => {
     };
     expect(entry.seasons).toBeUndefined();
   });
+
+  it("no deja que un id salga de /entries/ hacia otra ruta de la API", async () => {
+    const urls: string[] = [];
+    const api = client(
+      fakeFetch((input) => {
+        urls.push(new URL(input).pathname);
+        return { status: 200, body: {} };
+      }),
+    );
+    const id = "../users/me/export?x=";
+    await api.getEntry(id);
+    await api.updateEntry(id, {});
+    await api.deleteEntry(id);
+    for (const url of urls) expect(url).toMatch(/^\/api\/v1\/entries\/[^/]+$/);
+    expect(urls).toHaveLength(3);
+  });
 });

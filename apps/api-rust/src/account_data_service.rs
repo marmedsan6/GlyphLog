@@ -2,29 +2,51 @@
 
 use std::sync::Arc;
 
-use sqlx::PgPool;
+use sqlx::{Connection, PgPool};
 use uuid::Uuid;
 
 use crate::{
     account_data_repository::{self, Leftovers},
     auth::{self, JwtVerifier},
-    auth_repository, avatar, cover,
+    auth_repository, avatar, catalog_queue,
+    collection_turn::Turn,
+    cover,
     error::ApiError,
+    external_search::ExternalSearchService,
     simkl_service::Simkl,
 };
 
 const USER_MISSING: ApiError = ApiError::Missing("Usuario no encontrado");
+/// La API tiene que tener la respuesta entera en memoria, y al recibirla llega a ocupar
+/// tres veces su tamaño.
+const MAX_EXPORT_BYTES: i32 = 60_000_000;
+const TOO_BIG: &str = "Tus datos superan el tamaño máximo de una descarga (60 MB). Borra \
+                       conversaciones o acorta notas y vuelve a intentarlo.";
 
+/// La consulta va en su propia tarea, que se queda con el turno y la conexión hasta recibirla.
+/// Si el navegador corta, SQLx lee igualmente la respuesta entera antes de reutilizar la
+/// conexión: sin esto el turno quedaría libre con esa memoria todavía ocupada.
 pub(crate) async fn export(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
-) -> Result<String, ApiError> {
+    turn: Turn,
+) -> Result<(String, Turn), ApiError> {
     let mut db = pool.acquire().await?;
     let user = auth::authenticate_jwt(&mut db, jwt, token).await?;
-    account_data_repository::export(&mut db, user)
-        .await?
-        .ok_or(USER_MISSING)
+    let (data, turn) = tokio::spawn(async move {
+        let data = account_data_repository::export(&mut db, user, MAX_EXPORT_BYTES).await;
+        // La conexión vuelve al pool con el búfer del tamaño de la respuesta: con decenas de
+        // MB en cada una de las 15, la memoria se queda ocupada.
+        db.shrink_buffers();
+        (data, turn)
+    })
+    .await
+    .map_err(|_| ApiError::Internal)?;
+    let data = data?
+        .ok_or(USER_MISSING)?
+        .ok_or_else(|| ApiError::Invalid(TOO_BIG.into()))?;
+    Ok((data, turn))
 }
 
 /// Borra la cuenta y todo lo que cuelga de ella.
@@ -38,6 +60,7 @@ pub(crate) async fn delete(
     token: &str,
     confirmed: Result<(), ApiError>,
     simkl: Option<Arc<Simkl>>,
+    catalog: &ExternalSearchService,
 ) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
     let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
@@ -51,6 +74,7 @@ pub(crate) async fn delete(
     let in_use = account_data_repository::covers_in_use(&mut tx, &left.covers).await?;
     left.covers.retain(|cover| !in_use.contains(cover));
     tx.commit().await?;
+    catalog_queue::forget(catalog, user);
 
     // En su propia tarea: si el navegador corta la conexión, la limpieza termina igual.
     tokio::spawn(clean_up(user, left, simkl))
@@ -62,11 +86,11 @@ async fn clean_up(user: Uuid, left: Leftovers, simkl: Option<Arc<Simkl>>) {
     if let Some(avatar) = left.avatar
         && avatar::remove(&avatar).await.is_err()
     {
-        eprintln!("Avatar sin borrar de una cuenta eliminada: {avatar}");
+        eprintln!("Avatar sin borrar de una cuenta eliminada: {avatar:?}");
     }
     for url in left.covers {
         if cover::remove(&url).await.is_err() {
-            eprintln!("Portada sin borrar de una cuenta eliminada: {url}");
+            eprintln!("Portada sin borrar de una cuenta eliminada: {url:?}");
         }
     }
     if let Some(simkl) = simkl {

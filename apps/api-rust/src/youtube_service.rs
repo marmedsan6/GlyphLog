@@ -145,7 +145,9 @@ pub(crate) async fn analyze(
     user: Uuid,
     channels: Vec<String>,
 ) -> Result<Response, ApiError> {
-    let usage = ai_quota::count_youtube(db, user).await?;
+    // El cupo no se devuelve aunque GlyphAI no llegue a responder: la cuota de YouTube ya
+    // está gastada.
+    ai_quota::count_youtube(db, user).await?;
     let mut analyzed = 0;
     let mut videos = Vec::new();
     for channel in channels {
@@ -188,9 +190,6 @@ pub(crate) async fn analyze(
             &mut RequestBudget::new(db, user, ai_quota::YOUTUBE).already_counted(),
         )
         .await;
-        if matches!(mentions, Err(ApiError::GlyphAiPaused)) {
-            ai_quota::refund(db, usage).await?;
-        }
         let mentions = mentions?;
         if !mentions.is_empty() {
             let titles = entry_repository::youtube_collection_titles(db, user)

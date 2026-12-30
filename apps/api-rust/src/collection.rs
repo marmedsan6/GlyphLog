@@ -761,13 +761,34 @@ fn parse_notes(notes: String) -> Result<String, String> {
     }
 }
 
+/// Lo que escriben los catálogos, Simkl y la subida de archivos: direcciones `http(s)`, la
+/// ruta de subidas y las imágenes de Trakt que sirve la propia API.
+fn is_cover_address(cover: &str) -> bool {
+    [
+        "https://",
+        "http://",
+        "/uploads/covers/",
+        "/api/v1/external/images/",
+    ]
+    .iter()
+    .any(|prefix| cover.starts_with(prefix))
+        && !cover
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || matches!(c, '"' | '<' | '>'))
+}
+
 fn parse_cover(cover: String) -> Result<String, String> {
     if cover.chars().count() > 500 {
         Err("String should have at most 500 characters".into())
+    } else if !cover.is_empty() && !is_cover_address(&cover) {
+        Err("La portada tiene que ser una dirección http(s) o una imagen subida".into())
     } else {
         Ok(cover)
     }
 }
+
+const MAX_GENRES: usize = 30;
+const MAX_GENRE_CHARS: usize = 50;
 
 fn parse_genres(genres: Value) -> Result<Option<Vec<String>>, String> {
     let Value::Array(values) = genres else {
@@ -783,6 +804,19 @@ fn parse_genres(genres: Value) -> Result<Option<Vec<String>>, String> {
             (!genre.is_empty() && seen.insert(genre.to_lowercase())).then(|| genre.to_owned())
         })
         .collect();
+    // Holgado: los catálogos dan menos de 15 géneros, de menos de 40 caracteres.
+    if cleaned.len() > MAX_GENRES {
+        errors
+            .0
+            .push(format!("Como mucho se admiten {MAX_GENRES} géneros"));
+    } else if cleaned
+        .iter()
+        .any(|genre| genre.chars().count() > MAX_GENRE_CHARS || genre.contains('\0'))
+    {
+        errors.0.push(format!(
+            "Cada género admite como mucho {MAX_GENRE_CHARS} caracteres, sin el carácter NUL"
+        ));
+    }
     if errors.0.is_empty() {
         Ok((!cleaned.is_empty()).then_some(cleaned))
     } else {

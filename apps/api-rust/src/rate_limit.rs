@@ -1,4 +1,4 @@
-//! Ventanas fijas por IP y ruta, con la misma cuota local que slowapi.
+//! Ventanas fijas por IP (o red /64, si es IPv6) y ruta, con la misma cuota local que slowapi.
 
 use std::{
     collections::HashMap,
@@ -7,6 +7,7 @@ use std::{
 };
 
 use regex::Regex;
+use uuid::Uuid;
 
 use crate::{error::ApiError, proxy_headers::ClientHost};
 
@@ -17,7 +18,14 @@ pub(crate) enum Route {
     Google,
     Recover,
     Password,
+    Activate,
     Simkl,
+    Search,
+    Playtime,
+    ImportExecute,
+    AvatarUpload,
+    CoverUpload,
+    Enrichment,
 }
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -65,11 +73,27 @@ impl RateLimiter {
         self.check_at(route, &client, Instant::now())
     }
 
+    /// Igual que `check`, pero cuenta por cuenta de usuario: cambiar de IP no da más intentos.
+    pub(crate) fn check_user(&self, route: Route, user: Uuid) -> Result<(), ApiError> {
+        self.check(route, ClientHost::account(user))
+    }
+
     fn check_at(&self, route: Route, client: &ClientHost, now: Instant) -> Result<(), ApiError> {
         let limits = match route {
-            Route::Register | Route::Simkl => &self.register,
-            Route::Login | Route::Google | Route::Recover | Route::Password => &self.login,
+            // Las rutas por usuario usan un limitador propio con una sola regla.
+            Route::Register
+            | Route::Simkl
+            | Route::Search
+            | Route::Playtime
+            | Route::ImportExecute
+            | Route::AvatarUpload
+            | Route::CoverUpload
+            | Route::Enrichment => &self.register,
+            Route::Login | Route::Google | Route::Recover | Route::Password | Route::Activate => {
+                &self.login
+            }
         };
+        let client = client.rate_key();
         let mut windows = self.windows.lock().map_err(|_| ApiError::Internal)?;
         if now.duration_since(windows.last_cleanup) >= Duration::from_secs(60) {
             windows.entries.retain(|(_, _, limit), window| {
@@ -168,5 +192,24 @@ mod tests {
             limiter.check_at(Route::Login, ip, start + Duration::from_secs(4)),
             Err(ApiError::RateLimited(60))
         ));
+    }
+
+    #[test]
+    fn counts_an_ipv6_network_as_one_client() {
+        let limiter = RateLimiter::new("3/minute", "2/minute");
+        let now = Instant::now();
+        let check = |ip: &str| {
+            let client = ClientHost::from(ip.parse::<IpAddr>().unwrap());
+            limiter.check_at(Route::Login, &client, now).is_ok()
+        };
+        assert!(check("2001:db8:1:1::1"));
+        assert!(check("2001:db8:1:1:ffff::2"));
+        assert!(!check("2001:db8:1:1::3"));
+        assert!(check("2001:db8:1:2::1"));
+        // Una IPv4 escrita como IPv6 sigue siendo esa IPv4, no una red compartida.
+        assert!(check("::ffff:192.0.2.1"));
+        assert!(check("192.0.2.1"));
+        assert!(!check("::ffff:192.0.2.1"));
+        assert!(check("::ffff:192.0.2.2"));
     }
 }

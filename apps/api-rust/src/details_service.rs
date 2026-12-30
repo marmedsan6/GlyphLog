@@ -15,6 +15,7 @@ use crate::{
     auth::{self, JwtVerifier},
     collection::parse_external_id,
     collection_service::map_integrity,
+    collection_turn,
     entry_repository::{self, Entry, EntryStatus, EntryType, ExternalSource, Season},
     error::ApiError,
     external_search::ExternalSearchService,
@@ -273,7 +274,10 @@ pub(crate) async fn entry_details(
             None => unavailable.push(source),
         }
     }
+    // Para marcar lo relacionado que ya se tiene se lee la colección entera.
+    let _turn;
     let owned = if found.iter().any(|(_, row)| !row.work.related.is_empty()) {
+        _turn = collection_turn::read().await?;
         works_repository::owned_works(pool, user_id).await?
     } else {
         Vec::new()

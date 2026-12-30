@@ -61,6 +61,15 @@ services:
     build:
       context: ./apps/api-rust
     container_name: glyphlog-api
+    # La máquina es compartida: decodificar imágenes no puede llevarse toda la memoria.
+    # Medido el 30/12/2026 con dos avatares de 4096×4096 a la vez: pico de 356 MiB.
+    mem_limit: 768m
+    # Sin intercambio: pasarse reinicia la API en vez de arrastrar a toda la máquina.
+    memswap_limit: 768m
+    # Con un proveedor lento cada petición en espera tiene abiertas su conexión y las de
+    # salida: con los 1024 ficheros por defecto la API deja de aceptar peticiones.
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
     env_file: .env.production
     environment:
       GLYPHLOG_RUST_BIND: 0.0.0.0:8000

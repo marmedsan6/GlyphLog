@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::{
     ai_quota::{self, RequestBudget},
     chat_bedrock::{ChatBedrock, Prepared},
-    conversation_repository, conversation_service, entry_repository,
+    collection_turn, conversation_repository, conversation_service, entry_repository,
     error::ApiError,
     external_search::ExternalSearchService,
     glyphai_input::ChatRequest,
@@ -57,7 +57,11 @@ pub(crate) async fn chat(
     if let Some(id) = request.conversation_id {
         conversation_service::find(&db, user, id).await?;
     }
-    let system = glyphai_prompt::build(entry_repository::chat_entries(&db, user).await?);
+    let system = {
+        let _turn = collection_turn::read().await?;
+        let limit = glyphai_prompt::CONTEXT_ENTRIES;
+        glyphai_prompt::build(entry_repository::chat_entries(&db, user, limit).await?)
+    };
     let history = request.history();
     // Antes de reservar: una configuración inválida no debe contar como gasto.
     let steps = StepBudget::from_env().map_err(|error| {
@@ -145,6 +149,7 @@ async fn stream_chat(
             "data: {}\n\n",
             json!({"error":ai_quota::PAUSED,"code":"glyphai_paused"})
         )),
+        Ok(ChatEnd::DailyCap) => frame("error", ai_quota::DAILY_CAPPED),
         Err(error) => {
             eprintln!("GlyphAI: {error}");
             frame("error", STREAM_ERROR)
@@ -207,6 +212,7 @@ struct Agent<'a> {
 enum ChatEnd {
     Done,
     Paused,
+    DailyCap,
 }
 
 impl Agent<'_> {
@@ -233,6 +239,7 @@ impl Agent<'_> {
                 {
                     Ok(call) => call,
                     Err(ApiError::GlyphAiPaused) => return Ok(ChatEnd::Paused),
+                    Err(ApiError::GlyphAiDailyCap) => return Ok(ChatEnd::DailyCap),
                     Err(error) => return Err(format!("Falló la reserva de gasto: {error:?}")),
                 },
             };

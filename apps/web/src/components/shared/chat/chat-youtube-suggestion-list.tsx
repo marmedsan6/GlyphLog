@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 import { addSuggestionToCollection } from '@/services/youtube-discovery.service'
+import { getApiErrorMessage } from '@/utils/api-errors'
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 
 interface ChatYoutubeSuggestionListProps {
@@ -49,7 +50,7 @@ function ChatYoutubeSuggestionCard({ suggestion }: { suggestion: YoutubeSuggesti
     onError: (error) => {
       toast({
         title: 'Error',
-        description: error instanceof Error ? error.message : 'No se pudo añadir a la lista',
+        description: getApiErrorMessage(error, 'No se pudo añadir a la lista'),
         variant: 'destructive',
       })
     },

@@ -7,7 +7,7 @@ use std::{
 };
 
 use axum::body::Bytes;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -15,10 +15,11 @@ use crate::{
     auth::{self, JwtVerifier},
     entry_repository::{self, Entry},
     error::ApiError,
+    rate_limit::{RateLimiter, Route},
 };
 
 pub(crate) const DIRECTORY: &str = "uploads/covers";
-const MAX_FILE_SIZE: usize = 5 * 1024 * 1024;
+pub(crate) const MAX_FILE_SIZE: usize = 5 * 1024 * 1024;
 const INVALID_IMAGE: &str = "Formato de imagen no válido. Usa JPG, PNG o WebP.";
 
 pub(crate) struct PendingCover {
@@ -82,6 +83,26 @@ impl Drop for PendingCover {
     }
 }
 
+/// Las rutas de la carpeta de portadas las pone el servidor al subir un archivo. Quien
+/// escribe una solo puede repetir la que ya tiene: con la de otra persona impediría que se
+/// borrase su archivo.
+pub(crate) async fn check_reference(
+    db: &mut PgConnection,
+    user: Uuid,
+    url: Option<&str>,
+) -> Result<(), ApiError> {
+    let Some(url) = url.filter(|url| url.starts_with(&format!("/{DIRECTORY}/"))) else {
+        return Ok(());
+    };
+    if entry_repository::owns_cover(db, user, url).await? {
+        Ok(())
+    } else {
+        Err(ApiError::Invalid(
+            "Esa portada no es de tus entradas. Sube la imagen o usa una dirección externa.".into(),
+        ))
+    }
+}
+
 /// Borra una portada subida a partir de la URL guardada en la entrada.
 pub(crate) async fn remove(url: &str) -> Result<(), ApiError> {
     // La URL es texto del usuario: solo vale un nombre de archivo dentro de la carpeta.
@@ -115,19 +136,22 @@ pub(crate) async fn discard(pool: &PgPool, previous: Option<String>) {
         Ok::<_, ApiError>(())
     };
     if result.await.is_err() {
-        eprintln!("Portada sustituida sin borrar: {url}");
+        // La dirección es texto del usuario: escapada no puede abrir líneas en el registro.
+        eprintln!("Portada sustituida sin borrar: {url:?}");
     }
 }
 
 pub(crate) async fn replace(
     pool: &PgPool,
     jwt: &JwtVerifier,
+    uploads: &RateLimiter,
     token: &str,
     request: Result<(Uuid, Bytes), ApiError>,
 ) -> Result<Entry, ApiError> {
     let mut tx = pool.begin().await?;
     let user_id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
     let (entry_id, content) = request?;
+    uploads.check_user(Route::CoverUpload, user_id)?;
     let previous = entry_repository::lock_owned(&mut tx, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?

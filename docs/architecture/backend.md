@@ -181,6 +181,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Proveedor compatible con OpenAI (ADR-014) | `sk-...` |
 | `BEDROCK_REGION`, `BEDROCK_MODEL_ID` | Región y modelo de Bedrock | `us-east-1` |
 | `GLYPHAI_DAILY_LIMIT`, `GLYPHAI_MINUTE_LIMIT`, `GLYPHAI_MONTHLY_BUDGET` | Cuotas de GlyphAI (ADR-025) | `30` |
+| `GLYPHAI_DAILY_BUDGET`, `GLYPHAI_USER_DAILY_BUDGET` | Tope de gasto en 24 h, en USD, de toda la app y de cada usuario (ADR-025); `0` no deja gastar | `2`, `1` |
 
 Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/api/.env` y en producción por `.env.production`. Los overrides de catálogo, YouTube y timeouts están en [`docs/migration/README.md`](../migration/README.md#variables).
 

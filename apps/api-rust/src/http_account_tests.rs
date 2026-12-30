@@ -267,3 +267,124 @@ async fn stats_summarize_only_the_own_collection() {
     assert_eq!(stats["entries_by_month"], json!([[month, 3]]));
     assert_eq!(stats["current_streak_days"], 2);
 }
+
+fn plain_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    RgbImage::from_pixel(width, height, image::Rgb([7; 3]))
+        .write_to(&mut bytes, ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn un_avatar_con_demasiados_pixeles_se_rechaza_sin_decodificarlo() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    for (width, height) in [(4097, 1), (1, 4097), (6000, 6000)] {
+        let (status, body) = api
+            .upload(
+                AVATAR,
+                &user.token,
+                &[],
+                "avatar",
+                &plain_png(width, height),
+            )
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(
+            body["detail"]
+                .as_str()
+                .unwrap()
+                .contains("demasiado grande"),
+            "{body}"
+        );
+    }
+    // El límite justo y una foto de móvil de 12 MP entran.
+    for (width, height) in [(4096, 8), (4032, 3024)] {
+        let (status, body) = api
+            .upload(
+                AVATAR,
+                &user.token,
+                &[],
+                "avatar",
+                &plain_png(width, height),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    api.delete(AVATAR, &user.token).await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn codificar_un_avatar_espera_turno_sin_bloquear_la_cuenta() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let turns = crate::avatar::ENCODERS.acquire_many(2).await.unwrap();
+    let image = plain_png(4, 4);
+    let upload = api.upload(AVATAR, &user.token, &[], "avatar", &image);
+    let meanwhile = async {
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        // Mientras espera turno no hay transacción abierta: la fila sigue libre.
+        sqlx::query("SELECT id FROM users WHERE id = $1 FOR UPDATE NOWAIT")
+            .bind(user.id)
+            .execute(&api.db)
+            .await
+            .unwrap();
+        assert!(api.get(ME, &user.token).await.1["avatar_url"] == dicebear(user.id));
+        drop(turns);
+    };
+    let ((status, body), ()) = tokio::join!(upload, meanwhile);
+    assert_eq!(status, StatusCode::OK, "{body}");
+    api.delete(AVATAR, &user.token).await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn las_subidas_de_imagenes_tienen_limite_por_cuenta() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let other = api.session().await;
+    let image = plain_png(4, 4);
+    for _ in 0..20 {
+        let (status, body) = api.upload(AVATAR, &user.token, &[], "avatar", &image).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, _) = api.upload(AVATAR, &user.token, &[], "avatar", &image).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, body) = api
+        .upload(AVATAR, &other.token, &[], "avatar", &image)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    // Las portadas llevan su propia cuenta, al subirlas sueltas o con la entrada.
+    let fields = [
+        ("title", "Límite"),
+        ("type", "game"),
+        ("status", "watching"),
+    ];
+    let (status, entry) = api
+        .upload(
+            "/api/v1/entries/",
+            &user.token,
+            &fields,
+            "cover_image",
+            &image,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let cover = format!("/api/v1/entries/{}/cover", entry["id"].as_str().unwrap());
+    for _ in 0..19 {
+        let (status, body) = api
+            .upload(&cover, &user.token, &[], "cover_image", &image)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, _) = api
+        .upload(&cover, &user.token, &[], "cover_image", &image)
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    api.delete(AVATAR, &user.token).await;
+    api.delete(AVATAR, &other.token).await;
+}

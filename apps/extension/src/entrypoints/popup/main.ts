@@ -4,6 +4,7 @@
  */
 
 import { DEFAULT_API_BASE_URL, GUIDE_URL } from '~/config';
+import { coverHtml, escapeHtml } from '~/popup-cover';
 import { POPUP_COPY, popupErrorMessage } from '~/popup-status';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -287,16 +288,8 @@ function renderEntries(entries: EntryData[]): void {
       : '—';
     const unit = entry.progress_unit || '';
 
-    let coverHtml = `<div class="entry-cover-placeholder">📖</div>`;
-    if (entry.cover_image) {
-      const coverUrl = entry.cover_image.startsWith('http')
-        ? entry.cover_image
-        : `${state.apiBaseUrl.replace(/\/+$/, '')}/${entry.cover_image.replace(/^\/+/, '')}`;
-      coverHtml = `<img class="entry-cover" src="${coverUrl}" alt="Portada" />`;
-    }
-
     card.innerHTML = `
-      ${coverHtml}
+      ${coverHtml(entry.cover_image, state.apiBaseUrl)}
       <div class="entry-info">
         <div class="entry-title">${escapeHtml(entry.title)}</div>
         <div class="entry-sub">
@@ -309,16 +302,6 @@ function renderEntries(entries: EntryData[]): void {
     card.addEventListener('click', () => openDetail(entry));
     entriesList.appendChild(card);
   });
-}
-
-function escapeHtml(str: string): string {
-  return str.replace(/[&<>'"]/g, (tag) => ({
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    "'": '&#39;',
-    '"': '&quot;',
-  })[tag] || tag);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

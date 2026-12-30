@@ -14,6 +14,9 @@ use crate::{
 };
 
 const PAIRING_TTL: TimeDelta = TimeDelta::minutes(5);
+/// Seis caracteres de 32 símbolos son 30 bits: el límite por red no frena a quien tiene miles,
+/// así que el código no puede ser adivinable. Sin I ni O, que se confunden con 1 y 0.
+const PAIRING_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const DEVICE_TTL: TimeDelta = TimeDelta::days(90);
 const MAX_ACTIVE_DEVICES: i64 = 5;
 const DEVICE_LIMIT: &str = "Has alcanzado el límite de 5 dispositivos activos. Revoca un dispositivo existente antes de emparejar uno nuevo.";
@@ -69,7 +72,7 @@ pub(crate) async fn pair(
     // La limpieza heredada es global y se confirma junto con el nuevo código.
     device_repository::cleanup_expired_codes(&mut tx, Utc::now()).await?;
     let now = Utc::now();
-    let code = hex::encode_upper(random_bytes::<3>()?);
+    let code = pairing_code()?;
     let (_, hash) = device_credential()?;
     device_repository::insert_pending(
         &mut tx,
@@ -202,6 +205,14 @@ fn random_bytes<const N: usize>() -> Result<[u8; N], ApiError> {
     Ok(bytes)
 }
 
+fn pairing_code() -> Result<String, ApiError> {
+    // 256 es múltiplo de 32: el resto no favorece a ningún símbolo.
+    Ok(random_bytes::<6>()?
+        .iter()
+        .map(|byte| char::from(PAIRING_ALPHABET[usize::from(byte % 32)]))
+        .collect())
+}
+
 fn device_credential() -> Result<(String, String), ApiError> {
     let token = format!("dt_{}", hex::encode(random_bytes::<32>()?));
     let hash = format!("{:x}", Sha256::digest(token.as_bytes()));
@@ -216,4 +227,29 @@ fn timestamp(value: DateTime<Utc>) -> String {
         SecondsFormat::Micros
     };
     value.to_rfc3339_opts(precision, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashSet;
+
+    use super::*;
+
+    #[test]
+    fn pairing_codes_use_six_of_32_symbols() {
+        let alphabet: HashSet<_> = PAIRING_ALPHABET
+            .iter()
+            .map(|&byte| char::from(byte))
+            .collect();
+        assert_eq!(alphabet.len(), 32);
+        let mut seen = HashSet::new();
+        for _ in 0..500 {
+            let code = pairing_code().unwrap();
+            assert_eq!(code.len(), 6);
+            // La extensión pasa a mayúsculas lo escrito, y la API también.
+            assert_eq!(code, code.to_uppercase());
+            seen.extend(code.chars());
+        }
+        assert_eq!(seen, alphabet);
+    }
 }

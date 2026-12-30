@@ -1,6 +1,6 @@
 use super::*;
 
-use crate::support_tests::SPEND as DATABASE;
+use crate::support_tests::{SPEND as DATABASE, database, new_user};
 
 #[test]
 fn tells_how_many_seconds_to_wait() {
@@ -347,10 +347,6 @@ async fn youtube_counts_once_even_without_reaching_the_model() {
             .bind(user)
             .fetch_one(&db)
     };
-    let paused = count_youtube(&db, user).await.unwrap();
-    assert_eq!(count().await.unwrap(), 1);
-    refund(&db, paused).await.unwrap();
-    assert_eq!(count().await.unwrap(), 0);
     count_youtube(&db, user).await.unwrap();
     let reservation = RequestBudget::new(&db, user, YOUTUBE)
         .already_counted()
@@ -387,15 +383,13 @@ async fn an_import_paused_halfway_returns_what_was_already_paid() {
         .unwrap();
     // Cabe un bloque (unos 0,025 de reserva), pero no dos.
     let spend = Uuid::new_v4();
-    let current = spent(&mut db.acquire().await.unwrap(), chrono::Utc::now())
-        .await
-        .unwrap();
     sqlx::query(
-        "INSERT INTO ai_calls(id,kind,model,input_tokens,output_tokens,cost_usd)
-         VALUES ($1,'import','test',1,1,$2)",
+        "INSERT INTO ai_calls(id,user_id,kind,model,input_tokens,output_tokens,cost_usd)
+         VALUES ($1,$2,'import','test',1,1,$3)",
     )
     .bind(spend)
-    .bind(budget() - current - Decimal::new(37, 3))
+    .bind(user)
+    .bind(DailyCaps::load().user - Decimal::new(37, 3))
     .execute(&db)
     .await
     .unwrap();
@@ -418,6 +412,135 @@ async fn an_import_paused_halfway_returns_what_was_already_paid() {
         .await
         .unwrap();
     sqlx::query("DELETE FROM users WHERE id=$1")
+        .bind(user)
+        .execute(&db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn daily_budgets_cap_each_user_and_the_whole_app_atomically() {
+    let _guard = DATABASE.lock().await;
+    let db = database().await;
+    let user = new_user(&db).await;
+    let other = new_user(&db).await;
+    let prices = Prices::load();
+    let bound = prices.cost(100, 10);
+    let request = |user, caps| RequestBudget {
+        daily: caps,
+        ..RequestBudget::new(&db, user, CHAT)
+    };
+    let roomy = Decimal::from(1_000);
+
+    // Del usuario: dos peticiones suyas a la vez y sitio para una.
+    let caps = DailyCaps {
+        total: roomy,
+        user: bound,
+    };
+    let (mut a, mut b) = (request(user, caps), request(user, caps));
+    let (left, right) = tokio::join!(a.reserve("test", 100, 10), b.reserve("test", 100, 10));
+    assert!(matches!(
+        (left, right),
+        (Ok(_), Err(ApiError::GlyphAiDailyCap)) | (Err(ApiError::GlyphAiDailyCap), Ok(_))
+    ));
+    // La rechazada tampoco gasta cupo de peticiones.
+    let used: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_usage WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(used, 1);
+
+    // De toda la aplicación: dos usuarios a la vez y sitio para uno.
+    let (total, _) = spent_last_day(&mut db.acquire().await.unwrap(), user)
+        .await
+        .unwrap();
+    let caps = DailyCaps {
+        total: total + bound,
+        user: roomy,
+    };
+    let (mut a, mut b) = (request(user, caps), request(other, caps));
+    let (left, right) = tokio::join!(a.reserve("test", 100, 10), b.reserve("test", 100, 10));
+    assert!(matches!(
+        (left, right),
+        (Ok(_), Err(ApiError::GlyphAiDailyCap)) | (Err(ApiError::GlyphAiDailyCap), Ok(_))
+    ));
+
+    // Con los topes por defecto, quien ya gastó 1 USD hoy no sigue; a las 24 horas, sí.
+    let spender = new_user(&db).await;
+    let call = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO ai_calls(id,user_id,kind,model,input_tokens,output_tokens,cost_usd)
+         VALUES ($1,$2,'chat','test',1,1,1)",
+    )
+    .bind(call)
+    .bind(spender)
+    .execute(&db)
+    .await
+    .unwrap();
+    let mut spent_today = RequestBudget::new(&db, spender, CHAT);
+    assert!(matches!(
+        spent_today.reserve("test", 100, 10).await,
+        Err(ApiError::GlyphAiDailyCap)
+    ));
+    assert!(matches!(
+        check_budget(&db, spender).await,
+        Err(ApiError::GlyphAiDailyCap)
+    ));
+    sqlx::query("UPDATE ai_calls SET created_at = now() - interval '25 hours' WHERE id = $1")
+        .bind(call)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(check_budget(&db, spender).await.is_ok());
+    assert!(spent_today.reserve("test", 100, 10).await.is_ok());
+
+    sqlx::query("DELETE FROM ai_calls WHERE user_id = ANY($1)")
+        .bind([user, other, spender])
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM users WHERE id = ANY($1)")
+        .bind([user, other, spender])
+        .execute(&db)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn youtube_analyses_have_their_own_daily_quota() {
+    let _guard = DATABASE.lock().await;
+    let db = database().await;
+    let user = new_user(&db).await;
+    let add = |kind: &'static str, hours: i32| {
+        sqlx::query(
+            "INSERT INTO ai_usage (id, user_id, kind, created_at)
+             VALUES ($1, $2, $3, now() - make_interval(hours => $4))",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user)
+        .bind(kind)
+        .bind(hours)
+        .execute(&db)
+    };
+    // Ni las de otro tipo ni las de anteayer cuentan.
+    add(CHAT, 1).await.unwrap();
+    add(YOUTUBE, 25).await.unwrap();
+    for _ in 0..4 {
+        add(YOUTUBE, 1).await.unwrap();
+    }
+    count_youtube(&db, user).await.unwrap();
+
+    let sixth = count_youtube(&db, user).await;
+
+    assert!(matches!(
+        sixth,
+        Err(ApiError::Provider(StatusCode::TOO_MANY_REQUESTS, detail))
+            if detail.contains("5 análisis de YouTube")
+    ));
+    sqlx::query("DELETE FROM users WHERE id = $1")
         .bind(user)
         .execute(&db)
         .await

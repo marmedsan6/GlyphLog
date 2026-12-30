@@ -69,7 +69,9 @@ pub(crate) async fn resolve(
 }
 
 pub(crate) async fn list(db: &PgPool, user: Uuid, page: i64, limit: i64) -> Result<Page, ApiError> {
-    let offset = (page - 1).checked_mul(limit).ok_or(ApiError::Internal)?;
+    let offset = (page - 1)
+        .checked_mul(limit)
+        .ok_or_else(|| ApiError::Invalid("page está fuera de rango".into()))?;
     let (conversations, total) = conversation_repository::list(db, user, offset, limit).await?;
     Ok(Page {
         conversations,

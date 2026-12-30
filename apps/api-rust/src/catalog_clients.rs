@@ -14,6 +14,10 @@ use crate::{
 };
 
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(5);
+/// Lo más que se espera por un `Retry-After` antes de reintentar.
+const MAX_RETRY_WAIT: f64 = 2.0;
+/// Tras no conseguir el token de Twitch se pasa este tiempo sin volver a pedirlo.
+const TOKEN_RETRY_PAUSE: Duration = Duration::from_secs(60);
 const ANILIST_COMBINED: &str = r#"
 query ($search: String) {
     anime: Page(perPage: 5) {
@@ -81,6 +85,8 @@ impl SearchResult {
 
 pub(crate) struct AniListClient {
     pub(crate) url: String,
+    /// Hasta cuándo ha pedido AniList que no se le pregunte.
+    pub(crate) limited_until: std::sync::Mutex<Option<Instant>>,
 }
 
 fn release_status(value: &str) -> Option<ReleaseStatus> {
@@ -92,6 +98,24 @@ fn release_status(value: &str) -> Option<ReleaseStatus> {
 }
 
 impl AniListClient {
+    /// Lo que queda de la pausa que ha pedido AniList con un 429.
+    pub(crate) fn limit_wait(&self) -> Option<Duration> {
+        let until = *self
+            .limited_until
+            .lock()
+            .expect("lock del límite de AniList");
+        until?
+            .checked_duration_since(Instant::now())
+            .filter(|wait| !wait.is_zero())
+    }
+
+    fn limit_until(&self, until: Option<Instant>) {
+        *self
+            .limited_until
+            .lock()
+            .expect("lock del límite de AniList") = until;
+    }
+
     pub(crate) async fn release(
         &self,
         http: &Client,
@@ -158,6 +182,10 @@ impl AniListClient {
             .collect()
     }
     async fn request(&self, http: &Client, request: Value) -> Option<Value> {
+        // Insistir durante la pausa puede acabar en un bloqueo de la IP.
+        if self.limit_wait().is_some() {
+            return None;
+        }
         for attempt in 0..3 {
             let backoff = 0.5 * f64::from(1 << attempt);
             let delay = match http
@@ -168,6 +196,7 @@ impl AniListClient {
                 .await
             {
                 Ok(response) if response.status() == StatusCode::OK => {
+                    self.limit_until(None);
                     let body = response.json::<Value>().await;
                     match body {
                         Ok(body) => return Some(body),
@@ -175,20 +204,27 @@ impl AniListClient {
                         Err(_) => return None,
                     }
                 }
+                Ok(response) if response.status() == StatusCode::TOO_MANY_REQUESTS => {
+                    // Sin `Retry-After`, el minuto que documenta AniList.
+                    let asked = retry_after(&response).unwrap_or(60.0);
+                    self.limit_until(Some(Instant::now() + Duration::from_secs_f64(asked)));
+                    // Alguien está esperando la respuesta: si el catálogo pide una pausa
+                    // larga se da por fallido, sin insistir antes de tiempo.
+                    let asked = retry_after(&response).unwrap_or(backoff);
+                    if attempt == 2 || asked > MAX_RETRY_WAIT {
+                        return None;
+                    }
+                    pause(asked, backoff)
+                }
                 Ok(response)
                     if attempt < 2
-                        && matches!(response.status().as_u16(), 429 | 500 | 502 | 503 | 504) =>
+                        && matches!(response.status().as_u16(), 500 | 502 | 503 | 504) =>
                 {
-                    let retry_after = response
-                        .headers()
-                        .get("retry-after")
-                        .and_then(|value| value.to_str().ok())
-                        .and_then(|value| value.trim().parse::<f64>().ok())
-                        .filter(|value| !value.is_nan())
-                        .unwrap_or(backoff);
-                    let jitter =
-                        f64::from(getrandom::u32().unwrap_or_default()) / f64::from(u32::MAX);
-                    retry_after.min(120.0).max(backoff) + jitter * 0.5
+                    let asked = retry_after(&response).unwrap_or(backoff);
+                    if asked > MAX_RETRY_WAIT {
+                        return None;
+                    }
+                    pause(asked, backoff)
                 }
                 Err(error) if attempt < 2 && !error.is_builder() => backoff,
                 _ => return None,
@@ -197,6 +233,25 @@ impl AniListClient {
         }
         None
     }
+}
+
+/// Segundos de `Retry-After`, acotados: un valor absurdo no puede reventar la pausa.
+fn retry_after(response: &reqwest::Response) -> Option<f64> {
+    response
+        .headers()
+        .get("retry-after")?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|value| !value.is_nan())
+        .map(|value| value.clamp(0.0, 3600.0))
+}
+
+fn pause(asked: f64, backoff: f64) -> f64 {
+    let jitter = f64::from(getrandom::u32().unwrap_or_default()) / f64::from(u32::MAX);
+    asked.max(backoff) + jitter * 0.5
 }
 
 fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec<SearchResult>> {
@@ -294,7 +349,14 @@ pub(crate) struct IgdbClient {
     token_url: String,
     pub(crate) client_id: String,
     client_secret: String,
-    token: Mutex<Option<(String, Instant, Duration)>>,
+    token: Mutex<TokenState>,
+}
+
+#[derive(Default)]
+struct TokenState {
+    cached: Option<(String, Instant, Duration)>,
+    /// Cuándo falló la última petición del token.
+    failed: Option<Instant>,
 }
 
 impl IgdbClient {
@@ -320,18 +382,35 @@ impl IgdbClient {
 
     pub(crate) async fn get_token(&self, http: &Client) -> Option<String> {
         let now = Instant::now();
-        let mut token = self.token.lock().await;
-        if let Some((token, fetched_at, ttl)) = token.as_ref()
+        let mut state = self.token.lock().await;
+        if let Some((token, fetched_at, ttl)) = state.cached.as_ref()
             && now.saturating_duration_since(*fetched_at) < *ttl
         {
             return Some(token.clone());
         }
+        // Las búsquedas que esperaban este cerrojo no repiten, una a una, la petición fallida.
+        if state
+            .failed
+            .is_some_and(|failed| failed.elapsed() < TOKEN_RETRY_PAUSE)
+        {
+            return None;
+        }
+        let Some((access, ttl)) = self.request_token(http).await else {
+            state.failed = Some(Instant::now());
+            return None;
+        };
+        state.failed = None;
+        state.cached = Some((access.clone(), now, ttl));
+        Some(access)
+    }
 
+    async fn request_token(&self, http: &Client) -> Option<(String, Duration)> {
         // La API de Twitch recibe las credenciales en la query. No propagar
         // errores de reqwest porque pueden incluir esa URL.
         let response = http
             .post(&self.token_url)
-            .timeout(Duration::from_secs(10))
+            // Menor que el plazo total de la búsqueda: el fallo llega a quedar apuntado.
+            .timeout(SEARCH_TIMEOUT)
             .query(&[
                 ("client_id", self.client_id.as_str()),
                 ("client_secret", self.client_secret.as_str()),
@@ -353,8 +432,7 @@ impl IgdbClient {
             None => 0,
         };
         let ttl = Duration::from_secs(expires.saturating_sub(3600).max(0) as u64);
-        *token = Some((access.clone(), now, ttl));
-        Some(access)
+        Some((access, ttl))
     }
 
     pub(crate) async fn search(&self, http: &Client, query: &str) -> Option<Vec<SearchResult>> {
@@ -579,6 +657,7 @@ mod tests {
         (
             AniListClient {
                 url: serve(app).await,
+                limited_until: Default::default(),
             },
             requests,
         )
@@ -750,7 +829,13 @@ mod tests {
             }),
         );
         let url = serve(app).await;
-        (AniListClient { url }, hits)
+        (
+            AniListClient {
+                url,
+                limited_until: Default::default(),
+            },
+            hits,
+        )
     }
 
     #[tokio::test]
@@ -766,6 +851,18 @@ mod tests {
             start.elapsed() >= Duration::from_secs(1),
             "respeta Retry-After"
         );
+
+        let (client, hits) = anilist_status(vec![(429, Some("60")), (200, None)]).await;
+        let start = Instant::now();
+        let results = client
+            .search(&Client::new(), "a", Some(EntryType::Anime))
+            .await;
+        assert!(
+            results.is_none(),
+            "no espera un minuto dentro de la petición"
+        );
+        assert_eq!(*hits.lock().unwrap(), 1);
+        assert!(start.elapsed() < Duration::from_secs(2));
 
         for (status, attempts) in [(429, 3), (400, 1)] {
             let (client, hits) = anilist_status(vec![(status, None)]).await;
@@ -783,6 +880,7 @@ mod tests {
         assert!(client.search(&Client::new(), "a", None).await.is_none());
         let unreachable = AniListClient {
             url: "http://127.0.0.1:9/".into(),
+            limited_until: Default::default(),
         };
         assert!(
             unreachable
@@ -869,5 +967,61 @@ mod tests {
             "s".into(),
         );
         assert!(unreachable.search(&Client::new(), "a").await.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_failed_token_request_is_not_repeated_for_a_minute() {
+        let hits = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let app = Router::new().route(
+            "/token",
+            post({
+                let hits = hits.clone();
+                move || {
+                    hits.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    async { StatusCode::SERVICE_UNAVAILABLE }
+                }
+            }),
+        );
+        let url = serve(app).await;
+        let igdb = IgdbClient::new(&url, format!("{url}/token"), "id".into(), "secret".into());
+        let http = Client::new();
+
+        let (first, second, third) = tokio::join!(
+            igdb.get_token(&http),
+            igdb.get_token(&http),
+            igdb.get_token(&http),
+        );
+
+        assert!(first.is_none() && second.is_none() && third.is_none());
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 1);
+        // Pasado el minuto se vuelve a intentar.
+        igdb.token.lock().await.failed = Instant::now().checked_sub(TOKEN_RETRY_PAUSE);
+        assert!(igdb.get_token(&http).await.is_none());
+        assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    /// Un catálogo que no contesta ni con reintentos no alarga la búsqueda.
+    #[tokio::test]
+    async fn a_search_has_a_total_deadline() {
+        let app = Router::new().route("/", post(std::future::pending::<()>));
+        let catalog = crate::external_search::ExternalSearchService::new(
+            crate::external_search::CatalogSettings {
+                anilist_url: serve(app).await,
+                ..Default::default()
+            },
+        );
+        let start = Instant::now();
+
+        let response = catalog.search("Lenta", Some(EntryType::Anime)).await;
+
+        assert!(
+            start.elapsed() < Duration::from_secs(8),
+            "{:?}",
+            start.elapsed()
+        );
+        assert_eq!(
+            serde_json::to_value(response).unwrap()["results"],
+            json!([])
+        );
     }
 }

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
 import { useCreateEntry } from '@/hooks/useCreateEntry'
+import { getApiErrorMessage } from '@/utils/api-errors'
 import { getTypeLabel } from '@/utils/entry-labels'
 import type { Recommendation } from '@/services/recommendation.service'
 
@@ -42,7 +43,7 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
         onError: (error) => {
           toast({
             title: 'Error al añadir',
-            description: error.message,
+            description: getApiErrorMessage(error),
             variant: 'destructive',
           })
         },

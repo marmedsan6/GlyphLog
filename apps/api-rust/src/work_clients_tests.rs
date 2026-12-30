@@ -142,6 +142,7 @@ async fn anilist_tells_a_missing_work_from_an_outage() {
         );
         let client = AniListClient {
             url: serve(app).await,
+            limited_until: Default::default(),
         };
         let work = client.work(&Client::new(), "1").await;
         assert_eq!(work, expected, "{status}");

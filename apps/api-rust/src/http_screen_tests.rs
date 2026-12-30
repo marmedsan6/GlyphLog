@@ -37,6 +37,8 @@ async fn add(
     collection_service::create_entry(
         &api.db,
         &verifier(),
+        &crate::rate_limit::RateLimiter::new("20/minute", "20/minute"),
+        &crate::rate_limit::RateLimiter::new("30/minute", "30/minute"),
         &user.token,
         EntryCreate::parse(fields).map(|data| (data, None)),
         Arc::new(trakt.catalog()),

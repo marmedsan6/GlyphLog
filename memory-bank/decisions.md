@@ -1351,6 +1351,50 @@ la pausa. Si el proveedor rechaza la llamada sin ejecutar el modelo (permisos, v
 o saturación), se libera: una clave caducada no debe pausar la IA sin haber gastado. Borrar la cuenta desvincula el gasto sin devolverlo. Comparamos USD y EUR 1:1
 y mantenemos disponibles el historial, las propuestas y la conexión por MCP.
 
+El tope mensual permitía gastar el mes entero en un día. La misma reserva, bajo el mismo
+bloqueo, comprueba ahora una ventana móvil de 24 horas: 2 USD para toda la aplicación y 1 USD
+por usuario. Al superarla se responde 429, no la pausa mensual. Dos cuentas todavía pueden
+dejar GlyphAI sin servicio un día para todos. El análisis de YouTube tiene además un cupo de
+5 por usuario en 24 horas, porque gasta la cuota diaria de la API de YouTube.
+
+La importación guarda las entradas, responde y las completa con el catálogo en segundo plano:
+una consulta cada vez y al menos 3 s entre ellas, con un turno común a todas las cuentas,
+porque AniList admite pocas peticiones por minuto para toda la aplicación: 30 mientras está
+degradada y 90 en condiciones normales (`docs.anilist.co/guide/rate-limiting`, consultado el
+30/12/2026). Si responde 429, la entrada vuelve a la cola y no se le pregunta hasta que pase el
+`Retry-After`. Cada cuenta tiene una sola tarea y hasta 1000 entradas pendientes; lo que pase de
+ahí se guarda sin completar. Las altas sueltas que superan 30 por minuto usan la misma cola.
+Completar nunca pisa una portada o unos géneros ya puestos, ni toca una entrada cuyo título o
+tipo hayan cambiado. La cola vive en memoria: un reinicio deja sin completar lo pendiente. Si
+hiciera falta recuperarlo, habría que guardarla en la base.
+
+La API tiene 768 MiB, así que la memoria de las peticiones también tiene tope. Cada ruta lee
+como mucho 128 KiB salvo que pida más; un JSON no puede traer más de 100.000 valores, porque
+interpretado ocupa hasta cien veces su tamaño; y las rutas con cuerpos grandes comprueban la
+sesión antes de leerlos y comparten un presupuesto de 48 MiB en vuelo (`admission.rs`). Quien no
+cabe espera su turno y, a los 30 s, recibe un 503. Se descartó limitar solo el número de
+peticiones por minuto: no impide que lleguen todas a la vez. Toda ruta con sesión que lee un
+cuerpo pasa por ahí, y las rutas sin sesión admiten como mucho 16 KiB. La imagen fija los
+parámetros de glibc (`MALLOC_*`) para que la memoria liberada vuelva al sistema.
+
+Lo guardado también tiene tope, porque leerlo entero cuesta memoria:
+
+- **5.000 entradas por cuenta** (`GLYPHLOG_MAX_ENTRIES`), comprobadas en la transacción que
+  crea la entrada, tras el bloqueo que ya serializa las altas de una cuenta.
+- **Un turno común para las lecturas grandes** (`collection_turn.rs`): dos a la vez entre
+  portada, chat, recomendaciones, ficha y conversación, o una sola exportación. Se retiene
+  hasta enviar la respuesta. Simkl tiene el suyo, porque espera a otros servicios.
+- **60 MB por exportación**, comprobados en la consulta. La consulta va en su propia tarea:
+  si el navegador corta, SQLx lee la respuesta igualmente y el turno tiene que esperar.
+  Exportar por lotes quitaría el tope, pero perdería la copia de un solo instante que hoy
+  da una única consulta.
+- **Los historiales sin tope se resumen o se cortan en la consulta:** el ritmo llega sumado
+  por día, el chat lee 200 entradas y una conversación enseña sus mensajes recientes (500 o
+  2 MB).
+
+El turno es global y por orden de llegada: una cuenta que pida su portada sin parar retrasa
+la de los demás, sin llegar a tumbar la API.
+
 ## ADR-026
 
 ### Tiempo de juego desde la API oficial de IGDB

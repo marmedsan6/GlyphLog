@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::{
     ai_quota::{self, RequestBudget},
+    collection_turn,
     entry_repository::{self, EntryStatus, EntryType},
     error::ApiError,
     external_search::ExternalSearchService,
@@ -21,6 +22,8 @@ use crate::{
 const SYSTEM: &str =
     "You are a recommendation engine for anime, manga, videogames, TV series and movies.";
 const INVALID_TYPE: &str = "Input should be 'anime', 'manga', 'game', 'series' or 'movie'";
+/// Con miles de géneros escritos a mano, la lista iría entera al modelo y a la respuesta.
+const MAX_FAVORITE_GENRES: usize = 30;
 const INTERNAL: &str = "Error interno al generar recomendaciones";
 pub(crate) const UNEXPECTED: &str =
     "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.";
@@ -200,13 +203,14 @@ struct Metadata {
     model: String,
 }
 
-pub(crate) async fn generate(
+/// Lo que se le pide al modelo. La colección solo está en memoria mientras dura esta función:
+/// el modelo tarda muchos segundos en contestar.
+async fn analyze(
     db: &PgPool,
-    llm: &JsonLlm,
-    catalog: &ExternalSearchService,
     user_id: Uuid,
-    request: Request,
-) -> Result<Response, ApiError> {
+    request: &Request,
+) -> Result<(Metadata, String), ApiError> {
+    let _turn = collection_turn::read().await?;
     let mut entries = entry_repository::recommendation_entries(db, user_id)
         .await
         .map_err(|_| {
@@ -240,6 +244,7 @@ pub(crate) async fn generate(
     genres.sort_unstable_by_key(|&(name, count)| (Reverse(count), name));
     let favorite_genres = genres
         .into_iter()
+        .take(MAX_FAVORITE_GENRES)
         .map(|(name, _)| name.clone())
         .collect::<Vec<_>>();
     let completion_rate = if entries.is_empty() {
@@ -291,7 +296,18 @@ pub(crate) async fn generate(
         }
         formatted.push(')');
     }
-    let prompt = prompt(&request, &metadata, &formatted, average);
+    let prompt = prompt(request, &metadata, &formatted, average);
+    Ok((metadata, prompt))
+}
+
+pub(crate) async fn generate(
+    db: &PgPool,
+    llm: &JsonLlm,
+    catalog: &ExternalSearchService,
+    user_id: Uuid,
+    request: Request,
+) -> Result<Response, ApiError> {
+    let (metadata, prompt) = analyze(db, user_id, &request).await?;
     let result = llm
         .invoke_json(
             &mut RequestBudget::new(db, user_id, ai_quota::RECOMMENDATIONS),

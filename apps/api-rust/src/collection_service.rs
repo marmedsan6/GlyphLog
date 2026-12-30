@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::{self, JwtVerifier},
+    catalog_queue::{self, Job, Origin},
     collection::{
         EntryCreate, EntryPage, EntryUpdate, ListQuery, MOVIE_STATUS, PROGRESS_LIMIT, unit_label,
     },
@@ -18,6 +19,7 @@ use crate::{
     error::ApiError,
     external_search::{ExternalSearchService, StoredCatalogFields},
     progress::{ProgressUnit, WHOLE_UNIT, check_aired, status_after_progress},
+    rate_limit::{RateLimiter, Route},
     work::{DetailSource, Work},
     works_repository,
 };
@@ -43,7 +45,7 @@ pub(crate) async fn list_entries(
     }
     let offset = (query.page - 1)
         .checked_mul(query.limit)
-        .ok_or(ApiError::Internal)?;
+        .ok_or_else(|| ApiError::Invalid("page está fuera de rango".into()))?;
     let entries = entry_repository::list_owned(&mut tx, user.id, &query, offset).await?;
     let status_counts = entry_repository::status_counts(&mut tx, user.id, &query).await?;
     let total = status_counts.total(query.status);
@@ -61,6 +63,8 @@ pub(crate) async fn list_entries(
 pub(crate) async fn create_entry(
     pool: &PgPool,
     jwt: &JwtVerifier,
+    uploads: &RateLimiter,
+    catalog_limit: &RateLimiter,
     token: &str,
     request: Result<(EntryCreate, Option<Bytes>), ApiError>,
     catalog: Arc<ExternalSearchService>,
@@ -74,10 +78,12 @@ pub(crate) async fn create_entry(
     let user = auth::authenticate(&mut tx, jwt, token).await?;
     let (mut data, cover) = request?;
     let cover = if let Some(content) = cover {
+        uploads.check_user(Route::CoverUpload, user.id)?;
         let cover = PendingCover::save(content).await?;
         data.cover_image = Some(cover.url().to_owned());
         Some(cover)
     } else {
+        cover::check_reference(&mut tx, user.id, data.cover_image.as_deref()).await?;
         None
     };
     let mut entry = create_owned(&mut tx, user.id, user.source, data).await?;
@@ -100,23 +106,28 @@ pub(crate) async fn create_entry(
     let missing_season = entry.r#type == EntryType::Anime && !stored.season;
     if entry.genres.as_deref().is_none_or(Vec::is_empty) || missing_season || !stored.external_ref {
         let pool = pool.clone();
-        let title = entry.title.clone();
-        let (id, kind, user_id) = (entry.id, entry.r#type, user.id);
-        // El alta ya está confirmada. La búsqueda no retiene una conexión del pool.
-        tokio::spawn(async move {
-            if let Some(update) = catalog.enrichment(&title, kind, false, stored).await {
-                let result = async {
-                    let mut db = pool.acquire().await?;
-                    entry_repository::enrich_owned(&mut db, user_id, id, update).await?;
-                    drop(db);
-                    details_service::fill_screen(&pool, &catalog, user_id, id).await
+        let user_id = user.id;
+        let job = Job {
+            id: entry.id,
+            title: entry.title.clone(),
+            kind: entry.r#type,
+            stored,
+            origin: Origin::Creation,
+        };
+        // El alta ya está confirmada y la búsqueda no retiene una conexión del pool. Pasado el
+        // límite de la cuenta, espera su turno en la cola en vez de ir directa al catálogo.
+        if catalog_limit.check_user(Route::Enrichment, user_id).is_ok() {
+            tokio::spawn(async move {
+                if let Some(update) = catalog
+                    .enrichment(&job.title, job.kind, false, job.stored)
+                    .await
+                {
+                    catalog_queue::apply(&pool, &catalog, user_id, &job, update).await;
                 }
-                .await;
-                if result.is_err() {
-                    eprintln!("No se pudieron auto-poblar los géneros de la entrada");
-                }
-            }
-        });
+            });
+        } else {
+            catalog_queue::enqueue(pool, catalog, user_id, vec![job]);
+        }
     }
     Ok(entry)
 }
@@ -184,6 +195,9 @@ pub(crate) async fn create_owned(
     {
         return Err(ApiError::Conflict(DUPLICATE));
     }
+    if !entry_repository::has_room(db, user).await? {
+        return Err(ApiError::Invalid(entry_repository::collection_full()));
+    }
     let seen = data.entry_type == EntryType::Movie && data.status == EntryStatus::Completed;
     // Dos altas a la vez pasan la comprobación; las para el índice único.
     let id = entry_repository::insert_entry(db, user, data)
@@ -246,6 +260,8 @@ pub(crate) async fn update_owned(
     let mut entry = entry_repository::find_owned(db, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let new_cover = data.cover_image.as_ref().and_then(Option::as_deref);
+    cover::check_reference(db, user_id, new_cover).await?;
     if data
         .expected_updated_at
         .is_some_and(|expected| entry.updated_at > expected)
