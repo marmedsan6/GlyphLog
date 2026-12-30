@@ -25,7 +25,7 @@ export class HomePage extends BasePage {
   }
 
   get intro() {
-    return this.page.getByText('GlyphLog es tu registro de anime, manga y videojuegos.');
+    return this.page.getByText('GlyphLog es tu registro de anime, manga, videojuegos, series y películas.');
   }
 
   get themeToggle() {

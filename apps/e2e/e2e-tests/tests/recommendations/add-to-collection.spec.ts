@@ -9,7 +9,7 @@ import { mockCreateEntry, type MockCreatedEntry } from '../../fixtures/api-mocks
  * "Plan to Watch" desde la página /recommendations.
  *
  * Flujo: generar recomendaciones (LLM mockeado) → tarjeta con botón
- * "Añadir a Plan to Watch" → POST /entries/ → toast de éxito.
+ * "Añadir a pendientes" → POST /entries/ → toast de éxito.
  */
 
 test.describe('Recommendations — añadir a la colección', () => {
@@ -31,7 +31,7 @@ test.describe('Recommendations — añadir a la colección', () => {
     await recommendationsPage.addToPlanToWatchButton('Monster').click();
 
     // ASSERT — toast de éxito y POST /entries/ llamado con el título correcto
-    await expect(page.getByText('Añadido a Plan to Watch', { exact: true })).toBeVisible();
+    await expect(page.getByText('Añadido a pendientes', { exact: true })).toBeVisible();
     expect(created).toHaveLength(1);
     expect(created[0].title).toBe('Monster');
     expect(created[0].type).toBe('anime');

@@ -29,7 +29,7 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
       queryClient.invalidateQueries({ queryKey: ['entries'] })
       toast({
         title: 'Añadido a tu lista',
-        description: `${suggestion.title} se añadió como "Plan to Watch"`,
+        description: `${suggestion.title} se añadió a tus pendientes`,
       })
     },
     onError: (error) => {

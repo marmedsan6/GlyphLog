@@ -24,12 +24,12 @@ export class RecommendationsPage extends AppLayout {
     return this.page.locator('.grid .bg-card');
   }
 
-  /** Botón "Añadir a Plan to Watch" dentro de la tarjeta de una recomendación. */
+  /** Botón "Añadir a pendientes" dentro de la tarjeta de una recomendación. */
   addToPlanToWatchButton(title: string) {
     return this.page
       .getByText(title, { exact: true })
       .locator('xpath=ancestor::div[contains(@class,"bg-card")][1]')
-      .getByRole('button', { name: 'Añadir a Plan to Watch' });
+      .getByRole('button', { name: 'Añadir a pendientes' });
   }
 
   // --- Actions ---

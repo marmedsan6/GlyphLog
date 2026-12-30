@@ -106,9 +106,9 @@ export class ChatPage extends AppLayout {
     return this.suggestionCard(title).getByText('En tu lista');
   }
 
-  /** Botón "Añadir a Plan to Watch" de las tarjetas de recomendación del chat. */
+  /** Botón "Añadir a pendientes" de las tarjetas de recomendación del chat. */
   get addToPlanToWatchButton() {
-    return this.page.getByRole('button', { name: 'Añadir a Plan to Watch' });
+    return this.page.getByRole('button', { name: 'Añadir a pendientes' });
   }
 
   // --- Actions ---
