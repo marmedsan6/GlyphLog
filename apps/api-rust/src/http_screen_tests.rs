@@ -519,7 +519,7 @@ async fn a_late_or_broken_answer_does_not_undo_what_the_catalog_already_said() {
     trakt.show(&id, "Serie", "returning series", &[(24, 25)]);
     refreshed(&api, &user, &trakt, &id, &entry).await;
     // La consulta que empezó antes termina después.
-    works_repository::save(
+    let saved = works_repository::save(
         &api.db,
         DetailSource::Trakt,
         EntryType::Series,
@@ -529,6 +529,7 @@ async fn a_late_or_broken_answer_does_not_undo_what_the_catalog_already_said() {
     )
     .await
     .unwrap();
+    assert!(!saved);
     assert_eq!(stored().await.work.total, Some(25));
 
     trakt.set(&format!("/shows/{id}/seasons"), json!({"error": "x"}));

@@ -407,6 +407,25 @@ async fn repeated_titles_and_airing_totals_do_not_break_the_import() {
             .await
             .unwrap();
     assert_eq!(total, None);
+
+    {
+        let mut fake = f.lock().unwrap();
+        fake.activities = json!({"all":"c","anime":{"all":"c"}});
+        fake.items = json!({"anime":[item(95, 3)]});
+    }
+    s.preview(&p, u).await.unwrap();
+    // La misma, pero escrita a mano: sin vínculo no choca en el índice de obras.
+    let by_hand = entry(&p, u, "95").await;
+    sqlx::query("UPDATE entries SET external_source=NULL, external_id=NULL WHERE id=$1")
+        .bind(by_hand)
+        .execute(&p)
+        .await
+        .unwrap();
+    let result = s.import(&p, u, import_input()).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(result).unwrap(),
+        json!({"created":0,"updated":0,"kept":1})
+    );
 }
 
 #[tokio::test]

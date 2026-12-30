@@ -473,7 +473,7 @@ pub(crate) fn parse_external_id(value: String) -> Result<String, String> {
         // «01388» es la obra 1388: sin los ceros no se cuela dos veces.
         let canonical = value.trim_start_matches('0');
         Ok(match canonical {
-            "" => value,
+            "" if !value.is_empty() => "0".into(),
             _ => canonical.into(),
         })
     } else {

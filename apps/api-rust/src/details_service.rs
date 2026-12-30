@@ -372,7 +372,11 @@ pub(crate) async fn load(
     let Ok(work) = catalog.work(source, kind, id, &known).await else {
         return Ok(stored.map(|row| of_kind(row, kind)));
     };
-    works_repository::save(pool, source, kind, id, &work, now).await?;
+    if !works_repository::save(pool, source, kind, id, &work, now).await? {
+        // Otra consulta posterior terminó antes: manda la suya.
+        let latest = works_repository::find(pool, source, kind, id).await?;
+        return Ok(latest.map(|row| of_kind(row, kind)));
+    }
     let row = StoredWork {
         work,
         fetched_at: now,

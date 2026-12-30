@@ -35,7 +35,7 @@ pub(crate) async fn find(
 
 /// Guarda lo descargado, salvo que otra consulta posterior haya terminado antes. Si la obra tiene más episodios que antes, crece el total de las
 /// entradas que tenían el del catálogo; el que escribió cada persona no se toca, salvo en las
-/// series (`sync_series`).
+/// series (`sync_series`). `false` si no era lo último.
 pub(crate) async fn save(
     db: &PgPool,
     source: DetailSource,
@@ -43,7 +43,7 @@ pub(crate) async fn save(
     external_id: &str,
     work: &Work,
     fetched_at: DateTime<Utc>,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let previous: Option<Option<i64>> = sqlx::query_scalar(
         "SELECT (data->>'total')::bigint FROM works WHERE source = $1 AND external_id = $2 FOR UPDATE",
@@ -64,10 +64,10 @@ pub(crate) async fn save(
     .execute(&mut *tx)
     .await?;
     if saved.rows_affected() == 0 {
-        return tx.commit().await;
+        return Ok(false);
     }
     if source == DetailSource::Trakt && kind == EntryType::Series {
-        sync_series(&mut tx, external_id, work).await?;
+        sync_series(&mut tx, None, external_id, work).await?;
     } else if let (Some(previous), Some(total), Some(kind)) =
         (previous.flatten(), work.total.map(i64::from), work.kind)
         && total > previous
@@ -86,7 +86,8 @@ pub(crate) async fn save(
         .execute(&mut *tx)
         .await?;
     }
-    tx.commit().await
+    tx.commit().await?;
+    Ok(true)
 }
 
 /// Una serie que se añade ya completada parte de lo emitido. Sin esto no se sabría después si
@@ -111,8 +112,14 @@ pub(crate) async fn complete_series(
 /// El total y el final de una serie los manda el catálogo: cambian al anunciarse o recortarse
 /// una temporada, y una serie terminada puede volver. Sustituye al total escrito a mano, que
 /// impediría marcar lo que falta, pero no baja de lo ya visto. El estado de la entrada no se
-/// toca. Tampoco es actividad.
-async fn sync_series(db: &mut PgConnection, external_id: &str, work: &Work) -> sqlx::Result<()> {
+/// toca. Tampoco es actividad. Al vincular, solo esa entrada: con todas, dos personas que
+/// vinculan la misma serie a la vez se bloquearían entre sí.
+async fn sync_series(
+    db: &mut PgConnection,
+    entry_id: Option<Uuid>,
+    external_id: &str,
+    work: &Work,
+) -> sqlx::Result<()> {
     let release = work.airing.map(|airing| match airing {
         Airing::Finished | Airing::Cancelled => ReleaseStatus::Finished,
         _ => ReleaseStatus::Ongoing,
@@ -123,11 +130,13 @@ async fn sync_series(db: &mut PgConnection, external_id: &str, work: &Work) -> s
             progress_total = CASE
                 WHEN COALESCE(current_progress, 0) <= $2 THEN $2
                 ELSE progress_total END
-         WHERE external_source = 'trakt' AND external_id = $1 AND type = 'series'",
+         WHERE external_source = 'trakt' AND external_id = $1 AND type = 'series'
+            AND ($4::uuid IS NULL OR id = $4)",
     )
     .bind(external_id)
     .bind(work.total.map(i64::from))
     .bind(release)
+    .bind(entry_id)
     .execute(db)
     .await?;
     Ok(())
@@ -188,7 +197,7 @@ pub(crate) async fn link(
     .execute(&mut *db)
     .await?;
     if source == ExternalSource::Trakt && work.kind == Some(WorkKind::Series) {
-        sync_series(db, external_id, work).await?;
+        sync_series(db, Some(entry_id), external_id, work).await?;
     }
     Ok(())
 }
