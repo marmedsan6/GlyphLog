@@ -24,6 +24,7 @@ function makeEntry(id: string, title: string, status: EntryStatus = 'watching'):
     type: 'anime',
     status,
     rating: null,
+    year: null,
     cover_image: null,
     progress_unit: 'episodes',
     progress_total: 28,

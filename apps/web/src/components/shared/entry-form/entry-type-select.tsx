@@ -9,6 +9,8 @@ const TYPE_OPTIONS: { value: EntryType; label: string }[] = [
   { value: 'anime', label: 'Anime' },
   { value: 'manga', label: 'Manga' },
   { value: 'game', label: 'Videojuego' },
+  { value: 'series', label: 'Serie' },
+  { value: 'movie', label: 'Película' },
 ]
 
 interface EntryTypeSelectProps {
@@ -33,10 +35,8 @@ export function EntryTypeSelect({ disabled = false }: EntryTypeSelectProps) {
               onChange={(e) => {
                 const newType = e.target.value as EntryType
                 field.onChange(newType)
-                // Al cambiar el tipo, resetear estado a 'watching' para mantener
-                // coherencia con las labels traducidas.
-                setValue('status', 'watching')
-                // La unidad de progreso se deriva automáticamente del tipo.
+                setValue('status', newType === 'movie' ? 'plan_to_watch' : 'watching')
+                if (field.value === 'movie' || newType === 'movie') setValue('progress_total', '')
               }}
               className={cn(
                 'w-full rounded-md border border-input bg-background px-3 py-2 disabled:cursor-not-allowed disabled:opacity-80',

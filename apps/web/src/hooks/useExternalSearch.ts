@@ -13,7 +13,7 @@ interface UseExternalSearchResult {
 
 export function useExternalSearch(
   search: string,
-  type: EntryType
+  type?: EntryType
 ): UseExternalSearchResult {
   const query = useQuery({
     queryKey: [EXTERNAL_SEARCH_QUERY_KEY, search, type],

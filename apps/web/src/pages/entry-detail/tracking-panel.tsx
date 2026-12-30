@@ -2,8 +2,8 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import type { EntrySaver } from '@/lib/entry-saver'
-import { STATUS_LABELS } from '@/utils/entry-labels'
-import { ENTRY_STATUSES } from '@/utils/library-params'
+import { getStatusLabel } from '@/utils/entry-labels'
+import { statusesFor } from '@/utils/library-params'
 import type { EntryResponse } from '@/types'
 import { TrackingNotes } from './tracking-notes'
 import { NextStepButton, TrackingProgress } from './tracking-progress'
@@ -39,7 +39,7 @@ export function TrackingPanel({ entry, saver, onRate, showNext, offer }: Trackin
           Estado
         </p>
         <div role="group" aria-labelledby="status-label" className="flex flex-wrap gap-1.5">
-          {ENTRY_STATUSES.map((status) => (
+          {statusesFor(entry.type).map((status) => (
             <button
               key={status}
               type="button"
@@ -52,13 +52,13 @@ export function TrackingPanel({ entry, saver, onRate, showNext, offer }: Trackin
                   : 'border-border bg-background'
               )}
             >
-              {STATUS_LABELS[entry.type][status]}
+              {getStatusLabel(entry.type, status)}
             </button>
           ))}
         </div>
       </div>
       <div className="order-first space-y-2 md:order-none">
-        <TrackingProgress entry={entry} saver={saver} onRate={onRate} />
+        {entry.type !== 'movie' && <TrackingProgress entry={entry} saver={saver} onRate={onRate} />}
         {showNext && <NextStepButton entry={entry} saver={saver} onRate={onRate} />}
         {offer}
       </div>

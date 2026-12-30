@@ -1,3 +1,4 @@
+import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { ExternalLink, ImageOff, Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -34,7 +35,7 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
       {
         onSuccess: () => {
           toast({
-            title: 'Añadido a Plan to Watch',
+            title: 'Añadido a pendientes',
             description: `"${recommendation.title}" se ha añadido a tu colección.`,
           })
         },
@@ -56,7 +57,7 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
       <div className="relative aspect-[3/4] bg-muted">
         {recommendation.cover_image_url ? (
           <img
-            src={recommendation.cover_image_url}
+            src={getCoverImageUrl(recommendation.cover_image_url) ?? undefined}
             alt={`Portada de ${recommendation.title}`}
             className="h-full w-full object-cover"
             loading="lazy"
@@ -69,7 +70,7 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
         )}
         <div className="absolute top-2 right-2">
           <Badge variant={matchVariant} className="font-semibold">
-            {recommendation.match_percentage}% match
+            {recommendation.match_percentage}% de afinidad
           </Badge>
         </div>
       </div>
@@ -103,7 +104,7 @@ export function RecommendationCard({ recommendation }: RecommendationCardProps) 
           size="sm"
         >
           <Plus className="mr-1 h-4 w-4" />
-          Añadir a Plan to Watch
+          Añadir a pendientes
         </Button>
         {recommendation.external_url && (
           <Button

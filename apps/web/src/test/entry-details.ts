@@ -28,6 +28,7 @@ export function overview(
 ): NonNullable<EntryDetails['overview']> {
   return {
     attribution: attribution(),
+    synopsis_language: 'en',
     synopsis: 'An elf mage.\n\nShe travels north.',
     banner_image: null,
     genres: ['Adventure'],

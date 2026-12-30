@@ -18,12 +18,15 @@ import type { EntryType } from '@/types'
 const UNIT_LABELS: Record<(typeof FIXED_PROGRESS_UNIT)[EntryType], string> = {
   episodes: 'episodios',
   chapters: 'capítulos',
+  views: 'visualizaciones',
   hours: 'horas',
 }
 
 const TYPE_LABELS: Record<EntryType, string> = {
   anime: 'anime',
   manga: 'manga',
+  series: 'serie',
+  movie: 'película',
   game: 'videojuego',
 }
 
@@ -91,8 +94,12 @@ export function ResetProgressModal({
                 </p>
                 <ul className="mt-1 list-inside list-disc">
                   <li>Tipo: {TYPE_LABELS[config.type]}</li>
-                  <li>Unidad: {unitLabel}</li>
-                  <li>Total esperado: {totalLabel}</li>
+                  {config.type !== 'movie' && (
+                    <>
+                      <li>Unidad: {unitLabel}</li>
+                      <li>Total esperado: {totalLabel}</li>
+                    </>
+                  )}
                 </ul>
               </div>
 
@@ -108,7 +115,7 @@ export function ResetProgressModal({
               </div>
 
               {error && (
-                <div className="bg-destructive/10 rounded-md p-3 text-sm text-destructive">
+                <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
                   {error}
                 </div>
               )}
@@ -126,7 +133,7 @@ export function ResetProgressModal({
               void handleConfirm()
             }}
             disabled={isLoading}
-            className="hover:bg-destructive/90 bg-destructive text-destructive-foreground"
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
             {isLoading ? 'Reiniciando...' : 'Reiniciar y guardar'}
           </AlertDialogAction>

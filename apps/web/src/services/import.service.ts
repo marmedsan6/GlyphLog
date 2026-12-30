@@ -1,3 +1,4 @@
+import type { EntryType } from '@/types'
 /**
  * Servicio de importación inteligente de listas con Claude.
  */
@@ -8,7 +9,7 @@ export type ImportSource = 'mal' | 'anilist' | 'kitsu' | 'steam' | 'text'
 
 export interface ParsedEntry {
   title: string
-  type: 'anime' | 'manga' | 'game'
+  type: EntryType
   status: 'watching' | 'completed' | 'on_hold' | 'dropped' | 'plan_to_watch'
   rating: number | null
   current_progress: number | null

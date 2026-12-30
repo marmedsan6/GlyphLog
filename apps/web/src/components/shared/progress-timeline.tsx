@@ -1,3 +1,5 @@
+import type { EntryResponse } from '@/types'
+import { Skeleton, SkeletonScreen } from './skeleton'
 import { History, RotateCcw, TrendingUp, TrendingDown, Clock } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -11,11 +13,12 @@ import {
 import type { ProgressHistoryEvent } from '@/services/entry.service'
 
 export interface ProgressTimelineProps {
+  seasons?: EntryResponse['seasons']
   entryId: string
   hasHistory?: boolean
 }
 
-export function ProgressTimeline({ entryId, hasHistory = true }: ProgressTimelineProps) {
+export function ProgressTimeline({ entryId, seasons, hasHistory = true }: ProgressTimelineProps) {
   const {
     data,
     isLoading,
@@ -43,11 +46,13 @@ export function ProgressTimeline({ entryId, hasHistory = true }: ProgressTimelin
       </CardHeader>
       <CardContent>
         {isLoading ? (
-          <div className="space-y-4 py-2" data-testid="timeline-skeleton">
-            <div className="h-4 w-1/3 animate-pulse rounded bg-muted" />
-            <div className="h-12 w-full animate-pulse rounded bg-muted" />
-            <div className="h-12 w-full animate-pulse rounded bg-muted" />
-          </div>
+          <SkeletonScreen label="Cargando el historial">
+            <div className="space-y-4 py-2" data-testid="timeline-skeleton">
+              <Skeleton className="h-4 w-1/3" />
+              <Skeleton className="h-12 w-full" />
+              <Skeleton className="h-12 w-full" />
+            </div>
+          </SkeletonScreen>
         ) : isError ? (
           <div className="flex flex-col items-center justify-center gap-2 py-4 text-center text-sm text-destructive">
             <p>{error?.message || 'Error al cargar el historial de progreso.'}</p>
@@ -101,9 +106,9 @@ export function ProgressTimeline({ entryId, hasHistory = true }: ProgressTimelin
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-medium text-foreground">
-                            {formatEventDescription(event)}
+                            {formatEventDescription(event, seasons)}
                           </span>
-                          {deltaInfo.text && (
+                          {event.unit !== 'views' && deltaInfo.text && (
                             <span className={`text-xs ${deltaInfo.className}`}>
                               ({deltaInfo.text})
                             </span>

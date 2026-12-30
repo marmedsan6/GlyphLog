@@ -1,3 +1,4 @@
+import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -79,7 +80,10 @@ export function CreateEntryPage() {
         year: values.year ? parseInt(values.year, 10) : null,
         notes: values.notes?.trim() || null,
         progress_unit: FIXED_PROGRESS_UNIT[values.type],
-        progress_total: values.progress_total ? parseFloat(values.progress_total) : null,
+        progress_total:
+          values.type !== 'movie' && catalogRef?.source !== 'trakt' && values.progress_total
+            ? parseFloat(values.progress_total)
+            : null,
         cover_image: coverImage || remoteCoverUrl,
         season: values.type === 'anime' && values.season ? values.season : null,
         external_source: catalogRef?.source ?? null,
@@ -124,7 +128,7 @@ export function CreateEntryPage() {
 
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-[220px_1fr]">
                 <ImageUploader
-                  currentImageUrl={remoteCoverUrl}
+                  currentImageUrl={getCoverImageUrl(remoteCoverUrl)}
                   selectedImage={coverImage}
                   onChange={handleImageChange}
                   onRemove={() => setRemoteCoverUrl(null)}

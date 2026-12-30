@@ -45,7 +45,7 @@ describe('RecommendationCard', () => {
 
     expect(screen.getByText('Attack on Titan')).toBeInTheDocument()
     expect(screen.getByText('Anime')).toBeInTheDocument()
-    expect(screen.getByText('95% match')).toBeInTheDocument()
+    expect(screen.getByText('95% de afinidad')).toBeInTheDocument()
     expect(screen.getByText('Basado en tu amor por Fullmetal Alchemist')).toBeInTheDocument()
     expect(screen.getByText('2013')).toBeInTheDocument()
     expect(screen.getByText('Action · Dark Fantasy')).toBeInTheDocument()
@@ -75,7 +75,7 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation({ match_percentage: 85 })
     render(<RecommendationCard recommendation={recommendation} />)
 
-    const badge = screen.getByText('85% match')
+    const badge = screen.getByText('85% de afinidad')
     expect(badge).toBeInTheDocument()
   })
 
@@ -88,7 +88,7 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation({ match_percentage: 70 })
     render(<RecommendationCard recommendation={recommendation} />)
 
-    const badge = screen.getByText('70% match')
+    const badge = screen.getByText('70% de afinidad')
     expect(badge).toBeInTheDocument()
   })
 
@@ -101,11 +101,11 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation({ match_percentage: 50 })
     render(<RecommendationCard recommendation={recommendation} />)
 
-    const badge = screen.getByText('50% match')
+    const badge = screen.getByText('50% de afinidad')
     expect(badge).toBeInTheDocument()
   })
 
-  it('click "Añadir a Plan to Watch" llama createEntry', async () => {
+  it('click "Añadir a pendientes" llama createEntry', async () => {
     const mockMutate = vi.fn()
     mockCreateEntry.mockReturnValue({
       mutate: mockMutate,
@@ -115,7 +115,7 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation()
     render(<RecommendationCard recommendation={recommendation} />)
 
-    const button = screen.getByRole('button', { name: /Añadir a Plan to Watch/ })
+    const button = screen.getByRole('button', { name: /Añadir a pendientes/ })
     await userEvent.click(button)
 
     expect(mockMutate).toHaveBeenCalledWith(
@@ -145,11 +145,11 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation()
     render(<RecommendationCard recommendation={recommendation} />)
 
-    const button = screen.getByRole('button', { name: /Añadir a Plan to Watch/ })
+    const button = screen.getByRole('button', { name: /Añadir a pendientes/ })
     await userEvent.click(button)
 
     expect(mockToast).toHaveBeenCalledWith({
-      title: 'Añadido a Plan to Watch',
+      title: 'Añadido a pendientes',
       description: '"Attack on Titan" se ha añadido a tu colección.',
     })
   })
@@ -166,7 +166,7 @@ describe('RecommendationCard', () => {
     const recommendation = makeRecommendation()
     render(<RecommendationCard recommendation={recommendation} />)
 
-    const button = screen.getByRole('button', { name: /Añadir a Plan to Watch/ })
+    const button = screen.getByRole('button', { name: /Añadir a pendientes/ })
     await userEvent.click(button)
 
     expect(mockToast).toHaveBeenCalledWith({

@@ -18,7 +18,7 @@ import { useEntrySaver } from '@/hooks/useEntrySaver'
 import { useLibraryParams } from '@/hooks/useLibraryParams'
 import { useStableOrder } from '@/hooks/useStableOrder'
 import { toast } from '@/hooks/use-toast'
-import { ENTRY_STATUSES, SECTION_LABELS } from '@/utils/library-params'
+import { ENTRY_STATUSES, sectionLabel } from '@/utils/library-params'
 import { getNextStep } from '@/utils/tracking'
 import type { EntryListItem, EntryStatus } from '@/types'
 
@@ -102,7 +102,12 @@ export function CollectionPage() {
       setSelected((current) => {
         const next = new Map(current)
         if (!next.delete(entry.id)) {
-          next.set(entry.id, { id: entry.id, title: entry.title, status: entry.status })
+          next.set(entry.id, {
+            id: entry.id,
+            title: entry.title,
+            status: entry.status,
+            type: entry.type,
+          })
         }
         return next
       })
@@ -143,7 +148,7 @@ export function CollectionPage() {
     const changed = items.filter((item) => !failedIds.has(item.id))
     if (changed.length === 0) return
     toast({
-      title: `${changed.length} ${changed.length === 1 ? 'entrada' : 'entradas'} a «${SECTION_LABELS[nextStatus]}»`,
+      title: `${changed.length} ${changed.length === 1 ? 'entrada' : 'entradas'} a «${sectionLabel(type, nextStatus)}»`,
       duration: 8000,
       action: (
         <ToastAction
@@ -281,7 +286,7 @@ export function CollectionPage() {
         return (
           <EmptyState
             title="Sin resultados"
-            text={`No tienes entradas en «${SECTION_LABELS[status]}»${hasFilters && (type || search) ? ' con estos filtros' : ''}.`}
+            text={`No tienes entradas en «${sectionLabel(type, status)}»${hasFilters && (type || search) ? ' con estos filtros' : ''}.`}
             action={
               <Button
                 type="button"
@@ -299,7 +304,7 @@ export function CollectionPage() {
       return (
         <section aria-labelledby="library-status-heading">
           <h2 id="library-status-heading" className="mb-3 font-display text-lg font-extrabold">
-            {SECTION_LABELS[status]}{' '}
+            {sectionLabel(type, status)}{' '}
             <span className="font-sans text-sm font-normal text-muted-foreground">
               {counts?.[status]}
             </span>

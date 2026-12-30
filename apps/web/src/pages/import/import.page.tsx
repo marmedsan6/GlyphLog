@@ -211,7 +211,7 @@ export function ImportPage() {
               <Label htmlFor="content">O pega el contenido directamente</Label>
               <Textarea
                 id="content"
-                placeholder="Pega aquí tu lista de anime/manga/juegos..."
+                placeholder="Pega aquí tu lista…"
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 rows={15}

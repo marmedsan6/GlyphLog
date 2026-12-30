@@ -6,6 +6,7 @@ export const PROGRESS_UNIT_LABELS: Record<ProgressUnit, string> = {
   volumes: 'volúmenes',
   minutes: 'minutos',
   percentage: 'porcentaje',
+  views: 'visualizaciones',
   hours: 'horas',
 }
 

@@ -84,7 +84,7 @@ export function RecommendationsPage() {
           Recomendaciones personalizadas
         </h1>
         <p className="mt-2 text-muted-foreground">
-          Claude analiza tu colección y te sugiere nuevos animes, mangas y juegos basados en tus gustos.
+          Claude analiza tu colección y te sugiere obras según tus gustos.
         </p>
       </div>
       <div className="rule-double mb-6" />
@@ -111,7 +111,7 @@ export function RecommendationsPage() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" className="w-full justify-start">
-                    {filterType === 'all' ? 'Todos' : filterType === 'anime' ? 'Anime' : filterType === 'manga' ? 'Manga' : 'Juegos'}
+                    {filterType === 'all' ? 'Todos' : filterType === 'anime' ? 'Anime' : filterType === 'manga' ? 'Manga' : filterType === 'series' ? 'Series' : filterType === 'movie' ? 'Películas' : 'Juegos'}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-full">
@@ -127,6 +127,8 @@ export function RecommendationsPage() {
                   <DropdownMenuItem onClick={() => setFilterType('game')}>
                     Juegos
                   </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterType('series')}>Series</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setFilterType('movie')}>Películas</DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

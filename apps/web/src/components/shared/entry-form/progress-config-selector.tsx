@@ -26,14 +26,17 @@ const UNIT_LABELS: Record<FixedProgressUnit, string> = {
   episodes: 'Episodios',
   chapters: 'Capítulos',
   hours: 'Horas',
+  views: 'Visualizaciones',
 }
 
 interface ProgressConfigSelectorProps {
+  linked?: boolean
   progressTotalSource?: ProgressTotalSource | null
   onProgressTotalSource?: (source: ProgressTotalSource | null) => void
 }
 
 export function ProgressConfigSelector({
+  linked,
   progressTotalSource,
   onProgressTotalSource,
 }: ProgressConfigSelectorProps) {
@@ -43,10 +46,12 @@ export function ProgressConfigSelector({
 
   const fixedUnit = FIXED_PROGRESS_UNIT[entryType]
   const unitLabel = fixedUnit ? UNIT_LABELS[fixedUnit] : ''
-  const isManualAllowed = entryType === 'anime' || entryType === 'manga'
+  const isManualAllowed = entryType === 'anime' || entryType === 'manga' || entryType === 'series'
 
   const [isPopoverOpen, setIsPopoverOpen] = useState(false)
   const [manualTotal, setManualTotal] = useState('')
+
+  if (entryType === 'movie' || (entryType === 'series' && linked)) return null
 
   function handleConfirmManualTotal() {
     const num = parseFloat(manualTotal)

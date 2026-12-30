@@ -42,6 +42,8 @@ const TYPE_OPTIONS: { value: EntryType; label: string }[] = [
   { value: 'anime', label: 'Anime' },
   { value: 'manga', label: 'Manga' },
   { value: 'game', label: 'Videojuegos' },
+  { value: 'series', label: 'Serie' },
+  { value: 'movie', label: 'Película' },
 ]
 
 const MAX_CHANNELS = 5

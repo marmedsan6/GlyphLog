@@ -95,6 +95,12 @@
     --chart-anime: 0.4493 0.1527 261.38; /* #1f4fa8 */
     --chart-manga: 0.611 0.1253 84.69; /* #a67c00 */
     --chart-game: 0.5085 0.1141 160.5; /* #00794f */
+    --chart-series: 0.45 0.145 305;
+    --chart-movie: 0.46 0.165 20;
+    --type-series: var(--chart-series);
+    --type-series-foreground: 1 0 0;
+    --type-movie: var(--chart-movie);
+    --type-movie-foreground: 1 0 0;
     --type-anime: 0.4493 0.1527 261.38; /* #1f4fa8 */
     --type-anime-foreground: 1 0 0; /* #ffffff */
     --type-manga: 0.8132 0.1649 86.69; /* #f0b90b */
@@ -137,6 +143,12 @@
     --chart-anime: 0.7333 0.1211 262.36; /* #7fa8f5 */
     --chart-manga: 0.8132 0.1649 86.69; /* #f0b90b */
     --chart-game: 0.7184 0.1352 162.75; /* #3dbe8b */
+    --chart-series: 0.81 0.11 305;
+    --chart-movie: 0.81 0.105 20;
+    --type-series: var(--chart-series);
+    --type-series-foreground: 0 0 0;
+    --type-movie: var(--chart-movie);
+    --type-movie-foreground: 0 0 0;
   }
 
   /* Metro: blanco y negro de señalética; el color queda para las líneas (tipos). */
@@ -171,6 +183,12 @@
     --chart-anime: 0.6334 0.199 39.09; /* #e8500a */
     --chart-manga: 0.5215 0.2003 331.99; /* #a62a9b */
     --chart-game: 0.613 0.1672 137.85; /* #4b9a27 */
+    --chart-series: 0.44 0.14 260;
+    --chart-movie: 0.45 0.075 200;
+    --type-series: var(--chart-series);
+    --type-series-foreground: 1 0 0;
+    --type-movie: var(--chart-movie);
+    --type-movie-foreground: 1 0 0;
     --type-anime: 0.6927 0.2043 40.92; /* #ff6319 */
     --type-anime-foreground: 0 0 0; /* #000000 */
     --type-manga: 0.5215 0.2003 331.99; /* #a62a9b */
@@ -213,6 +231,12 @@
     --chart-anime: 0.6927 0.2043 40.92; /* #ff6319 */
     --chart-manga: 0.6696 0.1831 330.95; /* #d264c8 */
     --chart-game: 0.7238 0.1758 137.07; /* #6cbe45 */
+    --chart-series: 0.81 0.095 260;
+    --chart-movie: 0.82 0.105 200;
+    --type-series: var(--chart-series);
+    --type-series-foreground: 0 0 0;
+    --type-movie: var(--chart-movie);
+    --type-movie-foreground: 0 0 0;
   }
 
   /* Sala de cine: terciopelo granate y luz melocotón. */
@@ -247,6 +271,12 @@
     --chart-anime: 0.4236 0.1533 12.63; /* #8e1636 */
     --chart-manga: 0.6433 0.1095 54.92; /* #c07a48 */
     --chart-game: 0.4839 0.0662 177.12; /* #2f6b5e */
+    --chart-series: 0.44 0.115 250;
+    --chart-movie: 0.46 0.14 305;
+    --type-series: var(--chart-series);
+    --type-series-foreground: 1 0 0;
+    --type-movie: var(--chart-movie);
+    --type-movie-foreground: 1 0 0;
     --type-anime: 0.4236 0.1533 12.63; /* #8e1636 */
     --type-anime-foreground: 1 0 0; /* #ffffff */
     --type-manga: 0.8577 0.0677 57.94; /* #f3c6a5 */
@@ -289,6 +319,12 @@
     --chart-anime: 0.6568 0.1616 7.6; /* #e0607f */
     --chart-manga: 0.8577 0.0677 57.94; /* #f3c6a5 */
     --chart-game: 0.7085 0.0868 178.03; /* #5fb3a1 */
+    --chart-series: 0.81 0.1 250;
+    --chart-movie: 0.81 0.12 305;
+    --type-series: var(--chart-series);
+    --type-series-foreground: 0 0 0;
+    --type-movie: var(--chart-movie);
+    --type-movie-foreground: 0 0 0;
   }
 }
 

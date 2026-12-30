@@ -1,3 +1,4 @@
+import { TypeTag } from '@/components/shared/library/type-tag'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, Plus, Check, ThumbsUp, ThumbsDown, Minus } from 'lucide-react'
@@ -12,11 +13,6 @@ interface ChatYoutubeSuggestionListProps {
   suggestions: YoutubeSuggestion[]
 }
 
-const TYPE_LABELS: Record<string, string> = {
-  anime: 'Anime',
-  manga: 'Manga',
-  game: 'Juego',
-}
 
 /**
  * Lista compacta de tarjetas de sugerencias de YouTube renderizada dentro de
@@ -75,13 +71,11 @@ function ChatYoutubeSuggestionCard({ suggestion }: { suggestion: YoutubeSuggesti
     <Card className="overflow-hidden">
       <CardHeader className="p-3 pb-2">
         <div className="flex items-center gap-2">
-          <Badge variant="outline" className="text-xs">
-            {TYPE_LABELS[suggestion.type] ?? suggestion.type}
-          </Badge>
+          <TypeTag type={suggestion.type} />
           {suggestion.rating != null && (
-            <Badge variant="outline" className="text-xs">
+            <span className="text-xs">
               {suggestion.rating}/10
-            </Badge>
+            </span>
           )}
           {isAdded ? (
             <Badge variant="secondary" className="ml-auto">

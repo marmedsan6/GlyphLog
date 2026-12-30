@@ -31,7 +31,7 @@ function Details({ entry, title }: { entry: EntryListItem; title: React.ReactNod
           {isUpToDate(entry) && <strong className="ml-2 font-semibold text-success">Al día</strong>}
         </span>
         <span className="hidden sm:inline">
-          <TypeTag type={entry.type} />
+          <TypeTag type={entry.type} year={entry.year} />
         </span>
       </span>
       <ProgressBar entry={entry} title={entry.title} />

@@ -12,6 +12,7 @@ function entry(id: string, title: string, changes: Partial<EntryListItem> = {}):
     type: 'game',
     status: 'completed',
     rating: null,
+    year: null,
     cover_image: null,
     current_progress: null,
     progress_total: null,

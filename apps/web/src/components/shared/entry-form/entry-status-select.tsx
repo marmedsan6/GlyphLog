@@ -22,7 +22,7 @@ export function EntryStatusSelect() {
               onChange={(e) => field.onChange(e.target.value as EntryStatus)}
               className="w-full rounded-md border border-input bg-background px-3 py-2"
             >
-              {Object.entries(STATUS_LABELS[type]).map(([value, label]) => (
+              {Object.entries(STATUS_LABELS[type] ?? STATUS_LABELS.anime).map(([value, label]) => (
                 <option key={value} value={value}>
                   {label}
                 </option>

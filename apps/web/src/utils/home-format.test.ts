@@ -22,7 +22,7 @@ describe('home-format', () => {
   })
 
   it('CA-46: describes a week with episodes and, when not zero, chapters and hours', () => {
-    const week = { week_start: '2026-12-07', episodes: 10, chapters: 3, hours: 0 }
+    const week = { movies: 0, week_start: '2026-12-07', episodes: 10, chapters: 3, hours: 0 }
     expect(getPaceLabel(week)).toBe('Semana del 7 dic: 10 episodios, 3 capítulos')
     expect(getPaceLabel({ ...week, episodes: 1, chapters: 1, hours: 2 })).toBe(
       'Semana del 7 dic: 1 episodio, 1 capítulo, 2 h'

@@ -12,6 +12,7 @@ import { formatAmount, getProgressUnit } from './tracking'
 // Textos y reglas de lo que enseña la ficha con los datos de los catálogos.
 
 export const SOURCE_NAMES: Record<DetailSource, string> = {
+  trakt: 'Trakt',
   anilist: 'AniList',
   igdb: 'IGDB',
   simkl: 'Simkl',
@@ -22,9 +23,12 @@ export const CATALOG_NAMES: Record<EntryType, string> = {
   anime: 'AniList',
   manga: 'AniList',
   game: 'IGDB',
+  series: 'Trakt',
+  movie: 'Trakt',
 }
 
 const PROVIDER_NAMES: Record<ExternalRating['provider'], string> = {
+  trakt: 'Trakt',
   anilist: 'AniList',
   simkl: 'Simkl',
   imdb: 'IMDb',
@@ -66,6 +70,7 @@ export const RELATION_LABELS: Record<RelatedItem['relation'], string> = {
   dlc: 'Contenido descargable',
   remake: 'Remake',
   remaster: 'Remasterización',
+  similar: 'Similares',
   series: 'De la misma saga',
   other: 'Otra relación',
 }
@@ -85,6 +90,7 @@ export function getAiringLabel(airing: Airing, type: EntryType): string {
 
 // Valores de AniList. Uno desconocido se enseña sin guiones bajos.
 const CATALOG_TERMS: Record<string, string> = {
+  series: 'Serie',
   tv: 'Serie de TV',
   tv_short: 'Serie corta',
   movie: 'Película',
@@ -162,7 +168,10 @@ export function formatAiringDate(airsAt: Date): string {
 
 // Cuántos botones lleva la rejilla. Sin total se llega hasta lo emitido o lo ya visto.
 export function getEpisodeCount(entry: EntryResponse, details?: EntryDetails): number {
-  if (entry.type !== 'anime' || getProgressUnit(entry) !== 'episodes') return 0
+  if (entry.type === 'series' && entry.seasons?.length)
+    return entry.seasons.reduce((sum, s) => sum + s.episodes, 0)
+  if ((entry.type !== 'anime' && entry.type !== 'series') || getProgressUnit(entry) !== 'episodes')
+    return 0
   const known = entry.progress_total ?? details?.episodes?.total ?? details?.episodes?.aired ?? 0
   return Math.floor(Math.max(known, entry.current_progress ?? 0))
 }
@@ -179,6 +188,7 @@ export function getEpisodeRanges(count: number): [number, number][] {
 
 // Total del catálogo que la ficha puede proponer: solo si la obra es más larga de lo apuntado.
 export function getLargerTotal(entry: EntryResponse, details?: EntryDetails): number | null {
+  if (entry.type === 'series' && entry.external_source === 'trakt') return null
   const total = details?.overview?.total
   const unit = getProgressUnit(entry)
   if (total == null || (unit !== 'episodes' && unit !== 'chapters')) return null

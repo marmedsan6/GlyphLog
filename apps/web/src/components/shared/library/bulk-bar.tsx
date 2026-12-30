@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import type { BulkFailure, SelectedEntry } from '@/hooks/useBulkActions'
-import { ENTRY_STATUSES, SECTION_LABELS } from '@/utils/library-params'
+import { statusesFor, sectionLabel } from '@/utils/library-params'
 import type { EntryStatus } from '@/types'
 
 const LISTED_TITLES = 8
@@ -28,6 +28,7 @@ interface BulkBarProps {
 
 export function BulkBar({ selected, failures, busy, onStatus, onDelete, onClose }: BulkBarProps) {
   const [confirming, setConfirming] = useState(false)
+  const statuses = statusesFor(selected.some((item) => item.type === 'movie') ? 'movie' : null)
   const count = selected.length
   const disabled = busy || count === 0
 
@@ -61,15 +62,18 @@ export function BulkBar({ selected, failures, busy, onStatus, onDelete, onClose 
           value=""
           disabled={disabled}
           onChange={(event) => {
-            const status = ENTRY_STATUSES.find((item) => item === event.target.value)
+            const status = statuses.find((item) => item === event.target.value)
             if (status) onStatus(status)
           }}
           className="h-11 min-w-0 rounded-[3px] border border-border bg-background px-2 text-sm disabled:opacity-50"
         >
           <option value="">Mover a…</option>
-          {ENTRY_STATUSES.map((item) => (
+          {statuses.map((item) => (
             <option key={item} value={item}>
-              {SECTION_LABELS[item]}
+              {sectionLabel(
+                selected.every((entry) => entry.type === 'movie') ? 'movie' : null,
+                item
+              )}
             </option>
           ))}
         </select>

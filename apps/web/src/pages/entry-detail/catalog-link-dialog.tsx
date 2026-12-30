@@ -1,3 +1,4 @@
+import { getTypeLabel } from '@/utils/entry-labels'
 import { useState } from 'react'
 import { Link2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -99,7 +100,7 @@ function LinkForm({ entry, saver, onDone }: CatalogLinkDialogProps & { onDone: (
                     {work.title}
                   </span>
                   <span className="text-[13px] text-muted-foreground">
-                    {work.year ?? 'Sin año'}
+                    {getTypeLabel(work.type)} · {work.year ?? 'Sin año'}
                   </span>
                 </span>
               </button>

@@ -124,7 +124,7 @@ export function ChatMessage({
               <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground ml-auto" />
             </div>
             <p className="text-xs text-muted-foreground">
-              Extrayendo vídeos recientes y analizando menciones de anime, manga y juegos con IA.
+              Extrayendo vídeos recientes y analizando menciones de anime, manga, videojuegos, series y películas con IA.
             </p>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
               <div className="h-full w-2/3 animate-[pulse_1.5s_ease-in-out_infinite] rounded-full bg-primary" />

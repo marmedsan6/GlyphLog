@@ -1,4 +1,4 @@
-import type { EntryType } from '@/types'
+type DiscoveryType = 'anime' | 'manga' | 'game'
 import type { DiscoverAnimeItem, DiscoverGameItem, DiscoverMangaItem } from '@/types/discover'
 import type { HomeMeResponse } from '@/types/home'
 
@@ -18,14 +18,14 @@ export function normalizeTitle(title: string): string {
 
 // Lo necesario de un elemento del catálogo para saber si ya está en la biblioteca.
 export interface LibraryRef {
-  type: EntryType
+  type: DiscoveryType
   id: number
   titles: (string | null)[]
 }
 
 export interface LibraryIndex {
-  ids: Record<EntryType, ReadonlySet<string>>
-  titles: Record<EntryType, ReadonlySet<string>>
+  ids: Record<DiscoveryType, ReadonlySet<string>>
+  titles: Record<DiscoveryType, ReadonlySet<string>>
 }
 
 function normalizedSet(titles: string[]): ReadonlySet<string> {

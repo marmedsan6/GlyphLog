@@ -1,3 +1,4 @@
+import { airedCount, episodeLabel } from '@/utils/series-progress'
 import { Link } from 'react-router-dom'
 import { useHomeMe } from '@/hooks/useHome'
 import type { ContinuingItem } from '@/types/home'
@@ -53,6 +54,11 @@ export function ContinuingSection() {
 
 function ContinuingCard({ item, now }: { item: ContinuingItem; now: Date }) {
   const progress = getContinuingProgress(item)
+  const aired = airedCount(item.seasons)
+  const caughtUp =
+    aired != null &&
+    (item.current_progress ?? 0) >= aired &&
+    (item.next_episode || item.seasons?.some((s) => !s.episodes || s.aired < s.episodes))
   const upcoming = item.available_episode == null ? getNextEpisodeNotice(item, now) : null
 
   return (
@@ -64,11 +70,12 @@ function ContinuingCard({ item, now }: { item: ContinuingItem; now: Date }) {
       <div className="min-w-0">
         <p className="line-clamp-2 text-[14px] font-semibold leading-[1.25]">{item.title}</p>
         <p className="text-xs text-muted-foreground">{getContinuingSubtitle(item)}</p>
-        <ProgressBar item={item} progress={progress} />
+        {item.type !== 'movie' && <ProgressBar item={item} progress={progress} />}
         <p className="text-xs text-muted-foreground">{progress}</p>
+        {caughtUp && <p className="text-xs font-semibold text-success">Al día</p>}
         {item.available_episode != null && (
           <p className="text-xs font-semibold text-primary">
-            Episodio {item.available_episode} disponible
+            {episodeLabel(item.available_episode, item.seasons)} disponible
           </p>
         )}
         {upcoming && <p className="text-xs text-muted-foreground">{upcoming}</p>}

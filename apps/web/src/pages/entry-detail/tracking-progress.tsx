@@ -5,6 +5,7 @@ import { ProgressBar } from '@/components/shared/library/progress-bar'
 import type { EntrySaver } from '@/lib/entry-saver'
 import {
   formatAmount,
+  formatShortProgress,
   getNextStep,
   getPreviousValue,
   getProgressUnit,
@@ -28,7 +29,7 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
 
   const current = entry.current_progress ?? 0
   const total = entry.progress_total
-  const canAdd = entry.type === 'game' || total == null || current < total
+  const canAdd = getNextStep({ ...entry, status: 'watching' }).kind === 'advance'
 
   function save(value: number): void {
     saver.change(entry, { current_progress: value }, { onRate })
@@ -62,7 +63,7 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
   return (
     <div className="space-y-2">
       <label htmlFor="progress-current" className="block text-[13px] text-muted-foreground">
-        Progreso
+        Progreso{entry.type === 'series' && ' · ' + formatShortProgress(entry)}
       </label>
       <div className="flex items-center gap-2">
         <Button
@@ -111,6 +112,7 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
           className={STEP_BUTTON_CLASS}
           aria-label="Sumar progreso"
           aria-disabled={!canAdd || undefined}
+          disabled={entry.type === 'series' && !canAdd}
           onClick={() => handleStep(1)}
         >
           <Plus aria-hidden="true" />
@@ -129,6 +131,21 @@ export function TrackingProgress({ entry, saver, onRate }: TrackingProgressProps
 
 // «Visto el 18»: el siguiente paso, con lo pendiente de guardar incluido.
 export function NextStepButton({ entry, saver, onRate }: TrackingProgressProps) {
+  if (entry.type === 'movie') {
+    const seen = entry.status === 'completed'
+    return (
+      <Button
+        type="button"
+        className="h-12 w-full"
+        variant={seen ? 'outline' : 'default'}
+        onClick={() =>
+          saver.change(entry, { status: seen ? 'plan_to_watch' : 'completed' }, { onRate })
+        }
+      >
+        {seen ? 'Marcar como no vista' : 'Marcar como vista'}
+      </Button>
+    )
+  }
   const step = getNextStep(entry)
   if (step.kind !== 'advance' && step.kind !== 'complete') return null
 

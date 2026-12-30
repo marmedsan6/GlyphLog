@@ -14,14 +14,12 @@ export const FIXED_PROGRESS_UNIT = {
   anime: 'episodes',
   manga: 'chapters',
   game: 'hours',
+  series: 'episodes',
+  movie: 'views',
 } as const
 
-export type FixedProgressUnit =
-  | (typeof FIXED_PROGRESS_UNIT.anime)
-  | (typeof FIXED_PROGRESS_UNIT.manga)
-  | (typeof FIXED_PROGRESS_UNIT.game)
-
-export type EntryType = 'anime' | 'manga' | 'game'
+export type EntryType = keyof typeof FIXED_PROGRESS_UNIT
+export type FixedProgressUnit = (typeof FIXED_PROGRESS_UNIT)[EntryType]
 
 // Schema base compartido entre creación y edición de entradas.
 // rating, year y progress_total se mantienen como string para poder representar
@@ -34,7 +32,7 @@ export const entryFormSchema = z.object({
       ENTRY_TITLE_MAX_LENGTH,
       `El título no puede superar los ${ENTRY_TITLE_MAX_LENGTH} caracteres`
     ),
-  type: z.enum(['anime', 'manga', 'game']),
+  type: z.enum(['anime', 'manga', 'game', 'series', 'movie']),
   status: z.enum(['watching', 'completed', 'on_hold', 'dropped', 'plan_to_watch']),
   rating: z
     .string()

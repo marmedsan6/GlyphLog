@@ -75,12 +75,18 @@ export default {
           manga: 'oklch(var(--type-manga) / <alpha-value>)',
           'manga-foreground': 'oklch(var(--type-manga-foreground) / <alpha-value>)',
           game: 'oklch(var(--type-game) / <alpha-value>)',
+          series: 'oklch(var(--type-series) / <alpha-value>)',
+          movie: 'oklch(var(--type-movie) / <alpha-value>)',
+          'series-foreground': 'oklch(var(--type-series-foreground) / <alpha-value>)',
+          'movie-foreground': 'oklch(var(--type-movie-foreground) / <alpha-value>)',
           'game-foreground': 'oklch(var(--type-game-foreground) / <alpha-value>)',
         },
         chart: {
           anime: 'oklch(var(--chart-anime) / <alpha-value>)',
           manga: 'oklch(var(--chart-manga) / <alpha-value>)',
           game: 'oklch(var(--chart-game) / <alpha-value>)',
+          series: 'oklch(var(--chart-series) / <alpha-value>)',
+          movie: 'oklch(var(--chart-movie) / <alpha-value>)',
         },
         cover: {
           base: 'oklch(var(--cover-base) / <alpha-value>)',

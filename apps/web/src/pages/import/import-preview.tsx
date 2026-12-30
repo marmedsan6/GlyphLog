@@ -18,7 +18,7 @@ function entryMetadata(entry: ParsedEntry): string {
   const parts: string[] = [getTypeLabel(entry.type), getStatusLabel(entry.type, entry.status)]
   if (entry.rating) parts.push(`${entry.rating}/10`)
   if (entry.year) parts.push(String(entry.year))
-  if (entry.progress_total) parts.push(`${entry.current_progress ?? 0} / ${entry.progress_total}`)
+  if (entry.type !== 'movie' && entry.progress_total) parts.push(`${entry.current_progress ?? 0} / ${entry.progress_total}`)
   return parts.join(' · ')
 }
 

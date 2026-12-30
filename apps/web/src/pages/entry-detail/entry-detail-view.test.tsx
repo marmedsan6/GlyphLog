@@ -30,6 +30,7 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     cover_image: null,
     genres: null,
     season: null,
+    seasons: null,
     external_source: 'anilist',
     external_id: '154587',
     progress_unit: 'episodes',
@@ -78,6 +79,8 @@ const airing = emptyDetails({
     total: 28,
     aired: 20,
     next_number: 21,
+    seasons: [],
+    new_season: null,
     next_airs_at: new Date(Date.now() + 49 * 3_600_000).toISOString(),
   },
 })
@@ -132,6 +135,64 @@ describe('ficha completa', () => {
     expect(screen.getByTestId('location')).toBeEmptyDOMElement()
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
     expect(screen.getByRole('tab', { name: 'Datos' })).toHaveFocus()
+  })
+
+  it('usa las temporadas recientes, bloquea los no emitidos y suma los episodios anteriores', async () => {
+    const seasons = [
+      { number: 1, episodes: 10, aired: 10 },
+      { number: 2, episodes: 3, aired: 2 },
+    ]
+    const entry = {
+      type: 'series',
+      external_source: 'trakt',
+      current_progress: 10,
+      seasons: seasons.slice(0, 1),
+    } as const
+    api.updateEntry.mockResolvedValue(makeEntry({ ...entry, current_progress: 12 }))
+    await open(
+      emptyDetails({
+        episodes: {
+          attribution: attribution('trakt'),
+          seasons,
+          total: 13,
+          aired: 12,
+          new_season: null,
+          next_number: 13,
+          next_airs_at: null,
+        },
+      }),
+      { entry, url: '?tab=episodios' }
+    )
+    const season = (await screen.findByText('Temporada 2')).closest('details')!
+    expect(season).toHaveAttribute('open')
+    expect(within(season).getByRole('button', { name: 'Episodio 3, sin emitir' })).toBeDisabled()
+    fireEvent.click(within(season).getByRole('button', { name: 'Episodio 2' }))
+    await waitFor(() => expect(api.updateEntry).toHaveBeenCalled())
+    expect(api.updateEntry.mock.calls[0][1]).toMatchObject({ current_progress: 12 })
+  })
+
+  it('marca y desmarca una película sin contador', async () => {
+    const entry = {
+      type: 'movie',
+      status: 'plan_to_watch',
+      progress_unit: 'views',
+      progress_total: 1,
+      current_progress: 0,
+    } as const
+    api.updateEntry
+      .mockResolvedValueOnce(makeEntry({ ...entry, status: 'completed', current_progress: 1 }))
+      .mockResolvedValueOnce(makeEntry(entry))
+    await open(emptyDetails(), { entry })
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    expect(tabNames()).not.toContain('Episodios')
+    fireEvent.click(screen.getByRole('button', { name: 'Marcar como vista' }))
+    await waitFor(() => expect(api.updateEntry).toHaveBeenCalledTimes(1))
+    fireEvent.click(await screen.findByRole('button', { name: 'Marcar como no vista' }))
+    await waitFor(() => expect(api.updateEntry).toHaveBeenCalledTimes(2))
+    expect(api.updateEntry.mock.calls.map((call) => call[1].status)).toEqual([
+      'completed',
+      'plan_to_watch',
+    ])
   })
 
   it('marks up to the pressed episode, unmarks the last one and locks what has not aired', async () => {

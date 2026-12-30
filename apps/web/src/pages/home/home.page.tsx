@@ -37,6 +37,13 @@ function HomeAttribution() {
   return (
     <div className="mt-[72px] flex flex-wrap justify-between gap-2 border-t border-border pb-10 pt-5 text-[12.5px] text-muted-foreground">
       <p>Datos de anime y manga de AniList. Datos de juegos de IGDB.</p>
+      <p>
+        GlyphLog usa{' '}
+        <a className="underline" href="https://trakt.tv">
+          Trakt
+        </a>
+        , pero no está avalada ni certificada por Trakt
+      </p>
       <Link to="/privacy" className="underline underline-offset-2 hover:text-foreground">
         Privacidad
       </Link>

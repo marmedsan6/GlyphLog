@@ -1,3 +1,5 @@
+import type { EntryResponse } from '@/types'
+import { formatSeriesProgress } from './series-progress'
 import type { ProgressHistoryEvent } from '@/services/entry.service'
 import { getProgressUnitLabel, formatProgressValue } from './progress-labels'
 
@@ -62,7 +64,17 @@ export function formatDelta(
   return { text: '0', className: 'text-muted-foreground' }
 }
 
-export function formatEventDescription(event: ProgressHistoryEvent): string {
+export function formatEventDescription(
+  event: ProgressHistoryEvent,
+  seasons?: EntryResponse['seasons']
+): string {
+  if (event.unit === 'views') {
+    if (event.event_type === 'reset') return 'Seguimiento reiniciado'
+    return event.current_value ? 'Vista' : 'Sin ver'
+  }
+  if (event.unit === 'episodes' && seasons?.length && event.event_type === 'update') {
+    return `${formatSeriesProgress(event.previous_value ?? 0, seasons)} → ${formatSeriesProgress(event.current_value, seasons)}`
+  }
   const unitLabel = getProgressUnitLabel(event.unit)
   const unit = event.unit
 

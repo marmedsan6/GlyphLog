@@ -207,7 +207,7 @@ export function AppLayout() {
 
         <footer className="border-t border-border px-6 py-4 pb-24 lg:pb-4">
           <p className="text-center text-[11px] text-muted-foreground">
-            GlyphLog — tu biblioteca de anime, manga y videojuegos
+            GlyphLog — tu biblioteca de anime, manga, videojuegos, series y películas
           </p>
         </footer>
       </div>

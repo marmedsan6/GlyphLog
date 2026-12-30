@@ -27,7 +27,12 @@ export type EntryResponse = components['schemas']['EntryResponse']
 // Las tarjetas también admiten entradas parciales sin géneros ni seguimiento.
 // La respuesta HTTP completa conserva estos campos obligatorios en api.d.ts.
 type ListItem = components['schemas']['EntryListItem']
-type OptionalDetails = 'genres' | 'progress_unit' | 'progress_total' | 'current_progress'
+type OptionalDetails =
+  | 'seasons'
+  | 'genres'
+  | 'progress_unit'
+  | 'progress_total'
+  | 'current_progress'
 export type EntryListItem = Omit<ListItem, OptionalDetails> &
   Partial<Pick<ListItem, OptionalDetails>>
 export type PaginatedEntryResponse = Omit<

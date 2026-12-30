@@ -25,13 +25,23 @@ export interface EntryDetailViewProps {
   saver: EntrySaver
 }
 
-export function EntryDetailView({ entry, saver }: EntryDetailViewProps) {
+export function EntryDetailView({ entry: original, saver }: EntryDetailViewProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const [params, setParams] = useSearchParams()
   const wide = useMediaQuery('(min-width: 768px)')
-  const query = useEntryDetails(entry.id)
+  const query = useEntryDetails(original.id)
   const { data: details, isLoading } = query
+
+  const episodes = details?.episodes
+  const entry =
+    original.type === 'series' && episodes?.seasons?.length
+      ? {
+          ...original,
+          seasons: episodes.seasons,
+          progress_total: episodes.total ?? original.progress_total,
+        }
+      : original
 
   // El aviso de «¿Qué nota le pones?» trae aquí; en el móvil la nota está en su pestaña.
   const toRating = !wide && location.hash === '#nota'
@@ -73,7 +83,9 @@ export function EntryDetailView({ entry, saver }: EntryDetailViewProps) {
       details?.playtime ? <PlaytimeTab entry={entry} playtime={details.playtime} /> : waiting,
     datos: () => <DataTab entry={entry} details={details} />,
     relacionado: () => (details?.related ? <RelatedTab related={details.related} /> : waiting),
-    historial: () => <ProgressTimeline entryId={entry.id} hasHistory={entry.has_history} />,
+    historial: () => (
+      <ProgressTimeline seasons={entry.seasons} entryId={entry.id} hasHistory={entry.has_history} />
+    ),
   }
 
   return (

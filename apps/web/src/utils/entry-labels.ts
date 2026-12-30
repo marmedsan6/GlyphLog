@@ -4,9 +4,21 @@ export const TYPE_LABELS: Record<EntryType, string> = {
   anime: 'Anime',
   manga: 'Manga',
   game: 'Videojuego',
+  series: 'Serie',
+  movie: 'Película',
 }
 
-export const STATUS_LABELS: Record<EntryType, Record<EntryStatus, string>> = {
+export const STATUS_LABELS: Record<Exclude<EntryType, 'movie'>, Record<EntryStatus, string>> & {
+  movie: Partial<Record<EntryStatus, string>>
+} = {
+  movie: { plan_to_watch: 'Planeo ver', completed: 'Vista', dropped: 'Abandonada' },
+  series: {
+    watching: 'Viendo',
+    completed: 'Completada',
+    on_hold: 'Pausada',
+    dropped: 'Abandonada',
+    plan_to_watch: 'Planeo ver',
+  },
   anime: {
     watching: 'Viendo',
     completed: 'Completado',
@@ -31,9 +43,9 @@ export const STATUS_LABELS: Record<EntryType, Record<EntryStatus, string>> = {
 }
 
 export function getTypeLabel(type: EntryType): string {
-  return TYPE_LABELS[type]
+  return Object.prototype.hasOwnProperty.call(TYPE_LABELS, type) ? TYPE_LABELS[type] : 'Otro'
 }
 
 export function getStatusLabel(type: EntryType, status: EntryStatus): string {
-  return STATUS_LABELS[type][status]
+  return STATUS_LABELS[type]?.[status] ?? STATUS_LABELS.anime[status] ?? status
 }

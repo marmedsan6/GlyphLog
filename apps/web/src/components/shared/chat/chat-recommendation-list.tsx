@@ -1,5 +1,5 @@
+import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { ExternalLink, ImageOff, Plus } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import { useToast } from '@/hooks/use-toast'
@@ -14,13 +14,13 @@ interface ChatRecommendationListProps {
 /**
  * Lista de tarjetas de recomendaciones renderizada dentro de un mensaje del
  * chat. Versión compacta de `RecommendationCard` (página /recommendations),
- * con portada, % match, razón y botón "Añadir a Plan to Watch".
+ * con portada, % de afinidad, razón y botón "Añadir a pendientes".
  */
 export function ChatRecommendationList({ recommendations }: ChatRecommendationListProps) {
   return (
     <div className="mt-3 space-y-2">
       {recommendations.map((recommendation) => (
-        <ChatRecommendationCard key={`${recommendation.type}-${recommendation.title}`} recommendation={recommendation} />
+        <ChatRecommendationCard key={`${recommendation.type}-${recommendation.title}-${recommendation.year}`} recommendation={recommendation} />
       ))}
     </div>
   )
@@ -43,7 +43,7 @@ function ChatRecommendationCard({ recommendation }: { recommendation: Recommenda
       {
         onSuccess: () => {
           toast({
-            title: 'Añadido a Plan to Watch',
+            title: 'Añadido a pendientes',
             description: `"${recommendation.title}" se ha añadido a tu colección.`,
           })
         },
@@ -64,7 +64,7 @@ function ChatRecommendationCard({ recommendation }: { recommendation: Recommenda
         <div className="relative h-20 w-14 shrink-0 overflow-hidden rounded bg-muted">
           {recommendation.cover_image_url ? (
             <img
-              src={recommendation.cover_image_url}
+              src={getCoverImageUrl(recommendation.cover_image_url) ?? undefined}
               alt={`Portada de ${recommendation.title}`}
               className="h-full w-full object-cover"
               loading="lazy"
@@ -78,9 +78,9 @@ function ChatRecommendationCard({ recommendation }: { recommendation: Recommenda
 
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary" className="text-xs">
+            <span className="text-xs">
               {typeLabel}
-            </Badge>
+            </span>
             <span className="text-sm font-semibold">{recommendation.title}</span>
             {recommendation.year && (
               <span className="text-xs text-muted-foreground">{recommendation.year}</span>
@@ -90,13 +90,13 @@ function ChatRecommendationCard({ recommendation }: { recommendation: Recommenda
             {recommendation.reason}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-1">
-            <Badge variant="outline" className="text-xs">
-              {recommendation.match_percentage}% match
-            </Badge>
+            <span className="text-xs">
+              {recommendation.match_percentage}% de afinidad
+            </span>
             {recommendation.genres.slice(0, 3).map((genre) => (
-              <Badge key={genre} variant="outline" className="text-xs">
+              <span key={genre} className="text-xs">
                 {genre}
-              </Badge>
+              </span>
             ))}
           </div>
         </div>
@@ -109,7 +109,7 @@ function ChatRecommendationCard({ recommendation }: { recommendation: Recommenda
           variant="outline"
         >
           <Plus className="mr-1 h-3.5 w-3.5" />
-          Añadir a Plan to Watch
+          Añadir a pendientes
         </Button>
         {recommendation.external_url && (
           <Button

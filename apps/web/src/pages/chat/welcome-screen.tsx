@@ -24,7 +24,7 @@ export function WelcomeScreen({ onSuggestion }: WelcomeScreenProps) {
       <div>
         <h2 className="text-lg font-semibold">Habla con GlyphAI</h2>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Tu asistente personal de anime, manga y videojuegos. Conoce tu colección
+          Tu asistente personal de anime, manga, videojuegos, series y películas. Conoce tu colección
           y responde en streaming.
         </p>
       </div>

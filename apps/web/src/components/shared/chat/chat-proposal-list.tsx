@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { ArrowRight, Check, X } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardFooter } from '@/components/ui/card'
 import type { ChatProposal, ProposalDecision } from '@/services/ai.service'
@@ -54,7 +53,12 @@ export function ChatProposalList({ proposals, onDecide }: ChatProposalListProps)
           size="sm"
           className="w-full"
           disabled={isDeciding}
-          onClick={() => void decide(pending.map((proposal) => proposal.id), 'save')}
+          onClick={() =>
+            void decide(
+              pending.map((proposal) => proposal.id),
+              'save'
+            )
+          }
         >
           Guardar los {pending.length} cambios
         </Button>
@@ -87,30 +91,32 @@ function ProposalCard({ proposal, disabled, onDecide }: ProposalCardProps) {
             </span>{' '}
             {proposal.title}
           </p>
-          <Badge variant="outline" className="shrink-0">
+          <span className="shrink-0 text-xs text-muted-foreground">
             {getTypeLabel(proposal.type)}
-          </Badge>
+          </span>
         </div>
         <dl className="space-y-1 text-xs">
-          {proposal.changes.map((change) => (
-            <div key={change.field} className="flex flex-wrap items-baseline gap-x-2">
-              <dt className="text-muted-foreground">{getProposalFieldLabel(change.field)}</dt>
-              <dd className="flex min-w-0 max-h-40 flex-wrap items-baseline gap-x-1.5 overflow-y-auto whitespace-pre-wrap break-words">
-                {isUpdate && (
-                  <>
-                    <span className="min-w-0 text-muted-foreground line-through">
-                      {formatProposalValue(proposal.type, change.field, change.before)}
-                    </span>
-                    <span className="sr-only">pasa a</span>
-                    <ArrowRight aria-hidden className="h-3 w-3 shrink-0 self-center" />
-                  </>
-                )}
-                <span className="min-w-0 font-medium">
-                  {formatProposalValue(proposal.type, change.field, change.after)}
-                </span>
-              </dd>
-            </div>
-          ))}
+          {proposal.changes
+            .filter((change) => proposal.type !== 'movie' || change.field !== 'progress_total')
+            .map((change) => (
+              <div key={change.field} className="flex flex-wrap items-baseline gap-x-2">
+                <dt className="text-muted-foreground">{getProposalFieldLabel(change.field)}</dt>
+                <dd className="flex max-h-40 min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-y-auto whitespace-pre-wrap break-words">
+                  {isUpdate && (
+                    <>
+                      <span className="min-w-0 text-muted-foreground line-through">
+                        {formatProposalValue(proposal.type, change.field, change.before)}
+                      </span>
+                      <span className="sr-only">pasa a</span>
+                      <ArrowRight aria-hidden className="h-3 w-3 shrink-0 self-center" />
+                    </>
+                  )}
+                  <span className="min-w-0 font-medium">
+                    {formatProposalValue(proposal.type, change.field, change.after)}
+                  </span>
+                </dd>
+              </div>
+            ))}
         </dl>
       </CardContent>
       <CardFooter aria-live="polite" className="gap-2 p-3 pt-0">
