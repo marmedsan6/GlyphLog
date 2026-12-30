@@ -1,7 +1,7 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { AppLayout } from '../../page-objects/AppLayout';
 import { LoginPage } from '../../page-objects/LoginPage';
-import { createTestUserAndLogin, registerTestUser } from '../../utils/auth-helper';
+import { createTestUserAndLogin, registerTestUser, type TestUser } from '../../utils/auth-helper';
 import { createEntryViaApi } from '../../utils/helpers';
 
 /**
@@ -12,10 +12,17 @@ import { createEntryViaApi } from '../../utils/helpers';
  * autorización de Simkl no se guarda: basta con volver a la página.
  */
 
+/** El registro deja puesta la cookie de sesión (ADR-033); aquí hace falta entrar sin ella. */
+async function registerWithoutSession(page: Page): Promise<TestUser> {
+  const user = await registerTestUser(page);
+  await page.context().clearCookies();
+  return user;
+}
+
 test.describe('Volver tras iniciar sesión', () => {
   test('should land on the collection filter asked for without a session', async ({ page }) => {
     // ARRANGE — usuario registrado, sin sesión en el navegador, con una entrada en curso
-    const user = await registerTestUser(page);
+    const user = await registerWithoutSession(page);
     await createEntryViaApi(page, user.token, { title: 'E2E En curso' });
 
     // ACT — pedir una vista protegida con filtro
@@ -35,7 +42,7 @@ test.describe('Volver tras iniciar sesión', () => {
 
   test('should land on the entry asked for without a session', async ({ page }) => {
     // ARRANGE
-    const user = await registerTestUser(page);
+    const user = await registerWithoutSession(page);
     const entry = await createEntryViaApi(page, user.token, { title: 'E2E Vuelta' });
 
     // ACT
@@ -64,7 +71,7 @@ test.describe('Volver tras iniciar sesión', () => {
 
   test('should drop the Simkl authorization code and come back to the page', async ({ page }) => {
     // ARRANGE
-    const user = await registerTestUser(page);
+    const user = await registerWithoutSession(page);
 
     // ACT — la vuelta de Simkl trae un código de un solo uso en la URL
     await page.goto('/profile/simkl?code=abc&state=xyz');

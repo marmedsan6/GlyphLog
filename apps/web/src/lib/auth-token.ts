@@ -21,3 +21,20 @@ export function setAccessToken(token: string): void {
 export function clearAccessToken(): void {
   accessToken = null
 }
+
+/**
+ * Cuenta a la que pertenece el token, o `null` sin sesión. Solo sirve para no
+ * mezclar datos en el dispositivo: la firma la comprueba el servidor.
+ */
+export function getAccountId(): string | null {
+  try {
+    const payload = accessToken?.split('.')[1]
+    if (!payload) return null
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
+      sub?: unknown
+    }
+    return typeof claims.sub === 'string' ? claims.sub : null
+  } catch {
+    return null
+  }
+}

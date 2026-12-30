@@ -4,6 +4,9 @@ import './index.css'
 // Fuentes self-host (Fontsource) — sin dependencia de CDN. M PLUS 1 se declara en index.css.
 import '@fontsource-variable/inter'
 import { App } from './App'
+import { queryClient } from './lib/query-client'
+import { persistQueryCache, restoreQueryCache } from './lib/query-persist'
+import { registerServiceWorker } from './lib/service-worker'
 import { restoreSession } from './lib/session-refresh'
 import { useAuthStore } from './stores/auth.store'
 
@@ -26,6 +29,11 @@ async function bootstrap(root: HTMLElement): Promise<void> {
     useAuthStore.getState().login(token)
   }
 
+  // Después de la sesión, porque la copia de la biblioteca solo se lee si es de la
+  // misma cuenta. Y antes de pintar, para que los datos no aparezcan de golpe.
+  await restoreQueryCache(queryClient)
+  persistQueryCache(queryClient)
+
   createRoot(root).render(
     <StrictMode>
       <App />
@@ -34,3 +42,4 @@ async function bootstrap(root: HTMLElement): Promise<void> {
 }
 
 void bootstrap(rootElement)
+registerServiceWorker()

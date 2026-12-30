@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config'
+import { defineConfig, type Plugin } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import tsconfigPaths from 'vite-tsconfig-paths'
 import { visualizer } from 'rollup-plugin-visualizer'
@@ -6,10 +6,38 @@ import path from 'path'
 
 const devProxyTarget = process.env.GLYPHLOG_DEV_PROXY_TARGET ?? 'http://localhost:8000'
 
+// La web se instala como app (etapa 4), así que el service worker tiene que
+// saber qué ficheros existen: Vite les pone un hash en el nombre y no se pueden
+// escribir a mano. Este plugin emite `sw-assets.json` con lo que ha compilado y
+// `public/sw.js` lo precarga al instalarse. Son 15 líneas frente a meter
+// `vite-plugin-pwa` entero para lo único que hace falta aquí.
+function serviceWorkerAssets(): Plugin {
+  return {
+    name: 'glyphlog-sw-assets',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      // Las fuentes vienen partidas por alfabeto y aquí solo se usan las
+      // latinas: precachear el cirílico y el griego sería descargar de más.
+      const assets = Object.keys(bundle)
+        .filter(
+          (file) =>
+            /\.(js|css|png|svg|webmanifest)$/.test(file) || /latin.*\.woff2$/.test(file)
+        )
+        .map((file) => `/${file}`)
+      this.emitFile({
+        type: 'asset',
+        fileName: 'sw-assets.json',
+        source: JSON.stringify(assets),
+      })
+    },
+  }
+}
+
 export default defineConfig({
   plugins: [
     react(),
     tsconfigPaths(),
+    serviceWorkerAssets(),
     visualizer({
       filename: './dist/stats.html',
       open: false,
