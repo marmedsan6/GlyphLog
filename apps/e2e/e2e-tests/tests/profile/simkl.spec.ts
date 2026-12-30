@@ -51,14 +51,23 @@ async function mockSimkl(page: Page, consentQuery: string) {
         json: {
           created: [
             {
+              type: 'anime',
               external_id: '1',
               title: 'Cowboy Bebop',
               year: 1998,
               state: { status: 'completed', progress: 26, rating: 9 },
             },
+            {
+              type: 'movie',
+              external_id: '1',
+              title: 'Dune',
+              year: 2021,
+              state: { status: 'completed', progress: 1, rating: null },
+            },
           ],
           conflicts: [
             {
+              type: 'anime',
               external_id: '20',
               entry_id: '7f7ba7c6-0c3f-4d30-a86a-0f2ab0a5be11',
               title: 'Naruto',
@@ -68,12 +77,13 @@ async function mockSimkl(page: Page, consentQuery: string) {
           ],
           unchanged: 4,
           skipped: [],
+          remaining: 0,
         },
       });
     }
     if (action === '/import') {
       sent.import = request.postDataJSON();
-      return route.fulfill({ json: { created: 1, updated: 1, kept: 0 } });
+      return route.fulfill({ json: { created: 2, updated: 1, kept: 0 } });
     }
     if (action === 'PATCH') status = { ...status, ...request.postDataJSON() };
     if (action === 'DELETE') {
@@ -103,12 +113,14 @@ test.describe('Profile — Simkl', () => {
     expect(sent.callback).toEqual({ code: 'abc', state: 'xyz', iss: 'https://simkl.com' });
 
     await page.getByRole('button', { name: 'Ver mi lista de Simkl' }).click();
+    await page.getByText('Ver 2 títulos que se añaden').click();
+    await expect(page.getByText('Película · Vista · sin nota')).toBeVisible();
     const conflict = page.getByRole('group', { name: 'Naruto' });
     await expect(conflict.getByRole('radio', { name: /GlyphLog/ })).toBeChecked();
     await conflict.getByText('Simkl', { exact: true }).click();
-    await page.getByRole('button', { name: 'Añadir 1 y cambiar 1' }).click();
+    await page.getByRole('button', { name: 'Añadir 2 y cambiar 1' }).click();
     await expect(page.getByText('Lista traída.')).toBeVisible();
-    expect(sent.import).toEqual({ use_simkl: ['20'] });
+    expect(sent.import).toEqual({ use_simkl: ['7f7ba7c6-0c3f-4d30-a86a-0f2ab0a5be11'] });
 
     const send = page.getByRole('checkbox', { name: /Enviar a Simkl/ });
     await send.click();

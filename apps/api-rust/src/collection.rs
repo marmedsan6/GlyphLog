@@ -163,6 +163,8 @@ pub(crate) struct EntryCreate {
     pub(crate) cover_image: Option<String>,
     pub(crate) progress_unit: ProgressUnit,
     pub(crate) progress_total: Option<f64>,
+    /// Solo lo trae la importación: el alta normal empieza en cero.
+    pub(crate) current_progress: Option<f64>,
     pub(crate) season: Option<Season>,
     pub(crate) external_ref: Option<ExternalRef>,
 }
@@ -261,6 +263,7 @@ impl EntryCreate {
             cover_image,
             progress_unit: entry_type.fixed_unit(),
             progress_total,
+            current_progress: None,
             season,
             external_ref,
         })

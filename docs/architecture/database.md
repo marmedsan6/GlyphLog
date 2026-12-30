@@ -197,7 +197,7 @@ La restricción de clave primaria es `works_pkey` (`source`, `external_id`) y el
 
 ### `simkl_authorizations`, `simkl_connections` y `simkl_synced_entries`
 
-Conexión opcional con Simkl (ADR-031). La primera guarda el intento de permiso en curso; las otras dos, el permiso concedido y lo último que se envió a Simkl.
+Conexión opcional con Simkl (ADR-031). La primera guarda el intento de permiso en curso; las otras dos, el permiso concedido y lo último que se envió a Simkl de cada obra, sea anime, serie o película.
 
 | Tabla | Columna | Tipo | Restricciones | Descripción |
 |---|---|---|---|---|
@@ -213,13 +213,13 @@ Conexión opcional con Simkl (ADR-031). La primera guarda el intento de permiso 
 | | `can_write` | `BOOLEAN` | NOT NULL | Si el permiso incluye `media:write` |
 | | `send_changes` | `BOOLEAN` | NOT NULL, default `false` | Si se envían a Simkl los cambios de la biblioteca |
 | | `needs_reconnect` | `BOOLEAN` | NOT NULL, default `false` | Simkl rechazó el permiso: hay que volver a conectar |
-| | `activities` | `JSONB` | NULL | Última respuesta de `activities`, para pedir solo lo que cambió |
+| | `activities` | `JSONB` | NULL | Última respuesta de `activities`, para pedir solo lo que cambió; `lists` nombra las listas de Simkl que se leyeron enteras (`anime`, `shows`, `movies`) |
 | | `last_import_at` | `TIMESTAMPTZ` | NULL | Última importación confirmada |
 | | `preview` | `JSONB` | NULL | Revisión pendiente de confirmar, tal como se enseñó |
 | | `preview_at` | `TIMESTAMPTZ` | NULL | Cuándo se generó la revisión; caduca a la hora |
 | `simkl_synced_entries` | `entry_id` | `UUID` | PK, FK → `entries.id` ON DELETE CASCADE | Entrada tal como la conoce Simkl |
 | | `user_id` | `UUID` | NOT NULL, FK → `simkl_connections` ON DELETE CASCADE | Conexión a la que pertenece |
-| | `external_id` | `TEXT` | NOT NULL | Identificador de AniList que se envió |
+| | `external_id` | `TEXT` | NOT NULL | Identificador de catálogo de la entrada al enviarla: AniList en el anime y Trakt en series y películas |
 | | `status` | `entry_status` (enum) | NOT NULL | Estado enviado |
 | | `progress` | `INTEGER` | NULL | Episodios enviados |
 | | `rating` | `DOUBLE PRECISION` | NULL | Nota enviada |
@@ -414,4 +414,5 @@ Una base creada con Alembic se adopta si está en la revisión `f8c4e6a1b3d5`: s
 - El servidor no migra al arrancar: el despliegue lanza `--migrate` antes de sustituir la API, y un fallo deja la versión anterior en marcha.
 - La reversión de un despliegue es, si el esquema cambió, `--migrate-revert` con la imagen nueva y después la imagen anterior de Rust.
 - La 0007 (`series_and_movies`) solo añade valores a `entry_type` y `progress_unit`, así que la API anterior sigue leyendo mientras se despliega. Con series o películas guardadas no se puede deshacer: la bajada de la 0008 falla si alguna está vinculada a Trakt, y la de la 0007 se niega siempre, porque la versión anterior no sabría leerlas (ADR-036).
+- La 0010 (`simkl_screen`) apunta como ya enviadas las series y películas de quien tenía activado el envío, igual que al activarlo, para que actualizar no suba la biblioteca entera. Su bajada borra esas filas y olvida `activities.lists`, así que la siguiente vista previa vuelve a pedir las listas enteras.
 - `apps/api-rust/tests/migrations.rs` crea bases desechables y comprueba la subida desde cero, la adopción de Alembic, el rechazo de un catálogo divergente y la negativa a deshacer la foto inicial.

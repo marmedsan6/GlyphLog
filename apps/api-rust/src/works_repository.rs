@@ -1,7 +1,7 @@
 //! Caché de catálogo compartida (`works`) y lo que de ella pasa a las entradas.
 
 use chrono::{DateTime, Utc};
-use sqlx::{PgConnection, PgPool, types::Json};
+use sqlx::{PgConnection, PgExecutor, PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::{
@@ -15,7 +15,7 @@ pub(crate) struct StoredWork {
 }
 
 pub(crate) async fn find(
-    db: &PgPool,
+    db: impl PgExecutor<'_>,
     source: DetailSource,
     kind: EntryType,
     external_id: &str,

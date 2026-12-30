@@ -6,12 +6,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useImportFromSimkl, useSimklPreview } from '@/hooks/useSimkl'
 import type { SimklConflict, SimklPreview, SimklState } from '@/services/simkl.service'
 import { getSaveErrorMessage } from '@/utils/api-errors'
-import { STATUS_LABELS } from '@/utils/entry-labels'
+import { TYPE_LABELS, getStatusLabel } from '@/utils/entry-labels'
 
 export function SimklImport({ lastImportAt }: { lastImportAt: string | null }) {
   const preview = useSimklPreview()
   const importList = useImportFromSimkl()
   const result = importList.data
+  const remaining = preview.data?.remaining ?? 0
   const error = importList.error ?? preview.error
 
   function handlePreview() {
@@ -49,9 +50,10 @@ export function SimklImport({ lastImportAt }: { lastImportAt: string | null }) {
                     : 'Lista traída.'}
                 </p>
                 <p className="text-muted-foreground">
-                  {plural(result.created, 'anime añadido', 'anime añadidos')} ·{' '}
+                  {plural(result.created, 'título añadido', 'títulos añadidos')} ·{' '}
                   {plural(result.updated, 'cambiado con lo de Simkl', 'cambiados con lo de Simkl')}
                 </p>
+                <Remaining count={remaining} />
                 <Link to="/collection" className="text-primary underline-offset-4 hover:underline">
                   Ver mi biblioteca
                 </Link>
@@ -69,6 +71,11 @@ export function SimklImport({ lastImportAt }: { lastImportAt: string | null }) {
                   ? 'Buscar novedades en Simkl'
                   : 'Ver mi lista de Simkl'}
             </Button>
+            {preview.isPending && (
+              <p className="text-muted-foreground">
+                Con muchas series y películas puede tardar medio minuto.
+              </p>
+            )}
           </>
         )}
         {error && (
@@ -89,7 +96,7 @@ interface ReviewProps {
 }
 
 function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
-  const { created, conflicts, unchanged, skipped } = preview
+  const { created, conflicts, unchanged, skipped, remaining } = preview
   // Solo se guardan los choques en los que gana Simkl: por defecto manda GlyphLog.
   const [useSimkl, setUseSimkl] = useState<ReadonlySet<string>>(new Set())
 
@@ -106,10 +113,13 @@ function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
     return (
       <div role="status" className="space-y-3">
         <p>
-          {unchanged > 0
-            ? 'Todo lo que hay en Simkl ya está igual en GlyphLog.'
-            : 'No hay nada nuevo que traer de Simkl.'}
+          {remaining > 0
+            ? 'De momento no hay nada nuevo que traer.'
+            : unchanged > 0
+              ? 'Todo lo que hay en Simkl ya está igual en GlyphLog.'
+              : 'No hay nada nuevo que traer de Simkl.'}
         </p>
+        <Remaining count={remaining} />
         <Skipped items={skipped} />
         <Button variant="outline" onClick={onCancel}>
           Cerrar
@@ -125,6 +135,7 @@ function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
         <Count label="Chocan" value={conflicts.length} />
         <Count label="Iguales" value={unchanged} />
       </dl>
+      <Remaining count={remaining} />
 
       {conflicts.length > 0 && (
         <section aria-labelledby="simkl-conflicts" className="space-y-3">
@@ -133,7 +144,8 @@ function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
               Con qué te quedas
             </h3>
             <p className="text-muted-foreground">
-              Estos anime están en los dos sitios con datos distintos. Si no eliges, manda GlyphLog.
+              Estos títulos están en los dos sitios con datos distintos. Si no eliges, manda
+              GlyphLog.
             </p>
           </div>
           {conflicts.length > 1 && (
@@ -149,7 +161,7 @@ function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => setUseSimkl(new Set(conflicts.map((item) => item.external_id)))}
+                onClick={() => setUseSimkl(new Set(conflicts.map((item) => item.entry_id)))}
                 disabled={isSaving}
               >
                 Simkl en todos
@@ -159,11 +171,11 @@ function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
           <div className="max-h-[28rem] divide-y overflow-y-auto rounded-md border">
             {conflicts.map((conflict) => (
               <Conflict
-                key={conflict.external_id}
+                key={conflict.entry_id}
                 conflict={conflict}
-                simklWins={useSimkl.has(conflict.external_id)}
+                simklWins={useSimkl.has(conflict.entry_id)}
                 disabled={isSaving}
-                onChoose={(simklWins) => choose(conflict.external_id, simklWins)}
+                onChoose={(simklWins) => choose(conflict.entry_id, simklWins)}
               />
             ))}
           </div>
@@ -173,18 +185,20 @@ function Review({ preview, isSaving, onConfirm, onCancel }: ReviewProps) {
       {created.length > 0 && (
         <details>
           <summary className="cursor-pointer font-medium">
-            Ver {plural(created.length, 'anime que se añade', 'anime que se añaden')}
+            Ver {plural(created.length, 'título que se añade', 'títulos que se añaden')}
           </summary>
           <ul className="mt-2 max-h-80 divide-y overflow-y-auto rounded-md border">
             {created.map((item) => (
-              <li key={item.external_id} className="px-3 py-2">
+              <li key={`${item.type}-${item.external_id}`} className="px-3 py-2">
                 <p className="font-medium">
                   {item.title}
                   {item.year && (
                     <span className="font-normal text-muted-foreground"> ({item.year})</span>
                   )}
                 </p>
-                <p className="text-muted-foreground">{describe(item.state)}</p>
+                <p className="text-muted-foreground">
+                  {TYPE_LABELS[item.type]} · {describe(item.type, item.state)}
+                </p>
               </li>
             ))}
           </ul>
@@ -224,8 +238,9 @@ function Conflict({
 
   return (
     <fieldset className="p-3" disabled={disabled}>
-      <legend className="float-left mb-2 w-full font-medium">{conflict.title}</legend>
-      <div className="clear-both grid gap-2 sm:grid-cols-2">
+      <legend className="float-left w-full font-medium">{conflict.title}</legend>
+      <p className="clear-both mb-2 text-muted-foreground">{TYPE_LABELS[conflict.type]}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
         {options.map(({ label, state, wins }) => (
           <label
             key={label}
@@ -233,14 +248,14 @@ function Conflict({
           >
             <input
               type="radio"
-              name={`simkl-${conflict.external_id}`}
+              name={`simkl-${conflict.entry_id}`}
               checked={simklWins === wins}
               onChange={() => onChoose(wins)}
               className="mt-1 accent-primary"
             />
             <span>
               <span className="block font-medium">{label}</span>
-              <span className="block text-muted-foreground">{describe(state)}</span>
+              <span className="block text-muted-foreground">{describe(conflict.type, state)}</span>
             </span>
           </label>
         ))}
@@ -263,7 +278,7 @@ function Skipped({ items }: { items: SimklPreview['skipped'] }) {
   return (
     <details>
       <summary className="cursor-pointer font-medium">
-        {plural(items.length, 'anime no se puede traer', 'anime no se pueden traer')}
+        {plural(items.length, 'título no se puede traer', 'títulos no se pueden traer')}
       </summary>
       <ul className="mt-2 max-h-60 space-y-1 overflow-y-auto">
         {items.map((item, index) => (
@@ -276,18 +291,31 @@ function Skipped({ items }: { items: SimklPreview['skipped'] }) {
   )
 }
 
-function describe(state: SimklState): string {
+function Remaining({ count }: { count: number }) {
+  if (count === 0) return null
+  return (
+    <p className="rounded-md border p-4">
+      {count === 1
+        ? 'Queda 1 serie o película por buscar en el catálogo.'
+        : `Quedan ${count.toLocaleString('es-ES')} series y películas por buscar en el catálogo.`}{' '}
+      Van por partes: cuando acabes con esto, espera unos minutos y vuelve a pedir la lista.
+    </p>
+  )
+}
+
+function describe(type: SimklConflict['type'], state: SimklState): string {
   return [
-    STATUS_LABELS.anime[state.status],
-    plural(state.progress ?? 0, 'episodio', 'episodios'),
+    getStatusLabel(type, state.status),
+    // Una película se ve o no se ve: su estado ya lo dice.
+    ...(type === 'movie' ? [] : [plural(state.progress ?? 0, 'episodio', 'episodios')]),
     state.rating == null ? 'sin nota' : `nota ${state.rating.toLocaleString('es-ES')}`,
   ].join(' · ')
 }
 
 function confirmLabel(created: number, updated: number): string {
   if (created > 0 && updated > 0) return `Añadir ${created} y cambiar ${updated}`
-  if (created > 0) return `Añadir ${created} anime`
-  if (updated > 0) return `Cambiar ${updated} anime`
+  if (created > 0) return `Añadir ${plural(created, 'título', 'títulos')}`
+  if (updated > 0) return `Cambiar ${plural(updated, 'título', 'títulos')}`
   return 'Dejar GlyphLog como está'
 }
 

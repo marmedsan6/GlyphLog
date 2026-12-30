@@ -39,7 +39,7 @@ export const simklService = {
     return (await apiClient.post<SimklPreview>('/integrations/simkl/preview')).data
   },
 
-  /** En los choques gana GlyphLog, salvo en los ids que se indiquen. */
+  /** En los choques gana GlyphLog, salvo en las entradas que se indiquen. */
   async importList(useSimkl: string[]): Promise<SimklImportResult> {
     const body = { use_simkl: useSimkl }
     return (await apiClient.post<SimklImportResult>('/integrations/simkl/import', body)).data

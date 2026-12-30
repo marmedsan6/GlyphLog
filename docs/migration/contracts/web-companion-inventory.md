@@ -445,9 +445,10 @@ El popup no pasa por el service worker: hace `fetch` directo con `host_permissio
 ### Build y empaquetado
 
 - `wxt build` genera `apps/extension/.output/chrome-mv3/` (MV3).
-- `scripts/deploy.sh` (líneas 67–81): si procede, ejecuta el build de la extensión, comprime `.output/chrome-mv3` (`zip -r … -x '*.map'`) en un zip temporal en `/tmp`, y lo copia a `apps/web/public/extension/glyphlog-companion.zip`, que es el fallback de descarga de la web.
+- La etapa `extension` de `apps/web/Dockerfile` ejecuta `pnpm build` en `apps/extension` y comprime `.output/chrome-mv3` (`zip -r -X … -x '*.map'`) dentro de la imagen. La imagen de la web lo sirve en `/extension/glyphlog-companion.zip`, que es lo que descarga el botón de Perfil → Dispositivos.
+- El zip ya no se versiona ni lo genera `scripts/deploy.sh`: la etapa se construye con el código de la rama que se despliega, así que el fichero publicado no se queda atrás. `.gitignore` y `.dockerignore` excluyen `apps/web/public/extension/`, `.output/` y `.wxt/`.
 - Publicación en Chrome Web Store: documentación en `docs/store/companion-chrome-web-store.md`; `README.md` menciona un `companion-private.pem` que no se versiona (**no leído ni impreso**; se menciona solo su nombre).
-- No hay Dockerfile ni CI específicos de la extensión en `apps/extension`.
+- No hay un Dockerfile propio de la extensión en `apps/extension` ni CI específico: el empaquetado vive en la etapa `extension` de `apps/web/Dockerfile`, independiente de la etapa que compila la web.
 
 ---
 
@@ -515,7 +516,7 @@ Riesgos para un port a Rust/Wasm, con referencias a archivos.
 2. **Content scripts y tamaño**: `content.ts` se inyecta en Crunchyroll, AnimeFLV y MangaDex en cada página. Un módulo Wasm en la página aumenta el coste de carga y de memoria en sitios de terceros; los scripts de contenido viven en un mundo aislado con DOM compartido, y la comunicación con la página solo por `postMessage`/DOM. **Recomendación**: mantener los adaptadores en JS (son DOM scraping puro, ~589 líneas) y mover a Wasm solo la lógica de negocio si compensa.
 3. **Adaptadores frágiles**: 3 sitios con selectores CSS que cambian (los propios comentarios lo advierten, `crunchyroll.ts`, `animeflv.ts`). Los tests usan fixtures HTML congelados (`__tests__/fixtures`). Portar a Rust no resuelve esta fragilidad; sí obliga a reescribir fixtures si se cambia de parser.
 4. **Seguridad y privacidad**: `GET_DEVICE_TOKEN` devuelve el token a cualquier emisor (incluidos content scripts), `DEBUG_GET_STORAGE` vuelca todo el storage con el token, y `localStorage.__glyphlog_debug_token` permite inyectar un token en producción (`entrypoints/popup/main.ts`). Antes del port conviene eliminar o proteger estos caminos; si no, se trasladan a la nueva implementación.
-5. **Build y empaquetado**: `build:profile` está incompleto (`wxt build --profile` sin valor); `.output/chrome-mv3/manifest.json` está desactualizado (versión 0.1.0, sin `key`); el zip usa `/tmp` como temporal (`scripts/deploy.sh`), una ruta POSIX que conviene revisar si el port se hace desde Windows. Hay que fijar el pipeline antes de cambiar de toolchain (WXT es JS).
+5. **Build y empaquetado**: `build:profile` está incompleto (`wxt build --profile` sin valor); `.output/chrome-mv3/manifest.json` está desactualizado (versión 0.1.0, sin `key`); el zip lo arma la etapa `extension` de `apps/web/Dockerfile` sobre una imagen Linux, con `zip -X` y sin ruta temporal. Hay que fijar el pipeline antes de cambiar de toolchain (WXT es JS).
 
 ### Cifras clave
 

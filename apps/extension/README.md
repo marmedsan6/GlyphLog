@@ -41,6 +41,19 @@ los 90 días de inactividad.
 El build de desarrollo incluye `http://localhost:8000/*`. El de producción usa
 `https://glyphlog.qzz.io` y no declara localhost.
 
+## El zip que descarga la web
+
+El zip no se versiona: lo construye la etapa `extension` de `apps/web/Dockerfile`
+con el código de la rama que se despliega, y la imagen de la web lo sirve en
+`/extension/glyphlog-companion.zip`. Para generarlo a mano en local:
+
+```bash
+mkdir -p apps/web/public/extension
+pnpm --filter glyphlog-companion-extension build
+(cd apps/extension/.output/chrome-mv3 && zip -r -X \
+  ../../../../apps/web/public/extension/glyphlog-companion.zip . -x '*.map')
+```
+
 ## Seguridad
 
 - No solicita `<all_urls>`. Solo hosts de adaptadores y la API de GlyphLog.

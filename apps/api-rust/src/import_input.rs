@@ -12,6 +12,9 @@ use crate::{
     progress::{ProgressUnit, parse_number_string},
 };
 
+/// Lo que cabe en la columna de progreso.
+const MAX_PROGRESS: f64 = 99_999_999.0;
+
 #[derive(utoipa::ToSchema)]
 #[schema(as = ImportParseRequest)]
 pub(crate) struct ParseRequest {
@@ -199,6 +202,23 @@ impl ParsedEntry {
             status if self.r#type.allows(status) => status,
             _ => EntryStatus::PlanToWatch,
         };
+        // Lo visto se guarda sin pasar del total. Una película lo saca de su estado.
+        let mut current_progress = match &self.current_progress {
+            _ if movie => None,
+            current => current
+                .as_ref()
+                .and_then(|current| current.parse::<f64>().ok())
+                .filter(|current| current.is_finite())
+                .map(|current| current.min(MAX_PROGRESS)),
+        };
+        if progress_unit != ProgressUnit::Hours {
+            current_progress = current_progress.map(f64::trunc);
+        }
+        if self.r#type != EntryType::Game
+            && let Some(total) = progress_total
+        {
+            current_progress = current_progress.map(|current| current.min(total));
+        }
         let mut errors = Vec::new();
         if title.is_empty() || title.chars().count() > 500 {
             let reason = if title.is_empty() {
@@ -260,6 +280,7 @@ impl ParsedEntry {
             cover_image: None,
             progress_unit,
             progress_total,
+            current_progress,
             season: None,
             external_ref: None,
         })

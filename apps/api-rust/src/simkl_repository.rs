@@ -2,6 +2,7 @@ use crate::{
     entry_repository::{EntryType, ExternalRef, ExternalSource, has_duplicate},
     error::ApiError,
     simkl_service::*,
+    works_repository,
 };
 use chrono::{DateTime, Utc};
 use serde_json::Value;
@@ -9,13 +10,24 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 type Result<T> = std::result::Result<T, ApiError>;
 
+/// Entradas `e` que se copian a Simkl: las que tienen la obra de su catálogo.
+const LINKED: &str = "(e.type='anime' AND e.external_source='anilist'
+    OR e.type IN ('series','movie') AND e.external_source='trakt')";
+/// La entrada `e` no está como la última vez que se envió.
+const CHANGED: &str = "(e.status,coalesce(e.current_progress::int,0),e.rating::float8)
+    IS DISTINCT FROM (s.status,coalesce(s.progress,0),s.rating)";
+
 pub(crate) async fn status(pool: &PgPool, user: Uuid) -> Result<Option<SimklStatus>> {
-    Ok(sqlx::query_as(
+    // Tampoco ha llegado lo que lleva un rato esperando, como los episodios que Trakt no tiene.
+    Ok(sqlx::query_as(&format!(
         "SELECT true available, true connected, can_write, send_changes, needs_reconnect, connected_at, last_import_at,
-            (SELECT count(*) FROM simkl_synced_entries s WHERE s.user_id=c.user_id AND s.unsent) unsent
+            (SELECT count(*) FROM simkl_synced_entries s JOIN entries e ON e.id=s.entry_id
+              WHERE s.user_id=c.user_id AND (s.unsent
+                OR {LINKED} AND e.external_id=s.external_id AND {CHANGED}
+                  AND e.updated_at<=now()-interval '10 minutes')) unsent
           FROM simkl_connections c
           WHERE user_id=$1",
-    )
+    ))
     .bind(user)
     .fetch_optional(pool)
     .await?)
@@ -179,11 +191,11 @@ pub(crate) async fn configure(pool: &PgPool, user: Uuid, enable: bool) -> Result
             .execute(&mut *tx)
             .await?;
         if enable {
-            sqlx::query(
+            sqlx::query(&format!(
         "INSERT INTO simkl_synced_entries SELECT id, user_id, external_id, status, current_progress::int, rating::float8
-          FROM entries
-          WHERE user_id=$1 AND type='anime' AND external_source='anilist'",
-    )
+          FROM entries e
+          WHERE user_id=$1 AND {LINKED}",
+    ))
     .bind(user)
     .execute(&mut *tx)
     .await?;
@@ -263,13 +275,15 @@ pub(crate) async fn finish(db: &mut PgConnection, user: Uuid, activities: Value)
 }
 
 pub(crate) async fn entries(db: &mut PgConnection, user: Uuid, lock: bool) -> Result<Vec<Local>> {
-    let suffix = if lock { " FOR UPDATE" } else { "" };
+    let suffix = if lock { " FOR UPDATE OF e" } else { "" };
     Ok(sqlx::query_as(&format!(
-        "SELECT id, external_id, title, status, current_progress::int progress,
-             progress_total::int total, rating::float8 rating
-        FROM entries WHERE user_id=$1 AND type='anime'
-          AND (external_source='anilist' OR external_id IS NULL)
-        ORDER BY id{suffix}"
+        "SELECT e.id, e.type, e.external_id, w.data->>'imdb_id' imdb_id, e.title, e.year, e.status,
+             e.current_progress::int progress, e.progress_total::int total, e.rating::float8 rating
+        FROM entries e LEFT JOIN works w ON w.external_id=e.external_id
+          AND w.source=CASE e.type WHEN 'series' THEN 'trakt_show' WHEN 'movie' THEN 'trakt_film' END
+        WHERE e.user_id=$1
+          AND ({LINKED} OR e.type IN ('anime','series','movie') AND e.external_id IS NULL)
+        ORDER BY e.id{suffix}"
     ))
     .bind(user)
     .fetch_all(db)
@@ -284,26 +298,16 @@ pub(crate) async fn create(
 ) -> Result<Option<Uuid>> {
     let i = &c.item;
     let work = ExternalRef {
-        source: ExternalSource::AniList,
+        source: ExternalSource::for_type(i.r#type),
         id: i.external_id.clone(),
     };
     // Una escrita a mano con el mismo título no choca en el índice de obras.
-    if has_duplicate(
-        db,
-        user,
-        None,
-        EntryType::Anime,
-        &i.title,
-        i.year,
-        Some(&work),
-    )
-    .await?
-    {
+    if has_duplicate(db, user, None, i.r#type, &i.title, i.year, Some(&work)).await? {
         return Ok(None);
     }
-    Ok(sqlx::query_scalar(
+    let created = sqlx::query_scalar(
         "INSERT INTO entries(id, user_id, title, type, status, current_progress, progress_unit, rating, year, cover_image, genres, season, release_status, progress_total, external_id, external_source)
-          VALUES($1, $2, $3, 'anime', $4, $5::int, 'episodes', $6::float8, $7, $8, $9, $10, $11, $12::int, $13, 'anilist')
+          VALUES($1, $2, $3, $14, $4, $5::int, $15, $6::float8, $7, $8, $9, $10, $11, $12::int, $13, $16)
           ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(Uuid::new_v4())
@@ -312,15 +316,29 @@ pub(crate) async fn create(
     .bind(i.state.status)
     .bind(i.state.progress)
     .bind(i.state.rating)
-    .bind(i.year)
+    // El resto de la aplicación no admite años anteriores a 1950.
+    .bind(i.year.filter(|year| (1950..=2100).contains(year)))
     .bind(&c.cover)
     .bind(sqlx::types::Json(&c.genres))
     .bind(&c.season)
     .bind(c.release)
     .bind(c.total)
     .bind(&i.external_id)
-    .fetch_optional(db)
-    .await?)
+    .bind(i.r#type)
+    .bind(i.r#type.fixed_unit())
+    .bind(work.source.as_str())
+    .fetch_optional(&mut *db)
+    .await?;
+    // El total de una serie lo mandan sus temporadas: si ya se conocen, desde el principio.
+    if let Some(id) = created
+        && work.source == ExternalSource::Trakt
+        && let Some(known) =
+            works_repository::find(&mut *db, work.source.into(), i.r#type, &work.id).await?
+        && known.work.url.is_some()
+    {
+        works_repository::link(db, id, work.source, &work.id, &known.work).await?;
+    }
+    Ok(created)
 }
 
 pub(crate) async fn update(
@@ -337,7 +355,7 @@ pub(crate) async fn update(
         crate::entry_repository::record_progress(
             db,
             &e,
-            crate::progress::ProgressUnit::Episodes,
+            e.r#type.fixed_unit(),
             None,
             next,
             "simkl",
@@ -387,6 +405,7 @@ pub(crate) async fn mark(
 #[derive(sqlx::FromRow)]
 pub(crate) struct Pending {
     pub(crate) id: Uuid,
+    pub(crate) r#type: EntryType,
     pub(crate) external_id: String,
     pub(crate) updated_at: DateTime<Utc>,
     #[sqlx(flatten)]
@@ -394,6 +413,16 @@ pub(crate) struct Pending {
     pub(crate) old_status: Option<crate::entry_repository::EntryStatus>,
     pub(crate) old_progress: Option<i32>,
     pub(crate) old_rating: Option<f64>,
+    pub(crate) old_unsent: Option<bool>,
+}
+impl Pending {
+    pub(crate) fn old_state(&self) -> Option<SimklState> {
+        Some(SimklState {
+            status: self.old_status?,
+            progress: self.old_progress,
+            rating: self.old_rating,
+        })
+    }
 }
 
 pub(crate) async fn users(pool: &PgPool) -> Result<Vec<(Uuid, Uuid)>> {
@@ -408,14 +437,14 @@ pub(crate) async fn users(pool: &PgPool) -> Result<Vec<(Uuid, Uuid)>> {
 }
 
 pub(crate) async fn pending(pool: &PgPool, user: Uuid) -> Result<Vec<Pending>> {
-    Ok(sqlx::query_as("SELECT e.id,e.external_id,e.updated_at,e.status,
+    Ok(sqlx::query_as(&format!("SELECT e.id,e.type,e.external_id,e.updated_at,e.status,
             e.current_progress::int progress,e.rating::float8 rating,
-            s.status old_status,s.progress old_progress,s.rating old_rating
+            s.status old_status,s.progress old_progress,s.rating old_rating,s.unsent old_unsent
         FROM entries e LEFT JOIN simkl_synced_entries s ON s.entry_id=e.id AND s.external_id=e.external_id
-        WHERE e.user_id=$1 AND e.type='anime' AND e.external_source='anilist'
+        WHERE e.user_id=$1 AND {LINKED}
           AND e.updated_at<=now()-interval '10 seconds'
-          AND (e.status,coalesce(e.current_progress::int,0),e.rating::float8) IS DISTINCT FROM (s.status,coalesce(s.progress,0),s.rating)
-        ORDER BY e.updated_at,e.id")
+          AND {CHANGED}
+        ORDER BY e.updated_at,e.id"))
     .bind(user)
     .fetch_all(pool)
     .await?)

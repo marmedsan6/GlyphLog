@@ -160,7 +160,7 @@ La conexión con Simkl es opcional y vive en `src/pages/simkl/`. `SimklCard`, en
 | `simkl-import.tsx` | Vista previa de lo que se traería, choques con lo que ya existe y confirmación |
 | `hooks/useSimkl.ts`, `services/simkl.service.ts` | Consultas y mutaciones de la conexión |
 
-Traer la lista no toca la biblioteca hasta que se confirma: la vista previa separa lo que se añade, lo que entra en conflicto y lo que se queda fuera, y en los choques se puede elegir qué anime toma el estado de Simkl.
+Traer la lista no toca la biblioteca hasta que se confirma: la vista previa separa lo que se añade, lo que entra en conflicto y lo que se queda fuera. Trae anime, series y películas, y cada obra lleva su tipo con `TYPE_LABELS`, tanto en lo que se añade como en los choques, que se identifican por el `entry_id` de la entrada y permiten elegir cuál toma el estado de Simkl. Si la lista es larga, la respuesta trae `remaining`, las series y películas que aún no se han buscado en el catálogo: la página avisa y propone volver a pedir la lista pasados unos minutos.
 
 ---
 

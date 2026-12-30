@@ -192,7 +192,7 @@ Las lee `main.rs` y los módulos que las necesitan; en local llegan por `apps/ap
 |---|---|---|
 | AniList | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de anime y manga (GraphQL) y temporada |
 | IGDB | `catalog_clients.rs`, `discover_clients.rs` | Búsqueda de videojuegos, juegos esperados y tiempo de juego (ADR-026) |
-| Simkl | `work_clients.rs`, `simkl_service.rs`, `simkl_import.rs`, `simkl_send.rs` | Notas de IMDb, MyAnimeList y Simkl de una obra de anime (ADR-030) y conexión opcional con la cuenta para traer la lista y enviar cambios (ADR-031); la primera solo necesita `SIMKL_CLIENT_ID` y la segunda, además, `SIMKL_TOKEN_KEY` |
+| Simkl | `work_clients.rs`, `simkl_service.rs`, `simkl_import.rs`, `simkl_send.rs` | Notas de IMDb, MyAnimeList y Simkl de una obra de anime (ADR-030) y conexión opcional con la cuenta para traer la lista y enviar cambios de anime, series y películas (ADR-031); la primera solo necesita `SIMKL_CLIENT_ID` y la segunda, además, `SIMKL_TOKEN_KEY`, y las series y películas, `TRAKT_CLIENT_ID` |
 | Trakt | `trakt_client.rs`, `catalog_image.rs` | Búsqueda y ficha de series y películas con temporadas, fechas de emisión y sinopsis en español, más sus imágenes (ADR-036). Solo necesita `TRAKT_CLIENT_ID` |
 | Steam | `work_clients.rs` | Porcentaje de reseñas positivas de un juego, con el id que da IGDB (ADR-030) |
 | YouTube | `youtube_client.rs`, `youtube_transcript.rs` | Descubrimiento de vídeos y transcripciones |
@@ -206,7 +206,7 @@ La caché de descubrimiento vive en memoria y usa las fronteras horarias de Madr
 
 ## Series y películas
 
-Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `trakt` y la obra en `works` (ADR-036). El anime y el manga siguen en AniList, los juegos en IGDB, y Simkl solo añade notas.
+Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `trakt` y la obra en `works` (ADR-036). El anime y el manga siguen en AniList y los juegos en IGDB. Simkl añade notas y, con la cuenta conectada, trae y envía también series y películas (ADR-031).
 
 - **Una serie, una entrada.** El progreso es un número: los episodios vistos en total. La temporada y el episodio salen de `works.data.seasons`, que se guarda sin la temporada 0 (especiales) y con la fecha de los episodios que faltaban por emitir al descargarla, así que lo emitido se sabe al día sin volver a preguntar.
 - **Una película, 0 o 1 visionados.** Unidad `views`, total 1 y solo `plan_to_watch`, `completed` y `dropped`; la restricción `ck_entries_movie_status` lo sostiene en la base. Estado y progreso se escriben juntos: el estado sale del visionado y el visionado, del estado.
@@ -218,6 +218,10 @@ Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `t
 
 ---
 
+## Importación de listas
+
+`import_input.rs` conserva por dónde iba cada obra: `current_progress` se guarda sin pasar del total (en los juegos sí puede) y sin crear eventos en el historial, porque no es un avance de ese día. Una película lo saca de su estado.
+
 ## Conexión con Simkl
 
 `simkl_service.rs` habla con Simkl en nombre de la persona. Es opcional: sin `SIMKL_TOKEN_KEY` el servicio no se construye y las rutas que lo necesitan responden `503`.
@@ -225,7 +229,10 @@ Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `t
 - **Permiso.** `POST /integrations/simkl/authorize` devuelve la página de Simkl, con OAuth V2 y PKCE (`S256`); `SIMKL_AUTHORIZE_URL` solo cambia a qué host apunta. El `state` se guarda hasheado y el `code_verifier` cifrado en `simkl_authorizations`, con diez minutos de vida; la vuelta consume el `state`, así que un código solo sirve una vez.
 - **Tokens.** Se guardan cifrados con AES-256-GCM en `simkl_connections.tokens`, con el UUID de la persona como dato asociado: la fila de una cuenta no abre con otra. `SIMKL_CLIENT_SECRET` es opcional; sin él se usa el cliente público de Simkl.
 - **Renovación.** Antes de cada llamada se mira la caducidad; a falta de un día se renueva y se sigue. Un `401` de Simkl se reintenta una vez con el token nuevo; si el refresco se rechaza, la conexión queda en `needs_reconnect` y hay que volver a conectar. Sin `media:write`, la fila pasa a solo lectura y el envío se apaga.
-- **Traer la lista.** `preview` guarda la respuesta de `activities`, pide solo lo que cambió (`date_from`) y resuelve cada anime contra AniList por lotes de 50. Nada se escribe en la biblioteca hasta que la persona confirma: lo que se enseñó queda en `simkl_connections.preview` y la importación aplica exactamente eso, dentro de la hora siguiente.
-- **Enviar cambios.** `run_simkl` arranca con el servidor y recorre cada 30 s las conexiones con envío activo: compara cada anime con su fila de `simkl_synced_entries` y manda la diferencia en lotes de 50 (historial, estado, nota y las bajadas de episodio). Como la comparación es contra la base local, ningún otro camino de escritura necesita saber que Simkl existe.
+- **Traer la lista.** `preview` guarda la respuesta de `activities` y lee tres listas de Simkl: `all-items/anime`, `all-items/shows` y `all-items/movies`. El anime se resuelve contra AniList por lotes de 50. Las series y las películas, contra Trakt, por su id de IMDb o, si no lo traen, de TMDB, comprobando que la obra sea del tipo pedido; solo se piden si hay `TRAKT_CLIENT_ID`. Si la persona ya tiene la obra y su ficha está en `works`, se empareja sin salir a la red. Se buscan en Trakt como mucho 300 obras nuevas cada cinco minutos, entre todas las personas, y cada vista previa deja de buscar a los 35 segundos: lo que falte se cuenta en `remaining` y sale al repetirla. Nada se escribe en la biblioteca hasta que la persona confirma: lo que se enseñó queda en `simkl_connections.preview` y la importación aplica exactamente eso, dentro de la hora siguiente.
+- **Qué listas se han leído.** `simkl_connections.activities.lists` apunta las que se leyeron enteras, para no volver a pedirlas si lo único que cambia es otra. Una lista que se quedó a medias, o con algún título que no se sabe a cuál de las entradas corresponde, no se apunta y la próxima vez se pide entera; una conexión anterior, sin `lists`, solo tenía leído el anime.
+- **Choques.** En los choques manda GlyphLog: una obra que ya existe no cambia de estado, de episodios ni de nota salvo que se marque a mano, y entonces se toma lo que diga Simkl. Se marcan por el `entry_id` de la entrada; por compatibilidad, el anime acepta aún el id de AniList. Una entrada escrita a mano se empareja por título; en series y películas, si las dos tienen año, además tiene que coincidir. Si le corresponden varias obras de Simkl, no se elige ninguna: la persona tiene que vincular la suya.
+- **Qué entra de Simkl.** Una serie entra con lo visto y, si ya ha terminado, con su total; una película, con 0 o 1 visionados y solo pendiente, vista o abandonada, así que cualquier otro estado suyo entra como pendiente.
+- **Enviar cambios.** `run_simkl` arranca con el servidor y recorre cada 30 s las conexiones con envío activo: compara cada obra con su fila de `simkl_synced_entries` y manda la diferencia en lotes de 50 (historial, estado, nota y las bajadas de episodio). Viaja con el id de AniList el anime y con el de IMDb las series y películas, y una obra sin ese id cuenta en `unsent`. Una serie lleva sus episodios repartidos por temporadas (`use_tmdb_seasons`, porque Trakt numera como TMDB); los que Trakt todavía no conoce esperan a que los tenga, y mientras tanto la serie no se marca como completada en Simkl. Lo que lleva más de diez minutos esperando también cuenta en `unsent`. Las películas no se borran nunca de Simkl: al desmarcarlas pasan a pendientes. Si Trakt no responde y la ficha no está guardada, se reintenta en la siguiente pasada. Como la comparación es contra la base local, ningún otro camino de escritura necesita saber que Simkl existe.
 
 Las cuatro rutas que llaman a Simkl (`authorize`, `callback`, `preview` e `import`) comparten un límite propio de 20 peticiones por minuto e IP. Las siete solo aceptan la sesión web: ni la extensión ni el MCP llegan aquí.

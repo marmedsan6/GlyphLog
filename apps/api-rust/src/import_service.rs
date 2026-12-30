@@ -181,7 +181,7 @@ async fn import_entry(
     }
     let data = entry.to_entry_create()?;
     let entry_id = Uuid::new_v4();
-    // Cada INSERT se confirma por separado, con progreso cero y sin emitir eventos.
+    // Cada INSERT se confirma por separado, con el progreso de la lista y sin emitir eventos.
     let inserted = async {
         entry_repository::insert_entry_with_id(&mut tx, entry_id, user_id, &data).await?;
         tx.commit().await

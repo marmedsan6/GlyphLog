@@ -1,6 +1,9 @@
 use crate::{
-    catalog_clients::AniListClient, entry_repository::EntryStatus, error::ApiError,
-    external_search::setting, simkl_repository as db,
+    catalog_clients::AniListClient,
+    entry_repository::{EntryStatus, EntryType},
+    error::ApiError,
+    external_search::{ExternalSearchService, setting},
+    simkl_repository as db,
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, Utc};
@@ -12,6 +15,7 @@ use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::{
     collections::{HashMap, HashSet},
+    sync::Arc,
     time::Duration,
 };
 use utoipa::ToSchema;
@@ -49,7 +53,7 @@ pub(crate) struct SimklStatus {
     connected_at: Option<DateTime<Utc>>,
     #[schema(required)]
     last_import_at: Option<DateTime<Utc>>,
-    /// Anime cuyo último cambio no se ha podido copiar a Simkl.
+    /// Obras cuyo último cambio no se ha podido copiar entero a Simkl.
     unsent: i64,
 }
 #[derive(Serialize, ToSchema)]
@@ -93,7 +97,10 @@ pub(crate) struct Simkl {
     secret: String,
     redirect: String,
     key: LessSafeKey,
-    catalog: AniListClient,
+    anilist: AniListClient,
+    /// Series y películas: aquí se guardan con el id de Trakt.
+    catalog: Arc<ExternalSearchService>,
+    lookups: Lookups,
 }
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
@@ -101,7 +108,7 @@ fn random<const N: usize>() -> Result<[u8; N]> {
     Ok(bytes)
 }
 impl Simkl {
-    pub(crate) fn from_env() -> Option<Self> {
+    pub(crate) fn from_env(catalog: Arc<ExternalSearchService>) -> Option<Self> {
         let raw = setting("SIMKL_TOKEN_KEY", "");
         if raw.is_empty() {
             return None;
@@ -140,9 +147,11 @@ impl Simkl {
             redirect,
             secret: setting("SIMKL_CLIENT_SECRET", ""),
             key: LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &bytes).ok()?),
-            catalog: AniListClient {
+            anilist: AniListClient {
                 url: setting("ANILIST_BASE_URL", "https://graphql.anilist.co"),
             },
+            catalog,
+            lookups: Lookups::default(),
         })
     }
     fn seal(&self, user: Uuid, mut data: Vec<u8>) -> Result<Vec<u8>> {

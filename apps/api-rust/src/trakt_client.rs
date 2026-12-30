@@ -42,6 +42,19 @@ pub(crate) struct TraktClient {
     pub(crate) client_id: String,
     images: ImageSigner,
     translations: TtlCache<Translation>,
+    /// Obras encontradas por su id de IMDb o TMDB. Vacío: Trakt no la tiene.
+    found: TtlCache<Option<SearchResult>>,
+}
+
+/// Cómo llaman otros catálogos a una serie o película.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(crate) struct ScreenIds {
+    pub(crate) imdb: Option<String>,
+    pub(crate) tmdb: Option<String>,
+}
+
+fn found_key(kind: WorkKind, ids: &ScreenIds) -> String {
+    format!("{}::{ids:?}", path(kind))
 }
 
 /// Trakt separa la numeración y las rutas de series y películas.
@@ -59,6 +72,7 @@ impl TraktClient {
             client_id,
             images,
             translations: TtlCache::new(5000, DAY),
+            found: TtlCache::new(10_000, DAY),
         }
     }
 
@@ -96,26 +110,74 @@ impl TraktClient {
             let item = &row[row["type"].as_str()?];
             Some((kind, id(item)?, item))
         });
-        Some(
-            join_all(found.map(async |(kind, id, item)| {
-                let translation = self.translation(http, kind, id, item).await;
-                SearchResult {
-                    title: title(item, translation.title),
-                    year: item["year"].as_i64(),
-                    cover_image: self.image(item, kind, id, "poster"),
-                    entry_type: kind.into(),
-                    source: "Trakt",
-                    // El total de una serie sale de sus temporadas y lo pone la API al añadirla.
-                    progress_total: None,
-                    slug: None,
-                    genres: genres(item),
-                    season: None,
-                    external_id: Some(id.to_string()),
-                    release_status: Some(release_status(kind, item)),
-                }
-            }))
-            .await,
-        )
+        Some(join_all(found.map(|(kind, id, item)| self.result(http, kind, id, item))).await)
+    }
+
+    async fn result(&self, http: &Client, kind: WorkKind, id: u64, item: &Value) -> SearchResult {
+        let translation = self.translation(http, kind, id, item).await;
+        SearchResult {
+            title: title(item, translation.title),
+            year: item["year"].as_i64(),
+            cover_image: self.image(item, kind, id, "poster"),
+            entry_type: kind.into(),
+            source: "Trakt",
+            // El total de una serie sale de sus temporadas y lo pone la API al añadirla.
+            progress_total: None,
+            slug: None,
+            genres: genres(item),
+            season: None,
+            external_id: Some(id.to_string()),
+            release_status: Some(release_status(kind, item)),
+        }
+    }
+
+    /// Lo que ya se preguntó con `find`, sin salir a la red.
+    pub(crate) fn already_found(
+        &self,
+        kind: WorkKind,
+        ids: &ScreenIds,
+    ) -> Option<Option<SearchResult>> {
+        self.found.get(&found_key(kind, ids))
+    }
+
+    /// La misma obra a partir del id que le dan otros. `Ok(None)` es que Trakt no la tiene.
+    pub(crate) async fn find(
+        &self,
+        http: &Client,
+        kind: WorkKind,
+        ids: &ScreenIds,
+    ) -> Result<Option<SearchResult>, Unreachable> {
+        let name = match kind {
+            WorkKind::Movie => "movie",
+            _ => "show",
+        };
+        let mut found = None;
+        let known = [("imdb", &ids.imdb), ("tmdb", &ids.tmdb)];
+        for (catalog, id) in known
+            .iter()
+            .filter_map(|(name, id)| Some((name, id.as_ref()?)))
+        {
+            let query = [("type", name), ("extended", "full")];
+            let body = self
+                .get(http, &format!("/search/{catalog}/{id}"), &query)
+                .await?
+                .unwrap_or_default();
+            // Trakt no siempre respeta el tipo pedido, y su id de IMDb puede no ser el mismo.
+            let rows = body.as_array().into_iter().flatten();
+            let item = rows
+                .filter(|row| row["type"] == name)
+                .map(|row| &row[name])
+                .find(|item| match &item["ids"][catalog] {
+                    Value::String(own) => own == id,
+                    own => own.as_u64().is_some_and(|own| id.parse() == Ok(own)),
+                });
+            if let Some((id, item)) = item.and_then(|item| Some((self::id(item)?, item))) {
+                found = Some(self.result(http, kind, id, item).await);
+                break;
+            }
+        }
+        self.found.insert(found_key(kind, ids), found.clone());
+        Ok(found)
     }
 
     pub(crate) async fn work(&self, http: &Client, kind: WorkKind, id: &str) -> Fetched {

@@ -8392,6 +8392,7 @@
       "SimklConflict": {
         "type": "object",
         "required": [
+          "type",
           "external_id",
           "entry_id",
           "title",
@@ -8414,6 +8415,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EntryType"
           }
         }
       },
@@ -8424,7 +8428,8 @@
             "type": "array",
             "items": {
               "type": "string"
-            }
+            },
+            "description": "`entry_id` de los choques en los que gana Simkl."
           }
         }
       },
@@ -8453,6 +8458,7 @@
       "SimklItem": {
         "type": "object",
         "required": [
+          "type",
           "external_id",
           "title",
           "year",
@@ -8467,6 +8473,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EntryType"
           },
           "year": {
             "type": [
@@ -8483,7 +8492,8 @@
           "created",
           "conflicts",
           "unchanged",
-          "skipped"
+          "skipped",
+          "remaining"
         ],
         "properties": {
           "conflicts": {
@@ -8497,6 +8507,11 @@
             "items": {
               "$ref": "#/components/schemas/SimklItem"
             }
+          },
+          "remaining": {
+            "type": "integer",
+            "description": "Series y películas que faltan por buscar en Trakt: salen al repetir la vista previa.",
+            "minimum": 0
           },
           "skipped": {
             "type": "array",
@@ -8608,7 +8623,7 @@
           "unsent": {
             "type": "integer",
             "format": "int64",
-            "description": "Anime cuyo último cambio no se ha podido copiar a Simkl."
+            "description": "Obras cuyo último cambio no se ha podido copiar entero a Simkl."
           }
         }
       },
