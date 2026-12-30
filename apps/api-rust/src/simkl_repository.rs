@@ -13,14 +13,21 @@ type Result<T> = std::result::Result<T, ApiError>;
 /// Entradas `e` que se copian a Simkl: las que tienen la obra de su catálogo.
 const LINKED: &str = "(e.type='anime' AND e.external_source='anilist'
     OR e.type IN ('series','movie') AND e.external_source='trakt')";
+/// La entrada `e` no está como la última vez que se envió.
+const CHANGED: &str = "(e.status,coalesce(e.current_progress::int,0),e.rating::float8)
+    IS DISTINCT FROM (s.status,coalesce(s.progress,0),s.rating)";
 
 pub(crate) async fn status(pool: &PgPool, user: Uuid) -> Result<Option<SimklStatus>> {
-    Ok(sqlx::query_as(
+    // Tampoco ha llegado lo que lleva un rato esperando, como los episodios que Trakt no tiene.
+    Ok(sqlx::query_as(&format!(
         "SELECT true available, true connected, can_write, send_changes, needs_reconnect, connected_at, last_import_at,
-            (SELECT count(*) FROM simkl_synced_entries s WHERE s.user_id=c.user_id AND s.unsent) unsent
+            (SELECT count(*) FROM simkl_synced_entries s JOIN entries e ON e.id=s.entry_id
+              WHERE s.user_id=c.user_id AND (s.unsent
+                OR {LINKED} AND e.external_id=s.external_id AND {CHANGED}
+                  AND e.updated_at<=now()-interval '10 minutes')) unsent
           FROM simkl_connections c
           WHERE user_id=$1",
-    )
+    ))
     .bind(user)
     .fetch_optional(pool)
     .await?)
@@ -436,7 +443,7 @@ pub(crate) async fn pending(pool: &PgPool, user: Uuid) -> Result<Vec<Pending>> {
         FROM entries e LEFT JOIN simkl_synced_entries s ON s.entry_id=e.id AND s.external_id=e.external_id
         WHERE e.user_id=$1 AND {LINKED}
           AND e.updated_at<=now()-interval '10 seconds'
-          AND (e.status,coalesce(e.current_progress::int,0),e.rating::float8) IS DISTINCT FROM (s.status,coalesce(s.progress,0),s.rating)
+          AND {CHANGED}
         ORDER BY e.updated_at,e.id"))
     .bind(user)
     .fetch_all(pool)

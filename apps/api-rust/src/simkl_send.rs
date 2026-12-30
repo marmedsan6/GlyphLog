@@ -286,7 +286,7 @@ impl Simkl {
             let Some(out) = out? else { continue };
             let entry = out.entry;
             let (steps, state) = steps(&out);
-            if out.ids.is_null() || out.has_unknown_episodes() {
+            if out.ids.is_null() {
                 unsent.insert(entry.id);
             }
             if steps.is_empty() {

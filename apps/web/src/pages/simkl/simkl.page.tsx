@@ -210,8 +210,8 @@ function SendChanges({ status }: { status: SimklStatus }) {
         {status.unsent > 0 && (
           <p className="rounded-md border p-4">
             {status.unsent === 1
-              ? 'Hay 1 título cuyo último cambio no se ha copiado entero: Simkl no lo reconoce o lo ha rechazado.'
-              : `Hay ${status.unsent} títulos cuyo último cambio no se ha copiado entero: Simkl no los reconoce o los ha rechazado.`}
+              ? 'Hay 1 título cuyo último cambio no se ha copiado entero: Simkl no lo reconoce, lo ha rechazado o es un episodio demasiado nuevo.'
+              : `Hay ${status.unsent} títulos cuyo último cambio no se ha copiado entero: Simkl no los reconoce, los ha rechazado o son episodios demasiado nuevos.`}
           </p>
         )}
         {!status.can_write && (

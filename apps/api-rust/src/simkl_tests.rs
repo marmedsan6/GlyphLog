@@ -871,6 +871,8 @@ async fn episodes_trakt_did_not_know_travel_when_it_does() {
         assert_eq!(fake.calls.len(), 1, "lo que falta no se repite");
         assert_eq!(fake.calls[0].1["shows"][0]["status"], "watching");
     }
+    let ago = "UPDATE entries SET updated_at=now()-interval '11 minutes' WHERE id=$1";
+    sqlx::query(ago).bind(entry).execute(&p).await.unwrap();
     assert_eq!(status(&p, u, true).await.unwrap().unsent, 1);
 
     publish(&[(3, 3), (2, 2)]);
