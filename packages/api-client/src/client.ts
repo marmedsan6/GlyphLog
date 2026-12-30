@@ -6,6 +6,7 @@ import type {
   CreateEntryInput,
   Entry,
   EntryPage,
+  EntryType,
   GamePlaytime,
   ListEntriesQuery,
   Profile,
@@ -149,7 +150,7 @@ export class GlyphLogClient {
 
   searchExternal(
     query: string,
-    type?: "anime" | "manga" | "game",
+    type?: EntryType,
     token?: string,
   ): Promise<SearchResponse> {
     const params = new URLSearchParams({ q: query });

@@ -114,4 +114,49 @@ describe('OverlayComponent', () => {
     expect(host.shadowRoot?.textContent).toContain('Field required');
     host.remove();
   });
+
+  it('no vincula un anime a una entrada series o movie con el mismo título', async () => {
+    backgroundApiMock.searchEntries.mockResolvedValue({
+      entries: [
+        { id: 'serie-1', title: 'One Piece', type: 'series' },
+        { id: 'peli-1', title: 'One Piece', type: 'movie' },
+      ],
+    });
+    backgroundApiMock.createEntry.mockResolvedValue({ id: 'entry-3' });
+    backgroundApiMock.updateProgress.mockResolvedValue({ id: 'entry-3' });
+    const { host, overlay } = createOverlay();
+
+    await overlay.show(animeData);
+    expect(host.shadowRoot?.textContent).toContain('¿Agregar a tu lista?');
+    (host.shadowRoot?.querySelector('#gl-confirm') as HTMLButtonElement).click();
+    await flushPromises();
+
+    expect(backgroundApiMock.updateProgress).not.toHaveBeenCalledWith('serie-1', 12);
+    expect(backgroundApiMock.updateProgress).not.toHaveBeenCalledWith('peli-1', 12);
+    expect(backgroundApiMock.createEntry).toHaveBeenCalledWith({
+      title: 'One Piece',
+      type: 'anime',
+      status: 'watching',
+    });
+    host.remove();
+  });
+
+  it('elige la entrada anime cuando la biblioteca mezcla tipos con el mismo título', async () => {
+    backgroundApiMock.searchEntries.mockResolvedValue({
+      entries: [
+        { id: 'serie-1', title: 'One Piece', type: 'series' },
+        { id: 'anime-1', title: 'One Piece', type: 'anime' },
+      ],
+    });
+    backgroundApiMock.updateProgress.mockResolvedValue({ id: 'anime-1' });
+    const { host, overlay } = createOverlay();
+
+    await overlay.show(animeData);
+    expect(host.shadowRoot?.textContent).toContain('¿Marcar Ep. 12?');
+    (host.shadowRoot?.querySelector('#gl-confirm') as HTMLButtonElement).click();
+    await flushPromises();
+
+    expect(backgroundApiMock.updateProgress).toHaveBeenCalledWith('anime-1', 12);
+    host.remove();
+  });
 });

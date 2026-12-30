@@ -1,7 +1,7 @@
 # @glyphlog/cli — CLI de GlyphLog
 
-CLI de consola para gestionar tu colección de anime, manga y juegos desde la
-terminal. **No usa ningún modelo ni API externa**: todos los comandos llaman a
+CLI de consola para gestionar tu colección de anime, manga, juegos, series y
+películas desde la terminal. **No usa ningún modelo ni API externa**: todos los comandos llaman a
 la API REST de GlyphLog (`apps/api-rust`) con tu token JWT, igual que la web.
 
 Forma parte de la estrategia "IA sin pagar API por uso" del proyecto: el
@@ -35,7 +35,7 @@ El token se guarda en `~/.config/glyphlog/config.json` con permisos 600.
 ## Comandos
 
 ```bash
-glyphlog entries list [--type anime|manga|game] [--search txt] [--sort-by created_at|title|rating] [--sort-order asc|desc] [--page N] [--limit N] [--json]
+glyphlog entries list [--type anime|manga|game|series|movie] [--search txt] [--sort-by created_at|title|rating] [--sort-order asc|desc] [--page N] [--limit N] [--json]
 glyphlog entries show <id> [--json]
 glyphlog entries add --title "Frieren" --type anime --status plan_to_watch --progress-total 28 [--json]
 glyphlog entries update <id> [--status completed] [--rating 9] [--clear-notes] [--json]

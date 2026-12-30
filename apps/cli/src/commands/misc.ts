@@ -12,7 +12,7 @@ import { buildContext, type CliDeps } from "../context.js";
 import { guard } from "../errors.js";
 import { printResult, truncate } from "../output.js";
 
-const ENTRY_TYPES = ["anime", "manga", "game"] as const;
+const ENTRY_TYPES = ["anime", "manga", "game", "series", "movie"] as const;
 
 function oneOf<T extends string>(
   value: string,
@@ -73,7 +73,7 @@ export function registerMiscCommands(program: Command, deps: CliDeps): void {
   program
     .command("search")
     .description(
-      "Busca anime, manga o juegos en los catálogos externos (AniList, IGDB)",
+      "Busca anime, manga, juegos, series o películas en los catálogos externos (AniList, IGDB, Trakt)",
     )
     .argument("<query>", "texto de búsqueda (mínimo 3 caracteres)")
     .option("--type <type>", `limitar a: ${ENTRY_TYPES.join(", ")}`)

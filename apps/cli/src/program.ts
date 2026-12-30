@@ -12,7 +12,7 @@ export function createProgram(deps: CliDeps): Command {
   program
     .name("glyphlog")
     .description(
-      "CLI de GlyphLog: consulta y gestiona tu colección de anime, manga y juegos desde la terminal",
+      "CLI de GlyphLog: consulta y gestiona tu colección de anime, manga, juegos, series y películas desde la terminal",
     )
     .version("0.1.0")
     .configureOutput({
