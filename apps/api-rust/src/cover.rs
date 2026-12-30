@@ -1,4 +1,4 @@
-//! Validación y almacenamiento de portadas en el formato compartido con FastAPI.
+//! Almacenamiento de las portadas subidas y de sus referencias.
 
 use std::{
     ffi::OsStr,
@@ -15,12 +15,12 @@ use crate::{
     auth::{self, JwtVerifier},
     entry_repository::{self, Entry},
     error::ApiError,
+    image_upload::{self, Purpose},
     rate_limit::{RateLimiter, Route},
 };
 
 pub(crate) const DIRECTORY: &str = "uploads/covers";
 pub(crate) const MAX_FILE_SIZE: usize = 5 * 1024 * 1024;
-const INVALID_IMAGE: &str = "Formato de imagen no válido. Usa JPG, PNG o WebP.";
 
 pub(crate) struct PendingCover {
     url: String,
@@ -28,22 +28,10 @@ pub(crate) struct PendingCover {
 }
 
 impl PendingCover {
+    /// Decodifica, codifica y guarda. Tarda segundos y puede esperar turno: se llama antes de
+    /// abrir la transacción, para no retener una conexión mientras tanto.
     pub(crate) async fn save(content: Bytes) -> Result<Self, ApiError> {
-        let extension = if content.starts_with(b"\xff\xd8\xff") {
-            "jpg"
-        } else if content.starts_with(b"\x89PNG\r\n\x1a\n") {
-            "png"
-        } else if content.starts_with(b"RIFF") && content.get(8..12) == Some(b"WEBP") {
-            "webp"
-        } else {
-            return Err(ApiError::Invalid(INVALID_IMAGE.into()));
-        };
-        if content.len() > MAX_FILE_SIZE {
-            return Err(ApiError::Invalid(
-                "La imagen no puede superar los 5MB.".into(),
-            ));
-        }
-
+        let image = image_upload::encode(content, MAX_FILE_SIZE, Purpose::Cover).await?;
         tokio::task::spawn_blocking(move || {
             fs::create_dir_all(DIRECTORY).map_err(|error| {
                 if error.kind() == io::ErrorKind::PermissionDenied {
@@ -52,13 +40,13 @@ impl PendingCover {
                     ApiError::Internal
                 }
             })?;
-            let name = format!("{}.{extension}", Uuid::new_v4());
+            let name = format!("{}.webp", Uuid::new_v4());
             let file = PathBuf::from(DIRECTORY).join(&name);
             let cover = Self {
                 url: format!("/{DIRECTORY}/{name}"),
                 file: Some(file.clone()),
             };
-            fs::write(file, content).map_err(|_| ApiError::Internal)?;
+            fs::write(file, image).map_err(|_| ApiError::Internal)?;
             Ok(cover)
         })
         .await
@@ -148,15 +136,24 @@ pub(crate) async fn replace(
     token: &str,
     request: Result<(Uuid, Bytes), ApiError>,
 ) -> Result<Entry, ApiError> {
+    let (entry_id, content) = {
+        let mut db = pool.acquire().await?;
+        let user_id = auth::authenticate_jwt(&mut db, jwt, token).await?;
+        let (entry_id, content) = request?;
+        uploads.check_user(Route::CoverUpload, user_id)?;
+        entry_repository::find_owned(&mut db, entry_id, user_id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        (entry_id, content)
+    };
+    let cover = PendingCover::save(content).await?;
     let mut tx = pool.begin().await?;
+    // La sesión o la entrada pueden haber desaparecido mientras se codificaba.
     let user_id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
-    let (entry_id, content) = request?;
-    uploads.check_user(Route::CoverUpload, user_id)?;
     let previous = entry_repository::lock_owned(&mut tx, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?
         .cover_image;
-    let cover = PendingCover::save(content).await?;
     entry_repository::update_cover(&mut tx, entry_id, user_id, cover.url()).await?;
     let entry = entry_repository::find_owned(&mut tx, entry_id, user_id)
         .await?

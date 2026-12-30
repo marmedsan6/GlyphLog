@@ -5,6 +5,8 @@ export const POPUP_COPY = {
     'No se puede contactar con GlyphLog. Comprueba tu conexión o la URL de la API.',
   unauthorized:
     'Este dispositivo ya no tiene acceso. Genera un código nuevo en GlyphLog → Perfil → Dispositivos.',
+  revokePending:
+    'La extensión ya no tiene acceso, pero GlyphLog no ha confirmado que el dispositivo esté anulado. Revócalo en GlyphLog → Perfil → Dispositivos.',
   pairingHint:
     'Genera un código desde GlyphLog → Perfil → Dispositivos e introdúcelo aquí. Nunca copies el token de sesión.',
 } as const;

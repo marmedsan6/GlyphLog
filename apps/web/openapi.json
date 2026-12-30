@@ -1586,6 +1586,45 @@
         ]
       }
     },
+    "/api/v1/devices/unpair": {
+      "post": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Lo llama el propio dispositivo al desvincularse, con su token: no conoce su id ni tiene la\nsesión web. Un 401 significa que ese token ya no valía.",
+        "operationId": "unpair_device",
+        "responses": {
+          "204": {
+            "description": "Dispositivo revocado"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/devices/{device_id}": {
       "delete": {
         "tags": [
@@ -4619,16 +4658,6 @@
               }
             }
           },
-          "422": {
-            "description": "Los datos pasan del tamaño máximo de una descarga",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -5498,7 +5527,7 @@
           "cover_image": {
             "type": "string",
             "format": "binary",
-            "description": "JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB."
+            "description": "JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB."
           }
         }
       },
@@ -6154,7 +6183,7 @@
               "cover_image": {
                 "type": "string",
                 "format": "binary",
-                "description": "JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB."
+                "description": "JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB."
               }
             }
           }

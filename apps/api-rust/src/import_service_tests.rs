@@ -107,6 +107,28 @@ async fn a_failing_chunk_or_item_does_not_lose_the_others() {
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_long_analysis_stops_in_time_and_keeps_what_it_has() {
+    let _guard = SPEND.lock().await;
+    let db = database().await;
+    let user = new_user(&db).await;
+    let lines: Vec<_> = (0..90).map(|n| format!("Título {n:03}")).collect();
+    let request =
+        ParseRequest::parse(json!({"source": "text", "content": lines.join("\n")})).unwrap();
+    let llm = fake_llm(|_| json!([parsed("Primero")]).to_string()).await;
+
+    // Sin plazo solo cabe el primer bloque, que siempre se analiza.
+    let response = parse_within(&db, &llm, user, request, Duration::ZERO)
+        .await
+        .unwrap_or_else(|error| panic!("{error:?}"));
+
+    assert_eq!(response.entries.len(), 1);
+    assert_eq!(response.warnings.len(), 1, "{:?}", response.warnings);
+    assert!(response.warnings[0].contains("bloques 1 a 1 de 3"));
+    assert!(response.warnings[0].contains("«Primero»"));
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
 async fn an_oversized_list_is_rejected_before_calling_the_model() {
     let db = database().await;
     let user = new_user(&db).await;

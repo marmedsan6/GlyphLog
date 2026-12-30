@@ -1,88 +1,153 @@
 //! Consultas para descargar y borrar todo lo de una cuenta.
 
+use futures_util::stream::BoxStream;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// Todo lo que GlyphLog guarda de una persona, ya en JSON.
+/// Para que la descarga, que son muchas consultas, sea la copia de un mismo instante.
+pub(crate) const SNAPSHOT: &str = "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY";
+
+type Rows<'a, T> = BoxStream<'a, sqlx::Result<T>>;
+
+/// Trozos de JSON que caben siempre en memoria. Lo que puede crecer va fila a fila.
 ///
-/// Lo monta PostgreSQL en una sola consulta: así la copia es de un mismo instante y
-/// no hay que pasar cada tabla por Rust. Quedan fuera los secretos (contraseña,
-/// tokens y sus hashes), que no son datos de nadie y sí un riesgo dentro de un archivo.
-///
-/// Sin fila, la cuenta no existe. `Some(None)` si el JSON pasa de `max_bytes`: entonces no
-/// sale de PostgreSQL.
-pub(crate) async fn export(
+/// En ninguna consulta de la descarga salen los secretos (contraseña, tokens y sus hashes),
+/// que no son datos de nadie y sí un riesgo dentro de un archivo.
+#[derive(sqlx::FromRow)]
+pub(crate) struct ExportHeader {
+    pub(crate) exported_at: String,
+    pub(crate) account: String,
+    pub(crate) simkl: String,
+}
+
+/// Una entrada o conversación (`is_parent`), o uno de sus avances o mensajes.
+#[derive(sqlx::FromRow)]
+pub(crate) struct NestedRow {
+    pub(crate) is_parent: bool,
+    pub(crate) data: String,
+}
+
+pub(crate) async fn export_header(
     db: &mut PgConnection,
     user: Uuid,
-    max_bytes: i32,
-) -> Result<Option<Option<String>>, sqlx::Error> {
-    sqlx::query_scalar(
-        // MATERIALIZED: el JSON se monta una vez, no una por cada uso.
-        "WITH copy AS MATERIALIZED (SELECT json_build_object(
-            'exported_at', now(),
-            'account', json_build_object(
+) -> sqlx::Result<Option<ExportHeader>> {
+    sqlx::query_as(
+        "SELECT to_json(now())::text AS exported_at,
+            json_build_object(
                 'id', u.id, 'email', u.email, 'provider', u.provider, 'username', u.username,
                 'bio', u.bio, 'avatar_url', '/uploads/avatars/' || NULLIF(u.avatar_filename, ''),
-                'created_at', u.created_at),
-            'entries', COALESCE((
-                SELECT json_agg(json_build_object(
+                'created_at', u.created_at)::text AS account,
+            COALESCE((
+                SELECT json_build_object(
+                    'connected_at', k.connected_at, 'can_write', k.can_write,
+                    'send_changes', k.send_changes, 'last_import_at', k.last_import_at)::text
+                FROM simkl_connections k WHERE k.user_id = u.id), 'null') AS simkl
+         FROM users u WHERE u.id = $1",
+    )
+    .bind(user)
+    .fetch_optional(db)
+    .await
+}
+
+pub(crate) async fn export_entry_ids(db: &mut PgConnection, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar("SELECT id FROM entries WHERE user_id = $1 ORDER BY created_at, id")
+        .bind(user)
+        .fetch_all(db)
+        .await
+}
+
+pub(crate) async fn export_conversation_ids(
+    db: &mut PgConnection,
+    user: Uuid,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar("SELECT id FROM conversations WHERE user_id = $1 ORDER BY created_at, id")
+        .bind(user)
+        .fetch_all(db)
+        .await
+}
+
+/// Cada entrada, en el orden de `ids`, seguida de sus avances.
+pub(crate) fn export_entries<'a>(db: &'a mut PgConnection, ids: &'a [Uuid]) -> Rows<'a, NestedRow> {
+    sqlx::query_as(
+        "SELECT is_parent, data FROM (
+            SELECT array_position($1, e.id) AS place, TRUE AS is_parent,
+                NULL::timestamptz AS at, NULL::uuid AS id,
+                json_build_object(
                     'id', e.id, 'title', e.title, 'type', e.type, 'status', e.status,
                     'rating', e.rating, 'year', e.year, 'notes', e.notes, 'genres', e.genres,
                     'season', e.season, 'cover_image', e.cover_image,
                     'progress_unit', e.progress_unit, 'progress_total', e.progress_total,
                     'current_progress', e.current_progress, 'release_status', e.release_status,
                     'external_source', e.external_source, 'external_id', e.external_id,
-                    'created_at', e.created_at, 'updated_at', e.updated_at,
-                    'history', COALESCE((
-                        SELECT json_agg(json_build_object(
-                            'event_type', p.event_type, 'previous_value', p.previous_value,
-                            'current_value', p.current_value, 'unit', p.unit, 'note', p.note,
-                            'source', p.source, 'recorded_at', p.recorded_at
-                        ) ORDER BY p.recorded_at, p.id)
-                        FROM progress_events p WHERE p.entry_id = e.id), '[]')
-                ) ORDER BY e.created_at, e.id)
-                FROM entries e WHERE e.user_id = u.id), '[]'),
-            'conversations', COALESCE((
-                SELECT json_agg(json_build_object(
+                    'created_at', e.created_at, 'updated_at', e.updated_at)::text AS data
+            FROM entries e WHERE e.id = ANY($1)
+            UNION ALL
+            SELECT array_position($1, p.entry_id), FALSE, p.recorded_at, p.id,
+                json_build_object(
+                    'event_type', p.event_type, 'previous_value', p.previous_value,
+                    'current_value', p.current_value, 'unit', p.unit, 'note', p.note,
+                    'source', p.source, 'recorded_at', p.recorded_at)::text
+            FROM progress_events p WHERE p.entry_id = ANY($1)
+         ) found ORDER BY place, is_parent DESC, at, id",
+    )
+    .bind(ids)
+    .fetch(db)
+}
+
+/// Cada conversación, en el orden de `ids`, seguida de sus mensajes.
+pub(crate) fn export_conversations<'a>(
+    db: &'a mut PgConnection,
+    ids: &'a [Uuid],
+) -> Rows<'a, NestedRow> {
+    sqlx::query_as(
+        "SELECT is_parent, data FROM (
+            SELECT array_position($1, c.id) AS place, TRUE AS is_parent,
+                NULL::timestamptz AS at, NULL::uuid AS id,
+                json_build_object(
                     'id', c.id, 'title', c.title, 'created_at', c.created_at,
-                    'updated_at', c.updated_at,
-                    'messages', COALESCE((
-                        SELECT json_agg(json_build_object(
-                            'role', m.role, 'content', m.content, 'metadata', m.metadata,
-                            'created_at', m.created_at
-                        ) ORDER BY m.created_at, m.id)
-                        FROM chat_messages m WHERE m.conversation_id = c.id), '[]')
-                ) ORDER BY c.created_at, c.id)
-                FROM conversations c WHERE c.user_id = u.id), '[]'),
-            'devices', COALESCE((
-                SELECT json_agg(json_build_object(
-                    'name', d.device_name, 'scope', d.scope, 'revoked', d.is_revoked,
-                    'created_at', d.created_at, 'last_used_at', d.last_used_at
-                ) ORDER BY d.created_at, d.id)
-                FROM device_tokens d WHERE d.user_id = u.id), '[]'),
-            'sessions', COALESCE((
-                SELECT json_agg(json_build_object(
-                    'user_agent', s.user_agent, 'created_at', s.created_at,
-                    'last_used_at', s.last_used_at, 'revoked_at', s.revoked_at
-                ) ORDER BY s.created_at, s.id)
-                FROM auth_sessions s WHERE s.user_id = u.id), '[]'),
-            'ai_usage', COALESCE((
-                SELECT json_agg(json_build_object('kind', a.kind, 'created_at', a.created_at)
-                    ORDER BY a.created_at, a.id)
-                FROM ai_usage a WHERE a.user_id = u.id), '[]'),
-            'simkl', (
-                SELECT json_build_object(
-                    'connected_at', k.connected_at, 'can_write', k.can_write,
-                    'send_changes', k.send_changes, 'last_import_at', k.last_import_at)
-                FROM simkl_connections k WHERE k.user_id = u.id)
-        )::text AS data
-        FROM users u WHERE u.id = $1)
-        SELECT CASE WHEN octet_length(data) <= $2 THEN data END FROM copy",
+                    'updated_at', c.updated_at)::text AS data
+            FROM conversations c WHERE c.id = ANY($1)
+            UNION ALL
+            SELECT array_position($1, m.conversation_id), FALSE, m.created_at, m.id,
+                json_build_object(
+                    'role', m.role, 'content', m.content, 'metadata', m.metadata,
+                    'created_at', m.created_at)::text
+            FROM chat_messages m WHERE m.conversation_id = ANY($1)
+         ) found ORDER BY place, is_parent DESC, at, id",
+    )
+    .bind(ids)
+    .fetch(db)
+}
+
+pub(crate) fn export_devices(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object(
+            'name', d.device_name, 'scope', d.scope, 'revoked', d.is_revoked,
+            'created_at', d.created_at, 'last_used_at', d.last_used_at)::text
+         FROM device_tokens d WHERE d.user_id = $1 ORDER BY d.created_at, d.id",
     )
     .bind(user)
-    .bind(max_bytes)
-    .fetch_optional(db)
-    .await
+    .fetch(db)
+}
+
+pub(crate) fn export_sessions(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object(
+            'user_agent', s.user_agent, 'created_at', s.created_at,
+            'last_used_at', s.last_used_at, 'revoked_at', s.revoked_at)::text
+         FROM auth_sessions s WHERE s.user_id = $1 ORDER BY s.created_at, s.id",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+pub(crate) fn export_ai_usage(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('kind', a.kind, 'created_at', a.created_at)::text
+         FROM ai_usage a WHERE a.user_id = $1 ORDER BY a.created_at, a.id",
+    )
+    .bind(user)
+    .fetch(db)
 }
 
 #[derive(sqlx::FromRow)]

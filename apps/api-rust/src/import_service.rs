@@ -1,6 +1,9 @@
 //! Orquesta la importación sin alterar las reglas de persistencia del catálogo.
 
-use std::sync::{Arc, LazyLock};
+use std::{
+    sync::{Arc, LazyLock},
+    time::{Duration, Instant},
+};
 
 use futures_util::TryStreamExt;
 use regex::Regex;
@@ -25,6 +28,9 @@ const CHUNK_ENTRIES: usize = 30;
 /// del cupo, así que el tamaño y el número de bloques son lo que acota su coste.
 const MAX_CHUNK_BYTES: usize = 40_000;
 const MAX_CHUNKS: usize = 20;
+/// Pasado este tiempo no se empieza otro bloque: Cloudflare corta a los 120 s y se perdería
+/// lo ya analizado y pagado.
+const PARSE_DEADLINE: Duration = Duration::from_secs(70);
 const MAX_MAL_HEADER_BYTES: usize = 2_000;
 const SYSTEM: &str = "You are a parser for lists of anime, manga, games, TV series and movies. Extract structured data accurately.";
 
@@ -55,6 +61,17 @@ pub(crate) async fn parse(
     user_id: Uuid,
     request: ParseRequest,
 ) -> Result<ParseResponse, ApiError> {
+    parse_within(pool, llm, user_id, request, PARSE_DEADLINE).await
+}
+
+async fn parse_within(
+    pool: &PgPool,
+    llm: &JsonLlm,
+    user_id: Uuid,
+    request: ParseRequest,
+    deadline: Duration,
+) -> Result<ParseResponse, ApiError> {
+    let started = Instant::now();
     let chunks = split_content(request.source, &request.content);
     if chunks.len() > MAX_CHUNKS {
         return Err(ApiError::Invalid(
@@ -64,9 +81,20 @@ pub(crate) async fn parse(
         ));
     }
     let mut budget = RequestBudget::new(pool, user_id, ai_quota::IMPORT);
-    let mut entries = Vec::new();
+    let mut entries: Vec<ParsedEntry> = Vec::new();
     let mut warnings = Vec::new();
     for (index, content) in chunks.iter().enumerate() {
+        if index > 0 && started.elapsed() >= deadline {
+            let last = entries.last().map_or_else(String::new, |entry| {
+                format!(" El último título analizado es «{}».", entry.title)
+            });
+            warnings.push(format!(
+                "La lista es larga y solo se han analizado los bloques 1 a {index} de {}.{last} \
+                 Guarda estas entradas e importa aparte lo que va detrás, en partes más pequeñas.",
+                chunks.len(),
+            ));
+            break;
+        }
         let prompt = parse_prompt(request.source, content);
         match llm
             .invoke_json(&mut budget, &prompt, 0.3, Some(SYSTEM))

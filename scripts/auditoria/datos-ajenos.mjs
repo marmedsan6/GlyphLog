@@ -33,7 +33,7 @@ const nota = (nombre, detalle) => console.log(`NOTA | ${nombre} | ${detalle}`);
 // ---------- Clasificación de TODAS las operaciones del contrato ----------
 // clase:  publica (a propósito) · sesion (actúa sobre quien llama) · recurso (lleva id de algo con dueño)
 // acceso: nadie = sin credencial · web = solo JWT · asistente = JWT y token de asistente
-//         todos = además el token de la extensión
+//         todos = además el token de la extensión · dispositivo = solo un token de dispositivo
 const C = {};
 const clasifica = (clase, acceso, ...ops) => ops.forEach((o) => { C[o] = { clase, acceso }; });
 clasifica('publica', 'nadie',
@@ -52,6 +52,7 @@ clasifica('sesion', 'web',
   'POST /api/v1/users/me/avatar', 'DELETE /api/v1/users/me/avatar', 'GET /api/v1/users/me/export',
   'PUT /api/v1/users/me/password', 'POST /api/v1/users/me/recovery-code');
 clasifica('sesion', 'asistente', 'GET /api/v1/users/me');
+clasifica('sesion', 'dispositivo', 'POST /api/v1/devices/unpair');
 clasifica('sesion', 'todos',
   'GET /api/v1/entries/', 'POST /api/v1/entries/', 'GET /api/v1/external/games/playtime', 'GET /api/v1/external/search',
   'GET /api/v1/home/for-you', 'GET /api/v1/home/me', 'GET /api/v1/stats/overview');
@@ -218,15 +219,17 @@ for (const [nombre, token] of Object.entries(falsos)) {
 
 // ---------- 2. Alcance de los tokens de dispositivo ----------
 // Sobre la cuenta V y con ids inexistentes: lo que se deje pasar no destruye nada de A.
+// `/devices/unpair` revoca el token con el que se llama: la prueba «a_device_unpairs_itself_and_no_other».
+const conAlcance = privadas.filter((o) => C[o.clave].acceso !== 'dispositivo');
 const permitido = { asistente: ['asistente', 'todos'], extension: ['todos'] };
 for (const [tipo, token] of [['asistente', V.asis.token], ['extension', V.ext.token]]) {
   const malas = [];
-  for (const o of privadas) {
+  for (const o of conAlcance) {
     const debe = permitido[tipo].includes(C[o.clave].acceso);
     const r = await pide(o.metodo, rellena(o.ruta), { token, ...cuerpoPara(o) });
     if (debe === (r.s === 401)) malas.push(`${o.clave}→${r.s} (esperado ${debe ? 'permitido' : '401'})`);
   }
-  prueba(`alcance del token de ${tipo} sobre las ${privadas.length} privadas`, !malas.length, malas.join('; ') || 'coincide con la clasificación');
+  prueba(`alcance del token de ${tipo} sobre las ${conAlcance.length} privadas`, !malas.length, malas.join('; ') || 'coincide con la clasificación');
 }
 
 // ---------- 3. B (web, asistente y extensión) contra los recursos de A ----------

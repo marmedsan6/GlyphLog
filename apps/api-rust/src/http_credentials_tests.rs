@@ -403,9 +403,152 @@ async fn la_descarga_lleva_los_datos_propios_y_ningun_secreto() {
     assert_eq!(data["conversations"][0]["messages"][0]["content"], "Hola");
     assert_eq!(data["sessions"].as_array().unwrap().len(), 1);
     assert_eq!(data["devices"], json!([]));
+    assert_eq!(data["complete"], true);
     for secret in ["hash", "$2b$", "password"] {
         assert!(!text.contains(secret), "{secret}");
     }
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn una_cuenta_de_mas_de_60_mb_se_descarga_entera_y_en_orden() {
+    let api = Api::start().await;
+    let (email, browser) = api.sign_up().await;
+    let user: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&email)
+        .fetch_one(&api.db)
+        .await
+        .unwrap();
+    // Más entradas de las que caben en una consulta; la última, sin avances.
+    sqlx::query(
+        "WITH e AS (
+            INSERT INTO entries (id, user_id, title, type, status, created_at)
+            SELECT gen_random_uuid(), $1, 'Obra ' || g, 'game', 'watching',
+                now() + g * interval '1 second' FROM generate_series(0, 200) g
+            RETURNING id, title, created_at)
+         INSERT INTO progress_events
+            (id, entry_id, user_id, current_value, unit, source, event_type, recorded_at)
+         SELECT gen_random_uuid(), e.id, $1, n, 'hours', 'web', 'update',
+            now() + n * interval '1 second'
+         FROM e, generate_series(1, 3) n WHERE e.title <> 'Obra 200'",
+    )
+    .bind(user)
+    .execute(&api.db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH c AS (
+            INSERT INTO conversations (id, user_id, title, created_at)
+            SELECT gen_random_uuid(), $1, 'Charla ' || g, now() + g * interval '1 second'
+            FROM generate_series(0, 2) g RETURNING id, title)
+         INSERT INTO chat_messages (id, conversation_id, role, content, created_at)
+         SELECT gen_random_uuid(), c.id, 'user', n || repeat('n', 100000),
+            now() + n * interval '1 second'
+         FROM c, generate_series(0, 349) n WHERE c.title <> 'Charla 1'",
+    )
+    .bind(user)
+    .execute(&api.db)
+    .await
+    .unwrap();
+
+    let response = api
+        .request(Method::GET, "/api/v1/users/me/export", &browser.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.bytes().await.unwrap();
+    assert!(body.len() > 70_000_000, "{}", body.len());
+    let data: Value = serde_json::from_slice(&body).unwrap();
+
+    let entries = data["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 201);
+    for (index, entry) in entries.iter().enumerate() {
+        assert_eq!(entry["title"], format!("Obra {index}"));
+        let steps: Vec<_> = entry["history"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|event| event["current_value"].as_f64().unwrap())
+            .collect();
+        let expected: &[f64] = if index == 200 { &[] } else { &[1.0, 2.0, 3.0] };
+        assert_eq!(steps, expected, "{index}");
+    }
+    for (index, count) in [350, 0, 350].into_iter().enumerate() {
+        let conversation = &data["conversations"][index];
+        assert_eq!(conversation["title"], format!("Charla {index}"));
+        let messages = conversation["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), count);
+        for (position, message) in messages.iter().enumerate() {
+            let content = message["content"].as_str().unwrap();
+            assert_eq!(content.trim_end_matches('n'), position.to_string());
+        }
+    }
+    assert_eq!(data["complete"], true);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn cortar_una_descarga_devuelve_su_turno() {
+    let api = Api::start().await;
+    let (email, browser) = api.sign_up().await;
+    sqlx::query(
+        "WITH c AS (INSERT INTO conversations (id, user_id, title)
+                    SELECT gen_random_uuid(), id, 'Larga' FROM users WHERE email = $1 RETURNING id)
+         INSERT INTO chat_messages (id, conversation_id, role, content)
+         SELECT gen_random_uuid(), id, 'user', repeat('n', 100000) FROM c, generate_series(1, 300)",
+    )
+    .bind(&email)
+    .execute(&api.db)
+    .await
+    .unwrap();
+    let export = || {
+        api.request(Method::GET, "/api/v1/users/me/export", &browser.token)
+            .send()
+    };
+    // Más cortes que turnos (2): si alguno no volviera, la última esperaría 30 s y daría 503.
+    for _ in 0..4 {
+        let mut response = export().await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(response.chunk().await.unwrap().is_some());
+    }
+    let response = export().await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let data: Value = serde_json::from_slice(&response.bytes().await.unwrap()).unwrap();
+    assert_eq!(data["complete"], true);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn las_portadas_se_vuelven_a_codificar_y_solo_admiten_imagenes() {
+    let api = Api::start().await;
+    let (_, browser) = api.sign_up().await;
+    let token = &browser.token;
+    let id = api.game(token, "Hades").await;
+    let path = format!("/api/v1/entries/{id}/cover");
+    let fields = [("title", "Otro"), ("type", "game"), ("status", "watching")];
+    let mut fake = b"\x89PNG\r\n\x1a\n".to_vec();
+    fake.extend_from_slice(b"<html><script>alert(1)</script></html>");
+    for (path, fields) in [(path.as_str(), &[][..]), ("/api/v1/entries/", &fields)] {
+        let (status, body) = api.upload(path, token, fields, "cover_image", &fake).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    assert_eq!(api.get("/api/v1/entries/", token).await.1["total"], 1);
+
+    // Lo que va detrás de la imagen tampoco se publica.
+    let mut image = png();
+    image.extend_from_slice(b"TESTIGO");
+    let (status, entry) = api.upload(&path, token, &[], "cover_image", &image).await;
+    assert_eq!(status, StatusCode::OK, "{entry}");
+    let url = entry["cover_image"].as_str().unwrap();
+    assert!(url.ends_with(".webp"), "{url}");
+    let published = fs::read(url.trim_start_matches('/')).unwrap();
+    assert!(!published.windows(7).any(|part| part == b"TESTIGO"));
+    assert!(image::load_from_memory_with_format(&published, ImageFormat::WebP).is_ok());
+    let (status, _) = api
+        .upload(&path, "dt_inventado", &[], "cover_image", &image)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

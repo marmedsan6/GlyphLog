@@ -308,6 +308,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/unpair": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Lo llama el propio dispositivo al desvincularse, con su token: no conoce su id ni tiene la
+         *     sesión web. Un 401 significa que ese token ya no valía.
+         */
+        post: operations["unpair_device"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices/{device_id}": {
         parameters: {
             query?: never;
@@ -1000,7 +1020,7 @@ export interface components {
         CoverUpload: {
             /**
              * Format: binary
-             * @description JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB.
+             * @description JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB.
              */
             cover_image: string;
         };
@@ -1157,7 +1177,7 @@ export interface components {
         EntryMultipart: components["schemas"]["EntryFields"] & {
             /**
              * Format: binary
-             * @description JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB.
+             * @description JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB.
              */
             cover_image?: string;
         };
@@ -3237,6 +3257,42 @@ export interface operations {
             };
             /** @description Conflicto con el estado actual */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unpair_device: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Dispositivo revocado */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5571,15 +5627,6 @@ export interface operations {
             };
             /** @description Credenciales no válidas o ausentes */
             401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Los datos pasan del tamaño máximo de una descarga */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };

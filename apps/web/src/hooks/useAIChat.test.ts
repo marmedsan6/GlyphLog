@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import { useAIChat } from './useAIChat'
+import { useAIChat, type AIChatMessage } from './useAIChat'
 import { decideProposal, streamChat, type AIStreamEvent, type ChatProposal } from '@/services/ai.service'
 import { generateChatYoutubeDiscovery, type GenerateChatYoutubeResponse } from '@/services/youtube-discovery.service'
 import { queryClient } from '@/lib/query-client'
@@ -100,6 +100,29 @@ describe('useAIChat', () => {
     })
     expect(result.current.conversationId).toBe('conv-1')
     expect(result.current.error).toBeNull()
+  })
+
+  it('en un hilo largo manda solo lo que admite la API y conserva el resto en pantalla', async () => {
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: 'delta', delta: 'Claro' }
+      yield { type: 'done' }
+    })
+    const saved: AIChatMessage[] = Array.from({ length: 500 }, (_, i) => ({
+      id: `m${i}`,
+      role: i % 2 ? 'assistant' : 'user',
+      content: `mensaje ${i}`,
+    }))
+    const { result } = renderHook(() => useAIChat('conv-larga', saved))
+
+    await act(async () => {
+      await result.current.sendMessage('¿Y ahora?')
+    })
+
+    const [sent] = mockStreamChat.mock.calls[0]
+    expect(sent.length).toBeLessThanOrEqual(50)
+    expect(sent.at(-1)).toEqual({ role: 'user', content: '¿Y ahora?' })
+    expect(sent.at(-2)).toEqual({ role: 'assistant', content: 'mensaje 499' })
+    expect(result.current.messages).toHaveLength(502)
   })
 
   it('envía el conversation_id al servicio cuando la conversación es persistente', async () => {

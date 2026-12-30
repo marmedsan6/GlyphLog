@@ -172,7 +172,7 @@ pub(crate) async fn lookup_owner(
     Ok(device.user_id)
 }
 
-async fn verified_device(
+pub(crate) async fn verified_device(
     db: &mut PgConnection,
     token: &str,
 ) -> Result<auth_repository::Device, ApiError> {

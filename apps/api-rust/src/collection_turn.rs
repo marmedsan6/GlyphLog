@@ -1,7 +1,7 @@
 //! Turnos para las lecturas que cargan una colección o un historial entero.
 //!
 //! Con el máximo de entradas y los campos al límite, una colección ocupa decenas de MB en
-//! memoria y la exportación, más de cien. Sin turno, unas decenas de peticiones a la vez,
+//! memoria. Sin turno, unas decenas de peticiones a la vez,
 //! aunque sean de una sola cuenta, agotan los 768 MiB de la API. El turno es común a todas
 //! las cuentas porque la memoria también lo es.
 
@@ -13,8 +13,10 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 
 use crate::error::ApiError;
 
-/// Dos unidades: una lectura de la colección gasta una y la exportación, las dos.
 static READS: Semaphore = Semaphore::const_new(2);
+/// La descarga de datos ocupa poca memoria, pero retiene una conexión de las 15 y hace trabajar
+/// a PostgreSQL mientras dura. Aparte, para que una larga no frene la portada de los demás.
+static EXPORTS: Semaphore = Semaphore::const_new(2);
 /// Simkl tiene turno propio: compara la biblioteca mientras consulta a otros servicios, que
 /// pueden tardar medio minuto, y con el de arriba dejaría esperando a la portada de todos.
 static SIMKL: Semaphore = Semaphore::const_new(1);
@@ -24,23 +26,23 @@ pub(crate) const BUSY: &str = "El servidor está ocupado. Inténtalo de nuevo en
 /// Se devuelve al soltarlo.
 pub(crate) type Turn = SemaphorePermit<'static>;
 
-async fn take(semaphore: &'static Semaphore, units: u32) -> Result<Turn, ApiError> {
-    tokio::time::timeout(WAIT, semaphore.acquire_many(units))
+pub(crate) async fn take(semaphore: &'static Semaphore) -> Result<Turn, ApiError> {
+    tokio::time::timeout(WAIT, semaphore.acquire())
         .await
         .map_err(|_| ApiError::Unavailable(BUSY))?
         .map_err(|_| ApiError::Internal)
 }
 
 pub(crate) async fn read() -> Result<Turn, ApiError> {
-    take(&READS, 1).await
+    take(&READS).await
 }
 
 pub(crate) async fn export() -> Result<Turn, ApiError> {
-    take(&READS, 2).await
+    take(&EXPORTS).await
 }
 
 pub(crate) async fn simkl() -> Result<Turn, ApiError> {
-    take(&SIMKL, 1).await
+    take(&SIMKL).await
 }
 
 /// Envía `data` a trozos y no devuelve el turno hasta el último: mientras tanto sigue entera

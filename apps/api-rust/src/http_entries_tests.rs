@@ -4,7 +4,13 @@ use std::fs;
 
 use super::*;
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nportada de prueba";
+fn picture(format: image::ImageFormat) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb([90; 3]))
+        .write_to(&mut bytes, format)
+        .unwrap();
+    bytes.into_inner()
+}
 
 async fn count(db: &PgPool, sql: &str, id: Uuid) -> i64 {
     sqlx::query_scalar(sql)
@@ -613,7 +619,7 @@ async fn an_uploaded_cover_path_is_only_accepted_from_its_owner() {
             &owner.token,
             &fields,
             "cover_image",
-            PNG,
+            &picture(image::ImageFormat::Png),
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{entry}");
@@ -658,7 +664,8 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
     let user = api.session().await;
     let intruder = api.session().await;
     let fields = [("title", "Gris"), ("type", "game"), ("status", "watching")];
-    let mut too_big = PNG.to_vec();
+    let png = picture(image::ImageFormat::Png);
+    let mut too_big = png.clone();
     too_big.resize(5 * 1024 * 1024 + 1, 0);
 
     // El nombre y el tipo declarados dicen PNG; manda el contenido.
@@ -677,15 +684,22 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
     assert_eq!(count(&api.db, ENTRIES_OF, user.id).await, 0);
 
     let (status, entry) = api
-        .upload("/api/v1/entries/", &user.token, &fields, "cover_image", PNG)
+        .upload(
+            "/api/v1/entries/",
+            &user.token,
+            &fields,
+            "cover_image",
+            &png,
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{entry}");
     let first = stored(&entry["cover_image"]);
-    assert!(first.starts_with("uploads/covers/") && first.ends_with(".png"));
-    assert_eq!(fs::read(&first).unwrap(), PNG);
+    assert!(first.starts_with("uploads/covers/") && first.ends_with(".webp"));
+    // Lo publicado no es el archivo recibido, sino la imagen vuelta a codificar.
+    assert!(image::load_from_memory(&fs::read(&first).unwrap()).is_ok());
 
     let cover = format!("{}/cover", path_of(entry["id"].as_str().unwrap()));
-    let webp = b"RIFF\x00\x00\x00\x00WEBPprueba";
+    let webp = &picture(image::ImageFormat::WebP);
     let (status, _) = api
         .upload(&cover, &intruder.token, &[], "cover_image", webp)
         .await;
@@ -707,8 +721,8 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
         .await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     let second = stored(&updated["cover_image"]);
-    assert!(second.ends_with(".webp"));
-    assert_eq!(fs::read(&second).unwrap(), webp);
+    assert_ne!(first, second);
+    assert_ne!(&fs::read(&second).unwrap(), webp);
 
     assert!(!fs::exists(first).unwrap());
     fs::remove_file(second).unwrap();

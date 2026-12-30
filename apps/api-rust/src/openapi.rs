@@ -88,14 +88,14 @@ pub(crate) struct EntryFields {
 pub(crate) struct EntryMultipart {
     #[serde(flatten)]
     fields: EntryFields,
-    /// JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB.
+    /// JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB.
     #[schema(required = false, format = Binary)]
     cover_image: String,
 }
 
 #[derive(ToSchema)]
 pub(crate) struct CoverUpload {
-    /// JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB.
+    /// JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB.
     #[schema(format = Binary)]
     cover_image: String,
 }

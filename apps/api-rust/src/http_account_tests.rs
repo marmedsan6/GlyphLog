@@ -321,7 +321,7 @@ async fn un_avatar_con_demasiados_pixeles_se_rechaza_sin_decodificarlo() {
 async fn codificar_un_avatar_espera_turno_sin_bloquear_la_cuenta() {
     let api = Api::start().await;
     let user = api.session().await;
-    let turns = crate::avatar::ENCODERS.acquire_many(2).await.unwrap();
+    let turns = crate::image_upload::ENCODERS.acquire_many(2).await.unwrap();
     let image = plain_png(4, 4);
     let upload = api.upload(AVATAR, &user.token, &[], "avatar", &image);
     let meanwhile = async {

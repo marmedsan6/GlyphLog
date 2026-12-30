@@ -199,6 +199,16 @@ pub(crate) async fn revoke(
     Ok(())
 }
 
+/// Revoca el dispositivo dueño del token. La sesión web no sirve aquí: no es un dispositivo.
+pub(crate) async fn unpair(pool: &PgPool, token: &str) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await?;
+    let device = auth::verified_device(&mut tx, token).await?;
+    // `false` si otra petición lo revoca a la vez: el resultado es el mismo.
+    device_repository::revoke(&mut tx, device.id, device.user_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
 fn random_bytes<const N: usize>() -> Result<[u8; N], ApiError> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|_| ApiError::Internal)?;

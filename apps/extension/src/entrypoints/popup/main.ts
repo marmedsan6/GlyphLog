@@ -6,6 +6,7 @@
 import { DEFAULT_API_BASE_URL, GUIDE_URL } from '~/config';
 import { coverHtml, escapeHtml } from '~/popup-cover';
 import { POPUP_COPY, popupErrorMessage } from '~/popup-status';
+import { REVOKE_PENDING_KEY } from '~/unpair';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -14,6 +15,7 @@ import { POPUP_COPY, popupErrorMessage } from '~/popup-status';
 interface PopupState {
   token: string | null;
   deviceName: string | null;
+  revokePending: boolean;
   apiBaseUrl: string;
   currentEntry: EntryData | null;
   searchTimeout: NodeJS.Timeout | null;
@@ -44,6 +46,7 @@ interface PaginatedEntriesResponse {
 const state: PopupState = {
   token: null,
   deviceName: null,
+  revokePending: false,
   apiBaseUrl: DEFAULT_API_BASE_URL,
   currentEntry: null,
   searchTimeout: null,
@@ -101,9 +104,11 @@ const guideLink = document.getElementById('guide-link') as HTMLAnchorElement;
 
 async function loadStorage(): Promise<void> {
   return new Promise((resolve) => {
-    chrome.storage.local.get(['device_token', 'device_name', 'api_base_url'], (res) => {
+    const keys = ['device_token', 'device_name', 'api_base_url', REVOKE_PENDING_KEY];
+    chrome.storage.local.get(keys, (res) => {
       state.token = res.device_token || null;
       state.deviceName = res.device_name || null;
+      state.revokePending = Boolean(res[REVOKE_PENDING_KEY]);
       state.apiBaseUrl = res.api_base_url || DEFAULT_API_BASE_URL;
       resolve();
     });
@@ -120,6 +125,20 @@ async function clearStorage(): Promise<void> {
   return new Promise((resolve) => {
     chrome.storage.local.remove(['device_token', 'device_name'], resolve);
   });
+}
+
+/** Lo hace el service worker: si el popup se cierra, la revocación sigue. */
+async function requestUnpair(): Promise<boolean> {
+  return new Promise((resolve) => {
+    chrome.runtime.sendMessage({ type: 'UNPAIR' }, (response) => {
+      resolve(!chrome.runtime.lastError && response?.revoked === true);
+    });
+  });
+}
+
+function showRevokePending(): void {
+  pairingError.textContent = POPUP_COPY.revokePending;
+  pairingError.style.display = 'block';
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -213,6 +232,7 @@ btnPair.addEventListener('click', async () => {
       device_name: res.device_name,
       api_base_url: state.apiBaseUrl,
     });
+    chrome.storage.local.remove([REVOKE_PENDING_KEY], () => {});
 
     showToast('¡Emparejado con éxito!');
     showScreen('main');
@@ -425,9 +445,20 @@ btnSaveSettings.addEventListener('click', async () => {
 
 btnUnpair.addEventListener('click', async () => {
   if (confirm('¿Seguro que quieres desvincular esta extensión de GlyphLog?')) {
+    btnUnpair.disabled = true;
+    btnUnpair.textContent = 'Desvinculando...';
+    const revoked = await requestUnpair();
+    // Por si el service worker no ha llegado a responder: en local se desvincula siempre.
     await clearStorage();
     state.token = null;
-    showToast('Dispositivo desvinculado');
+    btnUnpair.disabled = false;
+    btnUnpair.textContent = 'Desvincular dispositivo';
+    pairingError.style.display = 'none';
+    if (revoked) {
+      showToast('Dispositivo desvinculado');
+    } else {
+      showRevokePending();
+    }
     showScreen('pairing');
   }
 });
@@ -459,6 +490,9 @@ async function init(): Promise<void> {
     showScreen('main');
     fetchEntries();
   } else {
+    if (state.revokePending) {
+      showRevokePending();
+    }
     showScreen('pairing');
   }
 }

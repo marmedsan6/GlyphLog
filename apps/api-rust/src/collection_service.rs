@@ -74,18 +74,28 @@ pub(crate) async fn create_entry(
         Ok((data, _)) => screen_work(pool, jwt, token, &catalog, data).await?,
         Err(_) => None,
     };
-    let mut tx = pool.begin().await?;
-    let user = auth::authenticate(&mut tx, jwt, token).await?;
-    let (mut data, cover) = request?;
-    let cover = if let Some(content) = cover {
-        uploads.check_user(Route::CoverUpload, user.id)?;
-        let cover = PendingCover::save(content).await?;
-        data.cover_image = Some(cover.url().to_owned());
-        Some(cover)
+    let (request, content) = match request {
+        Ok((data, content)) => (Ok(data), content),
+        Err(error) => (Err(error), None),
+    };
+    let cover = if let Some(content) = content {
+        let user = {
+            let mut db = pool.acquire().await?;
+            auth::lookup_owner(&mut db, jwt, token, false).await?
+        };
+        uploads.check_user(Route::CoverUpload, user)?;
+        Some(PendingCover::save(content).await?)
     } else {
-        cover::check_reference(&mut tx, user.id, data.cover_image.as_deref()).await?;
         None
     };
+    let mut tx = pool.begin().await?;
+    let user = auth::authenticate(&mut tx, jwt, token).await?;
+    let mut data = request?;
+    if let Some(cover) = &cover {
+        data.cover_image = Some(cover.url().to_owned());
+    } else {
+        cover::check_reference(&mut tx, user.id, data.cover_image.as_deref()).await?;
+    }
     let mut entry = create_owned(&mut tx, user.id, user.source, data).await?;
     if let (Some(work), Some(id)) = (work, entry.external_id.clone()) {
         works_repository::link(&mut tx, entry.id, ExternalSource::Trakt, &id, &work).await?;

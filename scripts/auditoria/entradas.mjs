@@ -236,10 +236,10 @@ async function portadas(a, b) {
   const servida = ruta ? await pedir(ruta) : undefined
   comprueba(
     control.estado === 200 &&
-      /^\/uploads\/covers\/[0-9a-f-]{36}\.png$/.test(ruta) &&
-      servida?.cab.get('content-type') === 'image/png' &&
+      /^\/uploads\/covers\/[0-9a-f-]{36}\.webp$/.test(ruta) &&
+      servida?.cab.get('content-type') === 'image/webp' &&
       servida?.cab.get('x-content-type-options') === 'nosniff',
-    'portada: control, nombre aleatorio, image/png y nosniff',
+    'portada: control, nombre aleatorio, image/webp y nosniff',
     `subida ${control.estado}; lectura ${servida?.estado}`,
   )
 

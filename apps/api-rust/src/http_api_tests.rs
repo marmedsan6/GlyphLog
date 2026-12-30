@@ -213,7 +213,8 @@ async fn send(request: RequestBuilder) -> (StatusCode, Value) {
 
 const SOME_ID: &str = "0b7f6a52-4f0e-4a8e-9a0f-4f6a1a1b2c3d";
 
-/// Todas las rutas que exigen sesión, con la clase de token que admiten.
+/// Todas las rutas que exigen sesión, con la clase de token que admiten. Falta
+/// `/devices/unpair`, que deja sin valor el token con el que se prueba: tiene su propio test.
 fn protected_routes() -> Vec<(Method, String, Scope)> {
     use Scope::{AnyDevice, Assistant, Web};
     let entry = format!("/api/v1/entries/{SOME_ID}");
@@ -390,6 +391,38 @@ async fn device_tokens_only_reach_the_routes_of_their_scope() {
         )
         .await;
     assert_eq!(history["events"][0]["source"], "browser_extension");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_device_unpairs_itself_and_no_other() {
+    let api = Api::start().await;
+    let owner = api.session().await;
+    let (gone, token) = api.companion(&owner).await;
+    let (kept, other) = api.companion(&owner).await;
+    let path = "/api/v1/devices/unpair";
+
+    let request = api.request(Method::POST, path, &token);
+    assert_eq!(send(request).await.0, StatusCode::NO_CONTENT);
+
+    let entries = "/api/v1/entries/";
+    assert_eq!(api.get(entries, &token).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(api.get(entries, &other).await.0, StatusCode::OK);
+    let (_, list) = api.get("/api/v1/devices/", &owner.token).await;
+    let ids: Vec<_> = list["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|device| device["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, [kept.as_str()], "{gone}");
+
+    // Repetirlo, sin token o con la sesión web, no revoca nada.
+    for token in [token.as_str(), "", "basura", &owner.token] {
+        let request = api.request(Method::POST, path, token);
+        assert_eq!(send(request).await.0, StatusCode::UNAUTHORIZED, "{token}");
+    }
+    assert_eq!(api.get(entries, &other).await.0, StatusCode::OK);
 }
 
 #[tokio::test]

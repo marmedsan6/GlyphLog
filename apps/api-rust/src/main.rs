@@ -17,6 +17,11 @@ use axum::http::HeaderValue;
 use glyphlog_api_rust::{AccountConfig, router_with_account_config, with_proxy_headers};
 use jsonwebtoken::Algorithm;
 use sqlx::postgres::PgPoolOptions;
+use tokio::net::{TcpListener, TcpSocket};
+
+/// Conexiones que esperan a que la API las acepte. Con las 1.024 por defecto, una ráfaga
+/// llenaba la cola mientras el único hilo estaba ocupado y nginx respondía 502.
+const LISTEN_BACKLOG: u32 = 4096;
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -97,7 +102,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         });
     }
     let pool = pool_options.connect(&database_url).await?;
-    let listener = tokio::net::TcpListener::bind(address).await?;
+    let listener = listen(&address).await?;
     eprintln!("GlyphLog Rust escucha en {}", listener.local_addr()?);
     tokio::spawn(glyphlog_api_rust::run_simkl(pool.clone()));
     tokio::spawn(glyphlog_api_rust::run_session_cleanup(pool.clone()));
@@ -109,6 +114,29 @@ async fn main() -> Result<(), Box<dyn Error>> {
     )
     .await?;
     Ok(())
+}
+
+async fn listen(address: &str) -> io::Result<TcpListener> {
+    let mut failure = io::Error::new(io::ErrorKind::InvalidInput, "dirección sin resolver");
+    for candidate in tokio::net::lookup_host(address).await? {
+        match bind(candidate) {
+            Ok(listener) => return Ok(listener),
+            Err(error) => failure = error,
+        }
+    }
+    Err(failure)
+}
+
+fn bind(address: SocketAddr) -> io::Result<TcpListener> {
+    let socket = if address.is_ipv4() {
+        TcpSocket::new_v4()?
+    } else {
+        TcpSocket::new_v6()?
+    };
+    // Como `TcpListener::bind`: deja arrancar aunque queden conexiones cerrándose.
+    socket.set_reuseaddr(true)?;
+    socket.bind(address)?;
+    socket.listen(LISTEN_BACKLOG)
 }
 
 async fn healthcheck(address: &str) -> Result<(), Box<dyn Error>> {

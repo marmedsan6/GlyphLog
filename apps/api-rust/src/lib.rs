@@ -4,6 +4,7 @@
 
 mod account_data_repository;
 mod account_data_service;
+mod account_export;
 mod account_input;
 mod account_service;
 mod ai_quota;
@@ -43,6 +44,7 @@ mod google_auth;
 mod home_repository;
 mod home_service;
 mod http;
+mod image_upload;
 mod import_db_error;
 mod import_input;
 mod import_service;

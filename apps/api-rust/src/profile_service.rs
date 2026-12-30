@@ -11,6 +11,7 @@ use crate::{
     auth::{self, JwtVerifier},
     avatar,
     error::ApiError,
+    image_upload::{self, Purpose},
     profile_repository::{self, Profile},
     rate_limit::{RateLimiter, Route},
 };
@@ -189,7 +190,7 @@ pub(crate) async fn upload_avatar(
     };
     uploads.check_user(Route::AvatarUpload, id)?;
     let content = file?.ok_or_else(|| ApiError::Invalid("Field required".into()))?;
-    let image = avatar::encode(content).await?;
+    let image = image_upload::encode(content, avatar::MAX_SIZE, Purpose::Avatar).await?;
     let mut tx = pool.begin().await?;
     // La sesión o la cuenta pueden haberse cerrado mientras se codificaba.
     auth::authenticate_jwt(&mut tx, jwt, token).await?;

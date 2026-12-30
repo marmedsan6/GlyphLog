@@ -6,6 +6,8 @@ name: glyphlog-auditoria
 services:
   postgres:
     image: postgres:15-alpine
+    mem_limit: 1g
+    memswap_limit: 1g
     environment:
       POSTGRES_USER: glyphlog
       POSTGRES_PASSWORD: glyphlog
@@ -92,6 +94,8 @@ services:
 
   mcp:
     image: ${MCP_IMAGE:-glyphlog-prod-mcp:latest}
+    mem_limit: 512m
+    memswap_limit: 512m
     pull_policy: never
     environment:
       GLYPHLOG_API_URL: http://api:8000

@@ -105,10 +105,22 @@ Estado verificado en pod02 (dic 2026):
 - Rate limit de login/registro en la API; auth del MCP = JWT de la API
   (mismos roles y permisos que la web).
 - Rotación de logs en todos los contenedores (`max-size 10m`, `max-file 3`).
-- **Backup diario de la BD**: `glyphlog-backup.sh` (cron 3:00) hace
-  `pg_dump` a `~/backups/glyphlog-YYYY-MM-DD.sql.gz` con retención de 14 días.
-  Pendiente recomendado: copiar los backups a un almacenamiento externo
-  (rclone/S3) para tener copia offsite.
+- **Backup diario** (cron 3:00, hora del servidor, en UTC):
+  [`scripts/minipc/glyphlog-backup.sh`](../../scripts/minipc/glyphlog-backup.sh),
+  instalado en `/usr/local/bin`, deja en `~/backups/` la base
+  (`glyphlog-YYYY-MM-DD.sql.gz`) y las imágenes subidas
+  (`glyphlog-uploads-YYYY-MM-DD.tar.gz`), con retención de 14 días.
+- **Segunda copia fuera de la máquina**: el PC CachyOS trae esos ficheros por
+  SSH a `~/backups/pod02-glyphlog/` una vez al día, mientras haya sesión abierta
+  (si no la había, al entrar), y los conserva 60 días. Es él quien entra en
+  pod02; el servidor no tiene credenciales del PC. Se monta una vez: copia
+  [`instalar-segunda-copia.sh`](../../scripts/minipc/instalar-segunda-copia.sh)
+  a `~/backups/` de pod02 y, en ese PC,
+  `ssh mariobox@100.111.70.19 cat backups/instalar-segunda-copia.sh | bash`.
+- **Restaurar**: la base, con la API parada y en una base vacía, con
+  `zcat glyphlog-FECHA.sql.gz | sudo docker exec -i glyphlog-postgres psql -U glyphlog -d BASE_VACIA -v ON_ERROR_STOP=1`;
+  las imágenes, con la API arrancada, con
+  `sudo docker exec -i glyphlog-api tar -C /app/uploads -xzf - < glyphlog-uploads-FECHA.tar.gz`.
 
 Recomendaciones opcionales (capa extra):
 

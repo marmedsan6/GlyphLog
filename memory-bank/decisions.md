@@ -1382,12 +1382,19 @@ Lo guardado también tiene tope, porque leerlo entero cuesta memoria:
 - **5.000 entradas por cuenta** (`GLYPHLOG_MAX_ENTRIES`), comprobadas en la transacción que
   crea la entrada, tras el bloqueo que ya serializa las altas de una cuenta.
 - **Un turno común para las lecturas grandes** (`collection_turn.rs`): dos a la vez entre
-  portada, chat, recomendaciones, ficha y conversación, o una sola exportación. Se retiene
-  hasta enviar la respuesta. Simkl tiene el suyo, porque espera a otros servicios.
-- **60 MB por exportación**, comprobados en la consulta. La consulta va en su propia tarea:
-  si el navegador corta, SQLx lee la respuesta igualmente y el turno tiene que esperar.
-  Exportar por lotes quitaría el tope, pero perdería la copia de un solo instante que hoy
-  da una única consulta.
+  portada, chat, recomendaciones, ficha y conversación. Se retiene hasta enviar la respuesta.
+  Simkl tiene el suyo, porque espera a otros servicios, y la descarga de datos otro de dos.
+- **La descarga de datos se escribe sobre la marcha** (`account_export.rs`), sin tope de
+  tamaño. PostgreSQL manda fila a fila y la API junta trozos de 64 KiB, así que ninguno de los
+  dos tiene el documento entero en memoria. Una transacción `REPEATABLE READ` hace que las
+  consultas vean un mismo instante. El precio es que el 200 sale antes de saber si todo irá
+  bien: si algo falla a medias la conexión se corta, y el archivo solo está entero si acaba en
+  `"complete":true`, que la web comprueba. Se descartó partir la descarga en varios archivos:
+  obliga a juntarlos y cada parte sería de un instante distinto.
+- **Avatares y portadas se decodifican y se recodifican a WebP** (`image_upload.rs`), con el
+  mismo tope de 4096 píxeles por lado y dos a la vez entre ambos. Así lo publicado es una
+  imagen y no lleva metadatos. Las portadas se reducen a 1600 píxeles, como ya hacía la web:
+  con transparencia, codificar una de 4096×4096 ocupaba 679 MiB.
 - **Los historiales sin tope se resumen o se cortan en la consulta:** el ritmo llega sumado
   por día, el chat lee 200 entradas y una conversación enseña sus mensajes recientes (500 o
   2 MB).

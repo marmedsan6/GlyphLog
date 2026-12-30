@@ -99,13 +99,14 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/devices/pair` | Generar código de emparejamiento | JWT |
 | `POST` | `/devices/activate` | Activar el dispositivo y obtener el token | No |
 | `POST` | `/devices/assistant` | Crear token de asistente (MCP) | JWT |
+| `POST` | `/devices/unpair` | Revocar el propio dispositivo al desvincular la extensión | Dispositivo |
 | `DELETE` | `/devices/{device_id}` | Revocar dispositivo | JWT |
 | `GET` | `/entries/` | Listar entradas (filtros, búsqueda, orden, paginación) | JWT o dispositivo |
 | `POST` | `/entries/` | Crear entrada (multipart) | JWT o dispositivo |
 | `GET` | `/entries/{entry_id}` | Detalle de entrada | JWT o dispositivo |
 | `PUT` | `/entries/{entry_id}` | Actualizar metadatos | JWT o asistente |
 | `DELETE` | `/entries/{entry_id}` | Eliminar entrada | JWT o asistente |
-| `POST` | `/entries/{entry_id}/cover` | Subir/actualizar portada | JWT |
+| `POST` | `/entries/{entry_id}/cover` | Subir/actualizar portada; se publica recodificada a WebP y sin metadatos | JWT |
 | `POST` | `/entries/{entry_id}/progress` | Actualizar progreso | JWT o dispositivo |
 | `POST` | `/entries/{entry_id}/progress/reset` | Reiniciar progreso | JWT |
 | `GET` | `/entries/{entry_id}/progress/history` | Historial de progreso | JWT |
@@ -117,7 +118,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `DELETE` | `/users/me/avatar` | Eliminar avatar | JWT |
 | `PUT` | `/users/me/password` | Cambiar la contraseña y devolver otro código de recuperación; cierra las demás sesiones y revoca los tokens de dispositivo (ADR-034) | JWT |
 | `POST` | `/users/me/recovery-code` | Generar un código de recuperación nuevo; pide la contraseña actual | JWT |
-| `GET` | `/users/me/export` | Descargar los datos de la cuenta en JSON | JWT |
+| `GET` | `/users/me/export` | Descargar los datos de la cuenta en JSON, sin límite de tamaño; acaba en `"complete":true` | JWT |
 | `DELETE` | `/users/me` | Borrar la cuenta con sus datos, portadas y avatar (ADR-034) | JWT |
 | `GET` | `/stats/overview` | Estadísticas de la colección | JWT o dispositivo |
 | `GET` | `/home/me` | Resumen personal del inicio | JWT o dispositivo |

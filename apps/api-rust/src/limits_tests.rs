@@ -1,5 +1,4 @@
-//! Topes que acotan la memoria: entradas por cuenta, tamaño de la exportación y lecturas
-//! resumidas en la consulta.
+//! Topes que acotan la memoria: entradas por cuenta y lecturas resumidas en la consulta.
 
 use chrono::{TimeDelta, Utc};
 use rust_decimal::Decimal;
@@ -7,7 +6,6 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    account_data_repository,
     collection::EntryCreate,
     collection_service,
     entry_repository::{self, EntryType},
@@ -64,28 +62,6 @@ async fn an_account_cannot_pass_the_entry_cap_even_with_two_creations_at_once() 
         matches!(&rejected[..], [ApiError::Invalid(detail)] if detail.contains("máximo de 5000")),
         "{rejected:?}"
     );
-}
-
-#[tokio::test]
-#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn an_export_over_the_size_cap_does_not_leave_postgresql() {
-    let db = database().await;
-    let user = new_user(&db).await;
-    fill(&db, user, 3).await;
-    let mut conn = db.acquire().await.unwrap();
-
-    let over = account_data_repository::export(&mut conn, user, 100)
-        .await
-        .unwrap();
-    assert_eq!(over, Some(None));
-    let within = account_data_repository::export(&mut conn, user, 1_000_000)
-        .await
-        .unwrap();
-    assert!(within.flatten().unwrap().contains("relleno 3"));
-    let nobody = account_data_repository::export(&mut conn, Uuid::new_v4(), 100)
-        .await
-        .unwrap();
-    assert_eq!(nobody, None);
 }
 
 #[tokio::test]

@@ -14,7 +14,6 @@ import {
   decideProposal as sendDecision,
   generateChatRecommendations,
   streamChat,
-  type ChatMessageInput,
   type ChatMessageMetadata,
   type ProposalDecision,
 } from '@/services/ai.service'
@@ -23,6 +22,7 @@ import { generateChatYoutubeDiscovery } from '@/services/youtube-discovery.servi
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 import type { EntryType } from '@/types'
 import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
+import { historyToSend } from '@/utils/chat-history'
 import { queryClient } from '@/lib/query-client'
 import { CONVERSATIONS_QUERY_KEY } from '@/hooks/useConversations'
 
@@ -113,10 +113,7 @@ export function useAIChat(
 
       const userMessage = newMessage('user', content)
       const assistantMessage = newMessage('assistant')
-      const history: ChatMessageInput[] = [
-        ...messagesRef.current.filter((m) => m.content !== ''),
-        userMessage,
-      ].map((message) => ({ role: message.role, content: message.content }))
+      const history = historyToSend(messagesRef.current, { role: 'user', content })
 
       setMessages((prev) => [...prev, userMessage, assistantMessage])
       setInput('')

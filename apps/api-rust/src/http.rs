@@ -36,7 +36,7 @@ use crate::simkl_service::{
     SimklSettings, SimklStatus,
 };
 use crate::{
-    account_data_service,
+    account_data_service, account_export,
     account_input::{
         AccountDeletion, Activation, AssistantTokenRequest, Credentials, PasswordChange,
         PasswordConfirmation, RecoverRequest, device_uuid, google_token,
@@ -217,6 +217,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(revoke_device))
         .routes(routes!(pair_device).map(|r| r.delete(revoke_reserved_device)))
         .routes(routes!(create_assistant_token))
+        .routes(routes!(unpair_device))
         .routes(
             routes!(activate_device)
                 .map(|r| r.delete(revoke_reserved_device))
@@ -635,7 +636,6 @@ async fn renew_recovery_code(
     responses(
         (status = 200, description = "Todos los datos de la cuenta", body = Object),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
-        (status = 422, description = "Los datos pasan del tamaño máximo de una descarga", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
         (status = 503, description = "Servicio no disponible", body = ErrorBody),
     )
@@ -648,7 +648,7 @@ async fn export_account(
     web_user(&state, &headers).await?;
     let turn = collection_turn::export().await?;
     let token = bearer_token(&headers)?;
-    let (data, turn) = account_data_service::export(&state.pool, &state.jwt, token, turn).await?;
+    let body = account_export::start(&state.pool, &state.jwt, token, turn).await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/json"),
@@ -658,7 +658,7 @@ async fn export_account(
             ),
             (header::CACHE_CONTROL, NO_STORE),
         ],
-        collection_turn::send_holding(data, turn),
+        body,
     )
         .into_response())
 }
@@ -847,6 +847,25 @@ async fn activate_device(
     device_service::activate(&state.pool, activation)
         .await
         .map(Json)
+}
+
+/// Lo llama el propio dispositivo al desvincularse, con su token: no conoce su id ni tiene la
+/// sesión web. Un 401 significa que ese token ya no valía.
+#[utoipa::path(
+    post, path = "/api/v1/devices/unpair", tag = "devices",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Dispositivo revocado"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn unpair_device(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    device_service::unpair(&state.pool, bearer_token(&headers)?).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(

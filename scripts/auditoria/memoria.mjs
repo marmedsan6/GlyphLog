@@ -10,7 +10,7 @@
 //   node scripts/auditoria/memoria.mjs             todos los casos
 //   SOLO='N1|N2' node scripts/auditoria/memoria.mjs  solo los que casen
 import { execFile } from 'node:child_process'
-import { randomInt, randomUUID } from 'node:crypto'
+import { randomBytes, randomInt, randomUUID } from 'node:crypto'
 import { request } from 'node:http'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
@@ -35,13 +35,24 @@ const ipNueva = () => `198.51.${randomInt(0, 255)}.${randomInt(1, 255)}`
 // ── Peticiones ──────────────────────────────────────────────────────────────
 
 /** Con `http` y un mismo Buffer: cientos de envíos de 12 MB no los copian en este proceso. */
-function pedir(metodo, ruta, { token, tipo, cuerpo, ip = ipNueva(), cortar } = {}) {
+function pedir(metodo, ruta, { token, tipo, cuerpo, ip = ipNueva(), cortar, descarga } = {}) {
   const headers = { 'X-Forwarded-For': ip, Connection: 'close' }
   if (token) headers.Authorization = `Bearer ${token}`
   if (tipo) headers['Content-Type'] = tipo
   if (cuerpo) headers['Content-Length'] = cuerpo.length
   return new Promise((resolver) => {
     const peticion = request(BASE + ruta, { method: metodo, headers, agent: false }, (respuesta) => {
+      if (descarga) {
+        // Cientos de MB: se cuentan y se mira solo el final, que es lo que dice si está entera.
+        let final = ''
+        respuesta.on('data', (trozo) => (final = (final + trozo.subarray(-32).toString('latin1')).slice(-32)))
+        respuesta.on('end', () => {
+          const entera = respuesta.statusCode !== 200 || final.endsWith('"complete":true}')
+          resolver({ estado: entera ? respuesta.statusCode : 'incompleta' })
+        })
+        respuesta.on('error', () => resolver({ estado: 'cortada' }))
+        return
+      }
       const trozos = []
       respuesta.on('data', (trozo) => trozos.push(trozo))
       respuesta.on('end', () => {
@@ -107,7 +118,7 @@ function formulario(campos, archivo) {
   return { tipo: `multipart/form-data; boundary=${FRONTERA}`, cuerpo: Buffer.concat(partes) }
 }
 
-/** Con la firma de un JPEG, que es lo que mira la API antes de guardar una portada. */
+/** Solo la firma de un JPEG: basta para llegar al control de tamaño. */
 const jpeg = (bytes) => Buffer.concat([Buffer.from('ffd8ffe0', 'hex'), Buffer.alloc(bytes - 4)])
 
 function trozo(tipo, datos) {
@@ -119,18 +130,31 @@ function trozo(tipo, datos) {
   return Buffer.concat([largo, cuerpo, suma])
 }
 
-/** PNG RGB negro: pesa poco y ocupa ancho×alto×3 bytes al decodificarlo. */
-function png(lado) {
+/** Orientación EXIF 6: la foto hay que girarla, y girar necesita otra copia de los píxeles. */
+const GIRADA = Buffer.from('49492a00080000000100120103000100000006000000' + '00000000', 'hex')
+
+/** PNG negro (RGB, o RGBA y girado): pesa poco y ocupa ancho×alto×3 o ×4 al decodificarlo. */
+function png(lado, { girado = false, pixeles } = {}) {
+  const canales = girado ? 4 : 3
   const ihdr = Buffer.alloc(13)
   ihdr.writeUInt32BE(lado, 0)
   ihdr.writeUInt32BE(lado, 4)
-  ihdr.set([8, 2, 0, 0, 0], 8)
+  ihdr.set([8, girado ? 6 : 2, 0, 0, 0], 8)
   return Buffer.concat([
     Buffer.from('89504e470d0a1a0a', 'hex'),
     trozo('IHDR', ihdr),
-    trozo('IDAT', deflateSync(Buffer.alloc((lado * 3 + 1) * lado), { level: 9 })),
+    ...(girado ? [trozo('eXIf', GIRADA)] : []),
+    trozo('IDAT', deflateSync(pixeles ?? Buffer.alloc((lado * canales + 1) * lado), { level: 9 })),
     trozo('IEND', Buffer.alloc(0)),
   ])
+}
+
+/** PNG de ruido, que no se comprime: una imagen de verdad que ronda los 5 MB. */
+function ruido(lado = 1300) {
+  const fila = lado * 3 + 1
+  const pixeles = randomBytes(fila * lado)
+  for (let y = 0; y < lado; y++) pixeles[y * fila] = 0
+  return png(lado, { pixeles })
 }
 
 // ── Medida ──────────────────────────────────────────────────────────────────
@@ -246,7 +270,8 @@ await copia(
      'title', 'relleno ' || g, 'notes', repeat('n', 5000), 'external_source', null, 'external_id', null))).*
    FROM entries e, generate_series(1, 4999) g WHERE e.user_id = '${duenia}' AND e.title = 'base'`,
 )
-const exportar = (veces) => grupo(veces, 'GET', '/api/v1/users/me/export', { token: grande }, [200, 503])
+// nginx deja pasar cuatro descargas a la vez: a las demás les responde 429.
+const exportar = (veces) => grupo(veces, 'GET', '/api/v1/users/me/export', { token: grande, descarga: true }, veces > 1 ? [200, 429, 503] : [200, 503])
 const DEMASIADOS = /demasiados elementos/
 const NO_DEMASIADOS = /^(?!.*demasiados)/
 const grupo = (veces, metodo, ruta, opciones, admite, detalle) => ({
@@ -307,10 +332,10 @@ await caso('rutas anónimas de cuenta, 128 KiB densos, 50 a la vez cada una', [
   ...anonimas.map((ruta) => grupo(50, 'POST', `/api/v1/${ruta}`, pequeno, [413])),
 ])
 const minimo = crudo(denso(16 * KIB))
-// Con 1.000 conexiones nuevas a la vez y la API ocupada interpretando, se llena su cola de
-// escucha (ListenOverflows) y nginx contesta 502 a parte. No es memoria: se admite aquí.
+// Con 1.000 conexiones nuevas a la vez y la API ocupada interpretando, la cola de escucha de
+// 1.024 se llenaba y nginx contestaba 502 a parte: por eso ahora es de 4.096.
 await caso('rutas anónimas de cuenta, 16 KiB densos, 200 a la vez cada una', [
-  ...anonimas.map((ruta) => grupo(200, 'POST', `/api/v1/${ruta}`, minimo, [422, 429, 502])),
+  ...anonimas.map((ruta) => grupo(200, 'POST', `/api/v1/${ruta}`, minimo, [422, 429])),
 ])
 await caso('importar sin sesión, 4 MiB, 100 a la vez', [
   grupo(50, 'POST', '/api/v1/import/parse', { token: 'x', ...crudo(dos) }, [401]),
@@ -416,6 +441,7 @@ await caso('legítimo: análisis de una lista de 660 kB en 500 líneas', [
     [200],
   ),
 ])
+const FOTO = ruido()
 await caso('legítimo: foto de portada de 5 MB en un alta', [
   grupo(
     1,
@@ -425,7 +451,7 @@ await caso('legítimo: foto de portada de 5 MB en un alta', [
       token: legitima,
       ...formulario(
         [['title', 'Portada de 5 MB'], ['type', 'game'], ['status', 'watching']],
-        ['cover_image', jpeg(5 * MIB)],
+        ['cover_image', FOTO],
       ),
     },
     [201],
@@ -436,7 +462,17 @@ await caso('legítimo: 9 portadas de 5 MB a la vez', [
     9,
     'POST',
     `/api/v1/entries/${entrada}/cover`,
-    { token, ...formulario([], ['cover_image', jpeg(5 * MIB)]) },
+    { token, ...formulario([], ['cover_image', FOTO]) },
+    [200],
+  ),
+])
+
+await caso('18 portadas de 4096×4096 con transparencia y giradas, a la vez', [
+  grupo(
+    18,
+    'POST',
+    `/api/v1/entries/${entrada}/cover`,
+    { token, ...formulario([], ['cover_image', png(4096, { girado: true })]) },
     [200],
   ),
 ])
@@ -482,7 +518,7 @@ await copia(
      SELECT gen_random_uuid(), '${conversacion}', 'user', repeat(chr(1), 100000), now() + g * interval '1 ms'
      FROM generate_series(1, 300) g`,
 )
-// La mayor exportación que sí sale: unos 53 MB.
+// Una exportación mediana: unos 53 MB. La de `llena` ronda los 350 MB.
 const ancha = await cuentaNueva()
 await pedir('POST', '/api/v1/entries/', {
   token: ancha,
@@ -496,15 +532,15 @@ await copia(
 )
 
 const descargar = (veces, sesion, admite, opciones = {}) =>
-  grupo(veces, 'GET', '/api/v1/users/me/export', { token: sesion, ...opciones }, admite)
+  grupo(veces, 'GET', '/api/v1/users/me/export', { token: sesion, descarga: true, ...opciones }, veces > 1 ? [...admite, 429] : admite)
 const portada = (veces, sesion, ruta = 'me', admite = [200, 503]) =>
   grupo(veces, 'GET', `/api/v1/home/${ruta}`, { token: sesion }, admite)
 
-await caso('P1 exportar 5.000 entradas con notas de control', [descargar(1, llena, [422])], {
+await caso('P1 exportar 5.000 entradas con notas de control', [descargar(1, llena, [200])], {
   despues: 3000,
 })
 await caso('P1 exportar 5.000 entradas con notas de control, 10 a la vez', [
-  descargar(10, llena, [422, 503]),
+  descargar(10, llena, [200, 503]),
 ])
 await caso('P1 legítimo: exportar 53 MB', [descargar(1, ancha, [200])])
 for (const [nombre, sesion] of [['de control', llena], ['de 53 MB', ancha]]) {
@@ -516,6 +552,10 @@ for (const [nombre, sesion] of [['de control', llena], ['de 53 MB', ancha]]) {
     despues: 8000,
   })
 }
+await caso('P2 una descarga válida tras 6 cortadas, sin reiniciar', [
+  { ...descargar(6, llena, ['cortada'], { cortar: 200 }), enSerie: true },
+  descargar(2, ancha, [200]),
+])
 await caso('P3 30 portadas personales a la vez con 5.000 entradas', [portada(30, llena)])
 await caso('P3 30 «Para ti» a la vez con 5.000 entradas', [portada(30, llena, 'for-you')])
 await caso('P3 tres cuentas llenas piden portada y «Para ti» a la vez', [
@@ -571,7 +611,7 @@ await caso(
   [
     ...llenas.flatMap((sesion) => [portada(10, sesion), portada(10, sesion, 'for-you')]),
     descargar(3, ancha, [200, 503]),
-    descargar(3, llena, [422, 503]),
+    descargar(3, llena, [200, 503]),
     grupo(10, 'GET', `/api/v1/ai/conversations/${conversacion}`, { token: llena }, [200, 503]),
     grupo(30, 'GET', '/api/v1/entries/?limit=100', { token: llena }, [200]),
     // Sin Bedrock en la copia, el chat lee la colección y falla después.
