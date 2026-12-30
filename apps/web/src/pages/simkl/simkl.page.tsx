@@ -71,7 +71,8 @@ export function SimklPage() {
       <div className="space-y-2">
         <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight">Simkl</h1>
         <p className="text-sm text-muted-foreground">
-          Conecta tu cuenta para traer tu lista de anime a GlyphLog y enviar allí tus cambios.
+          Conecta tu cuenta para traer tu lista de anime, series y películas a GlyphLog y enviar
+          allí tus cambios.
         </p>
       </div>
 
@@ -182,8 +183,8 @@ function SendChanges({ status }: { status: SimklStatus }) {
           Enviar mis cambios
         </CardTitle>
         <CardDescription>
-          Lo que cambies en un anime de GlyphLog se copia a Simkl en un minuto: estado, episodios y
-          nota.
+          Lo que cambies en un anime, una serie o una película se copia a Simkl en un minuto:
+          estado, episodios y nota.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
@@ -201,7 +202,7 @@ function SendChanges({ status }: { status: SimklStatus }) {
               Enviar a Simkl los cambios que haga desde ahora
             </label>
             <p id="simkl-send-help" className="text-muted-foreground">
-              Lo que ya tienes en GlyphLog no se sube. Si borras o reinicias un anime aquí, Simkl
+              Lo que ya tienes en GlyphLog no se sube. Si borras o reinicias algo aquí, Simkl
               conserva lo que tenías allí.
             </p>
           </div>
@@ -209,8 +210,8 @@ function SendChanges({ status }: { status: SimklStatus }) {
         {status.unsent > 0 && (
           <p className="rounded-md border p-4">
             {status.unsent === 1
-              ? 'Hay 1 anime cuyo último cambio no se ha copiado: Simkl no lo reconoce o lo ha rechazado.'
-              : `Hay ${status.unsent} anime cuyo último cambio no se ha copiado: Simkl no los reconoce o los ha rechazado.`}
+              ? 'Hay 1 título cuyo último cambio no se ha copiado entero: Simkl no lo reconoce o lo ha rechazado.'
+              : `Hay ${status.unsent} títulos cuyo último cambio no se ha copiado entero: Simkl no los reconoce o los ha rechazado.`}
           </p>
         )}
         {!status.can_write && (

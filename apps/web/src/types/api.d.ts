@@ -1762,8 +1762,10 @@ export interface components {
             glyphlog: components["schemas"]["SimklState"];
             simkl: components["schemas"]["SimklState"];
             title: string;
+            type: components["schemas"]["EntryType"];
         };
         SimklImport: {
+            /** @description `entry_id` de los choques en los que gana Simkl. */
             use_simkl?: string[];
         };
         SimklImportResult: {
@@ -1775,12 +1777,15 @@ export interface components {
             external_id: string;
             state: components["schemas"]["SimklState"];
             title: string;
+            type: components["schemas"]["EntryType"];
             /** Format: int32 */
             year: number | null;
         };
         SimklPreview: {
             conflicts: components["schemas"]["SimklConflict"][];
             created: components["schemas"]["SimklItem"][];
+            /** @description Series y películas que faltan por buscar en Trakt: salen al repetir la vista previa. */
+            remaining: number;
             skipped: components["schemas"]["SimklSkipped"][];
             unchanged: number;
         };
@@ -1810,7 +1815,7 @@ export interface components {
             send_changes: boolean;
             /**
              * Format: int64
-             * @description Anime cuyo último cambio no se ha podido copiar a Simkl.
+             * @description Obras cuyo último cambio no se ha podido copiar entero a Simkl.
              */
             unsent: number;
         };

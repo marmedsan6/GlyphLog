@@ -31,6 +31,7 @@ const disconnected: SimklStatus = {
 const preview: SimklPreview = {
   created: [
     {
+      type: 'anime',
       external_id: '1',
       title: 'Cowboy Bebop',
       year: 1998,
@@ -39,6 +40,7 @@ const preview: SimklPreview = {
   ],
   conflicts: [
     {
+      type: 'anime',
       external_id: '20',
       entry_id: '7f7ba7c6-0c3f-4d30-a86a-0f2ab0a5be11',
       title: 'Naruto',
@@ -46,6 +48,7 @@ const preview: SimklPreview = {
       simkl: { status: 'completed', progress: 220, rating: null },
     },
     {
+      type: 'anime',
       external_id: '21',
       entry_id: '7f7ba7c6-0c3f-4d30-a86a-0f2ab0a5be12',
       title: 'One Piece',
@@ -55,6 +58,7 @@ const preview: SimklPreview = {
   ],
   unchanged: 4,
   skipped: [{ title: 'Corto raro', reason: 'No está en AniList' }],
+  remaining: 0,
 }
 
 function Address() {
@@ -128,7 +132,7 @@ describe('traer la lista', () => {
     expect(screen.getByText('Corto raro')).toBeInTheDocument()
     expect(service.importList).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Añadir 1 anime' }))
+    await user.click(screen.getByRole('button', { name: 'Añadir 1 título' }))
     expect(service.importList.mock.calls[0][0]).toEqual([])
     expect(await screen.findByText('Lista traída.')).toBeInTheDocument()
     expect(screen.queryByRole('group', { name: 'Naruto' })).not.toBeInTheDocument()
@@ -147,7 +151,42 @@ describe('traer la lista', () => {
     await user.click(within(naruto).getByRole('radio', { name: /GlyphLog/ }))
     await user.click(screen.getByRole('button', { name: 'Añadir 1 y cambiar 1' }))
 
-    expect(service.importList.mock.calls[0][0]).toEqual(['21'])
+    expect(service.importList.mock.calls[0][0]).toEqual(['7f7ba7c6-0c3f-4d30-a86a-0f2ab0a5be12'])
+  })
+
+  it('dice qué es cada título y avisa de lo que falta por buscar', async () => {
+    const user = userEvent.setup()
+    service.preview.mockResolvedValue({
+      ...preview,
+      created: [
+        {
+          type: 'movie',
+          external_id: '1',
+          title: 'Dune',
+          year: 2021,
+          state: { status: 'completed', progress: 1, rating: 9 },
+        },
+        {
+          type: 'series',
+          external_id: '1',
+          title: 'Fundación',
+          year: 2021,
+          state: { status: 'watching', progress: 7, rating: null },
+        },
+      ],
+      remaining: 35,
+    })
+    service.importList.mockResolvedValue({ created: 2, updated: 0, kept: 2 })
+    renderPage()
+
+    await user.click(await screen.findByRole('button', { name: 'Ver mi lista de Simkl' }))
+    expect(await screen.findByText('Película · Vista · nota 9')).toBeInTheDocument()
+    expect(screen.getByText('Serie · Viendo · 7 episodios · sin nota')).toBeInTheDocument()
+    expect(screen.getByText(/Quedan 35 series y películas por buscar/)).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Añadir 2 títulos' }))
+    expect(await screen.findByText(/2 títulos añadidos/)).toBeInTheDocument()
+    expect(screen.getByText(/Quedan 35 series y películas por buscar/)).toBeInTheDocument()
   })
 
   it('si guardar falla conserva lo elegido para reintentar', async () => {
@@ -191,7 +230,7 @@ describe('ajustes', () => {
     service.status.mockResolvedValue({ ...connected, send_changes: true, unsent: 2 })
     renderPage()
 
-    expect(await screen.findByText(/Hay 2 anime cuyo último cambio/)).toBeInTheDocument()
+    expect(await screen.findByText(/Hay 2 títulos cuyo último cambio/)).toBeInTheDocument()
   })
 
   it('pide confirmación antes de desconectar', async () => {

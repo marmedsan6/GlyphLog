@@ -18,8 +18,8 @@ export function SimklCard() {
           {status.needs_reconnect
             ? 'Simkl ya no acepta el permiso que diste. Vuelve a conectar para seguir sincronizando.'
             : status.connected
-              ? 'Tu cuenta está conectada. Trae tu lista de anime o elige si envías allí tus cambios.'
-              : 'Si tienes cuenta en Simkl, puedes traer tu lista de anime y enviar allí tus cambios. Es opcional.'}
+              ? 'Tu cuenta está conectada. Trae tu lista o elige si envías allí tus cambios.'
+              : 'Si tienes cuenta en Simkl, puedes traer tu lista de anime, series y películas y enviar allí tus cambios. Es opcional.'}
         </CardDescription>
       </CardHeader>
       <CardContent>
