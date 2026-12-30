@@ -15,6 +15,11 @@ build/
 out/
 *.tsbuildinfo
 
+# ─── Zip de la extensión ───────────────────────────────────────────────────────
+# Artefacto de build: lo genera el stage `extension` de apps/web/Dockerfile y,
+# en local, `pnpm --filter glyphlog-companion-extension build` + zip.
+apps/web/public/extension/
+
 # ─── Turborepo ─────────────────────────────────────────────────────────────────
 .turbo/
 

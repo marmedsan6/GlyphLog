@@ -41,6 +41,10 @@ build/
 .turbo/
 *.tsbuildinfo
 coverage/
+# Artefactos de la extensión: se compilan dentro de la imagen
+.output/
+.wxt/
+apps/web/public/extension/
 
 # Sistema operativo
 .DS_Store
