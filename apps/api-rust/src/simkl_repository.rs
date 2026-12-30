@@ -406,6 +406,16 @@ pub(crate) struct Pending {
     pub(crate) old_status: Option<crate::entry_repository::EntryStatus>,
     pub(crate) old_progress: Option<i32>,
     pub(crate) old_rating: Option<f64>,
+    pub(crate) old_unsent: Option<bool>,
+}
+impl Pending {
+    pub(crate) fn old_state(&self) -> Option<SimklState> {
+        Some(SimklState {
+            status: self.old_status?,
+            progress: self.old_progress,
+            rating: self.old_rating,
+        })
+    }
 }
 
 pub(crate) async fn users(pool: &PgPool) -> Result<Vec<(Uuid, Uuid)>> {
@@ -422,7 +432,7 @@ pub(crate) async fn users(pool: &PgPool) -> Result<Vec<(Uuid, Uuid)>> {
 pub(crate) async fn pending(pool: &PgPool, user: Uuid) -> Result<Vec<Pending>> {
     Ok(sqlx::query_as(&format!("SELECT e.id,e.type,e.external_id,e.updated_at,e.status,
             e.current_progress::int progress,e.rating::float8 rating,
-            s.status old_status,s.progress old_progress,s.rating old_rating
+            s.status old_status,s.progress old_progress,s.rating old_rating,s.unsent old_unsent
         FROM entries e LEFT JOIN simkl_synced_entries s ON s.entry_id=e.id AND s.external_id=e.external_id
         WHERE e.user_id=$1 AND {LINKED}
           AND e.updated_at<=now()-interval '10 seconds'

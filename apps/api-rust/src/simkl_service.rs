@@ -100,6 +100,7 @@ pub(crate) struct Simkl {
     anilist: AniListClient,
     /// Series y películas: aquí se guardan con el id de Trakt.
     catalog: Arc<ExternalSearchService>,
+    lookups: Lookups,
 }
 fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
@@ -150,6 +151,7 @@ impl Simkl {
                 url: setting("ANILIST_BASE_URL", "https://graphql.anilist.co"),
             },
             catalog,
+            lookups: Lookups::default(),
         })
     }
     fn seal(&self, user: Uuid, mut data: Vec<u8>) -> Result<Vec<u8>> {

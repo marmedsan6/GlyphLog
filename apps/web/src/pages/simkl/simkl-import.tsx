@@ -298,7 +298,7 @@ function Remaining({ count }: { count: number }) {
       {count === 1
         ? 'Queda 1 serie o película por buscar en el catálogo.'
         : `Quedan ${count.toLocaleString('es-ES')} series y películas por buscar en el catálogo.`}{' '}
-      Van por partes: cuando acabes con esto, vuelve a pedir la lista.
+      Van por partes: cuando acabes con esto, espera unos minutos y vuelve a pedir la lista.
     </p>
   )
 }

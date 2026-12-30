@@ -56,15 +56,23 @@ impl Outgoing<'_> {
         found
     }
 
-    /// Episodios vistos que no están en ninguna temporada conocida.
-    fn has_unknown_episodes(&self) -> bool {
+    /// Hasta dónde se puede contar el progreso. Lo visto de una temporada que Trakt todavía no
+    /// tiene se queda pendiente: viaja cuando aparezca.
+    fn reachable(&self) -> i32 {
+        let seen = self.entry.state.progress.unwrap_or_default();
+        if self.entry.r#type != EntryType::Series {
+            return seen;
+        }
         let known: i32 = self
             .seasons
             .iter()
             .map(|season| season.episodes as i32)
             .sum();
-        self.entry.r#type == EntryType::Series
-            && self.entry.state.progress.unwrap_or_default() > known
+        seen.min(known.max(self.entry.old_progress.unwrap_or_default()))
+    }
+
+    fn has_unknown_episodes(&self) -> bool {
+        self.reachable() < self.entry.state.progress.unwrap_or_default()
     }
 
     // Sin episodios, Simkl elimina la obra completa de la biblioteca.
@@ -77,15 +85,23 @@ impl Outgoing<'_> {
     }
 }
 
-fn steps<'a>(out: &Outgoing<'a>) -> Vec<Step<'a>> {
+/// Lo que hay que enviar y cómo queda la entrada en Simkl después.
+fn steps<'a>(out: &Outgoing<'a>) -> (Vec<Step<'a>>, SimklState) {
     let e = out.entry;
     let ids = &out.ids;
     let mut actions = vec![];
-    if ids.is_null() {
-        return actions;
-    }
     let mut current = e.state;
+    if ids.is_null() {
+        return (actions, current);
+    }
     let before = e.old_progress.unwrap_or_default();
+    if out.has_unknown_episodes() {
+        current.progress = Some(out.reachable());
+        if current.status == Completed && e.old_status != Some(Completed) {
+            // Completarla marcaría en Simkl episodios que aquí no se pueden nombrar.
+            current.status = Watching;
+        }
+    }
     // Guardar también los avances parciales permite continuar en la siguiente pasada.
     let target = current.progress.unwrap_or_default();
     // Reiniciar o volver a ver una obra completada no es corregir una errata: desmarcar
@@ -171,7 +187,7 @@ fn steps<'a>(out: &Outgoing<'a>) -> Vec<Step<'a>> {
             sent: current,
         });
     }
-    actions
+    (actions, current)
 }
 
 /// Simkl responde 201 también a lo que no encuentra, y devuelve lo que se le envió.
@@ -269,14 +285,16 @@ impl Simkl {
         for out in known {
             let Some(out) = out? else { continue };
             let entry = out.entry;
-            let steps = steps(&out);
+            let (steps, state) = steps(&out);
             if out.ids.is_null() || out.has_unknown_episodes() {
                 unsent.insert(entry.id);
             }
             if steps.is_empty() {
                 // Un reinicio no se envía: se anota para no volver a compararlo en cada pasada.
-                let external = entry.external_id.as_str();
-                settled.push((entry.id, external, entry.state, unsent.contains(&entry.id)));
+                let unsent = unsent.contains(&entry.id);
+                if entry.old_unsent != Some(unsent) || entry.old_state() != Some(state) {
+                    settled.push((entry.id, entry.external_id.as_str(), state, unsent));
+                }
             }
             actions.extend(steps);
         }
@@ -392,6 +410,7 @@ fn outgoing_series(old: (EntryStatus, i32), new: (EntryStatus, i32)) -> db::Pend
         old_status: Some(old.0),
         old_progress: Some(old.1),
         old_rating: None,
+        old_unsent: Some(false),
     }
 }
 #[cfg(test)]
@@ -430,18 +449,31 @@ fn removal_always_names_episodes() {
 #[test]
 fn episodes_nobody_knows_are_never_sent_as_the_whole_series() {
     // Trakt aún no tiene la temporada: no hay episodios que nombrar.
-    let entry = outgoing_series((Watching, 5), (Watching, 7));
-    let out = known(&entry);
-    assert!(steps(&out).is_empty() && out.has_unknown_episodes());
+    for status in [Watching, Completed] {
+        let entry = outgoing_series((Watching, 5), (status, 7));
+        let out = known(&entry);
+        let (sent, state) = steps(&out);
+        assert!(sent.is_empty() && out.has_unknown_episodes());
+        assert!((state.status, state.progress) == (Watching, Some(5)));
+    }
+    // Lo que sí tiene viaja ya; el resto sigue pendiente.
+    let entry = outgoing_series((Watching, 4), (Completed, 7));
+    let (sent, state) = steps(&known(&entry));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].payload["status"], "watching");
+    assert_eq!(
+        sent[0].payload["seasons"],
+        json!([{"number":2,"episodes":[{"number":2}]}])
+    );
+    assert!((state.status, state.progress) == (Watching, Some(5)));
 
     let entry = outgoing_series((Watching, 7), (OnHold, 6));
-    let out = known(&entry);
-    let sent = steps(&out);
+    let (sent, _) = steps(&known(&entry));
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].path, "add-to-list");
 
     let entry = outgoing_series((Watching, 4), (Completed, 5));
-    let sent = steps(&known(&entry));
+    let (sent, _) = steps(&known(&entry));
     assert_eq!(sent.len(), 1);
     assert_eq!(
         sent[0].payload["seasons"],

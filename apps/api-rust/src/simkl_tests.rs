@@ -79,6 +79,7 @@ async fn fixture_with(catalog: ExternalSearchService) -> (Simkl, PgPool, Uuid, S
             url: format!("{base}/anilist"),
         },
         catalog: Arc::new(catalog),
+        lookups: Lookups::default(),
         authorize: Url::parse(&format!("{base}/authorize")).unwrap(),
         base,
         http: Client::new(),
@@ -801,4 +802,104 @@ async fn series_travel_by_season_and_movies_are_never_removed() {
     s.send_user(&p, u, grant).await.unwrap();
     assert_eq!(status(&p, u, true).await.unwrap().unsent, 2);
     assert!(db::pending(&p, u).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL desechable"]
+async fn a_title_that_could_be_two_works_is_left_for_the_person() {
+    let trakt = FakeTrakt::start().await;
+    let (s, p, u, f) = fixture_with(trakt.catalog()).await;
+    connect(&s, &p, u, &f).await;
+    let [old, new] = std::array::from_fn(|_| new_work_id());
+    on_trakt(&trakt, true, &old, "Dune", 1984);
+    on_trakt(&trakt, true, &new, "Dune", 2021);
+    let mine = screen_entry(&p, u, EntryType::Movie, "Dune", None, None).await;
+    {
+        let mut fake = f.lock().unwrap();
+        fake.activities = json!({"all":"2026-01-02T00:00:00Z"});
+        fake.items = json!({});
+        fake.shows = json!({});
+        fake.movies = json!({"movies":[
+            screen_row(&old, "Dune", 1984, "completed", 0, 0),
+            screen_row(&new, "Dune", 2021, "completed", 0, 0),
+        ]});
+    }
+    let view = serde_json::to_value(s.preview(&p, u).await.unwrap()).unwrap();
+    assert_eq!(view["skipped"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        (&view["conflicts"], &view["created"]),
+        (&json!([]), &json!([]))
+    );
+
+    // Al decir cuál es, la otra se puede añadir.
+    sqlx::query("UPDATE entries SET external_source='trakt', external_id=$2 WHERE id=$1")
+        .bind(mine)
+        .bind(&new)
+        .execute(&p)
+        .await
+        .unwrap();
+    let view = serde_json::to_value(s.preview(&p, u).await.unwrap()).unwrap();
+    assert_eq!(view["conflicts"][0]["external_id"], json!(new));
+    assert_eq!(view["created"][0]["external_id"], json!(old));
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL desechable"]
+async fn episodes_trakt_did_not_know_travel_when_it_does() {
+    use EntryStatus::*;
+    let trakt = FakeTrakt::start().await;
+    let (s, p, u, f) = fixture_with(trakt.catalog()).await;
+    let grant = connect(&s, &p, u, &f).await;
+    let id = new_work_id();
+    let publish = |seasons: &[(u64, u64)]| {
+        trakt.show(&id, "Serie", "returning series", seasons);
+        let mut item = FakeTrakt::item(&id, "Serie", 2010, "returning series");
+        item["ids"]["imdb"] = json!(format!("tt{id}"));
+        trakt.set(&format!("/shows/{id}"), item);
+    };
+    publish(&[(3, 3)]);
+    let entry = screen_entry(&p, u, EntryType::Series, "Serie", None, Some(&id)).await;
+    s.configure(&p, u, SimklSettings { send_changes: true })
+        .await
+        .unwrap();
+    f.lock().unwrap().calls.clear();
+    edit(&p, entry, Completed, 5, None).await;
+    s.send_user(&p, u, grant).await.unwrap();
+    s.send_user(&p, u, grant).await.unwrap();
+    {
+        let fake = f.lock().unwrap();
+        assert_eq!(fake.calls.len(), 1, "lo que falta no se repite");
+        assert_eq!(fake.calls[0].1["shows"][0]["status"], "watching");
+    }
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 1);
+
+    publish(&[(3, 3), (2, 2)]);
+    sqlx::query("UPDATE works SET fetched_at=now()-interval '2 days' WHERE external_id=$1")
+        .bind(&id)
+        .execute(&p)
+        .await
+        .unwrap();
+    s.send_user(&p, u, grant).await.unwrap();
+    {
+        let fake = f.lock().unwrap();
+        assert_eq!(fake.calls.len(), 2);
+        let show = &fake.calls[1].1["shows"][0];
+        assert_eq!(show["status"], "completed");
+        assert_eq!(
+            show["seasons"],
+            json!([{"number":2,"episodes":[{"number":1},{"number":2}]}])
+        );
+    }
+    assert_eq!(status(&p, u, true).await.unwrap().unsent, 0);
+    assert!(db::pending(&p, u).await.unwrap().is_empty());
+}
+
+#[test]
+fn everybody_shares_the_same_lookups() {
+    let lookups = Lookups::default();
+    let now = tokio::time::Instant::now();
+    assert_eq!(lookups.take(now, 200), 200);
+    assert_eq!(lookups.take(now, 200), 100);
+    assert_eq!(lookups.take(now, 200), 0);
+    assert_eq!(lookups.take(now + Duration::from_secs(301), 200), 200);
 }

@@ -12,10 +12,28 @@ const LISTS: [(EntryType, &str, &str); 3] = [
     (EntryType::Series, "shows", "tv_shows"),
     (EntryType::Movie, "movies", "movies"),
 ];
-/// Obras nuevas que se buscan en Trakt por vista previa. Son dos peticiones cada una, y Trakt
-/// admite mil cada cinco minutos para toda la aplicación. Las demás, en la siguiente.
-const LOOKUPS: usize = 200;
-const LOOKUP_TIME: Duration = Duration::from_secs(25);
+/// Obras que se buscan en Trakt cada cinco minutos, entre todas las personas. Son dos o tres
+/// peticiones cada una, y Trakt admite mil en ese tiempo para toda la aplicación.
+const LOOKUPS: usize = 300;
+const LOOKUP_WINDOW: Duration = Duration::from_secs(300);
+/// Hasta cuándo se busca, desde que se pide la vista previa: nginx corta al minuto.
+const LOOKUP_DEADLINE: Duration = Duration::from_secs(35);
+
+/// Búsquedas gastadas desde el principio de la ventana en curso.
+#[derive(Default)]
+pub(super) struct Lookups(std::sync::Mutex<Option<(Instant, usize)>>);
+impl Lookups {
+    /// Reserva las que queden, hasta `wanted`.
+    pub(super) fn take(&self, now: Instant, wanted: usize) -> usize {
+        let mut window = self.0.lock().expect("lock de búsquedas");
+        let (start, used) = window
+            .filter(|(start, _)| now - *start < LOOKUP_WINDOW)
+            .unwrap_or((now, 0));
+        let granted = wanted.min(LOOKUPS - used);
+        *window = Some((start, used + granted));
+        granted
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, ToSchema, sqlx::FromRow)]
 pub(crate) struct SimklState {
@@ -347,6 +365,7 @@ impl Simkl {
         &self,
         items: &[(EntryType, Value)],
         entries: &[Local],
+        deadline: Instant,
     ) -> HashMap<(EntryType, ScreenIds), ScreenWork> {
         let owned: HashMap<_, _> = entries
             .iter()
@@ -377,8 +396,7 @@ impl Simkl {
                 unknown.push(key);
             }
         }
-        unknown.truncate(LOOKUPS);
-        let deadline = Instant::now() + LOOKUP_TIME;
+        unknown.truncate(self.lookups.take(Instant::now(), unknown.len()));
         let mut lookups = stream::iter(unknown)
             .map(async |key| (self.catalog.find_screen(key.0, &key.1).await, key))
             .buffer_unordered(8);
@@ -390,6 +408,7 @@ impl Simkl {
         works
     }
     pub(crate) async fn preview(&self, pool: &PgPool, user: Uuid) -> Result<SimklPreview> {
+        let deadline = Instant::now() + LOOKUP_DEADLINE;
         let (grant, prior) = db::snapshot(pool, user).await?.ok_or(CONNECT)?;
         let mut activities = self
             .sync(pool, user, grant, "activities", None, None)
@@ -433,10 +452,12 @@ impl Simkl {
             })
             .collect();
         let anilist = self.lookup(ids, false).await;
-        let screen = self.screen_works(&items, &entries).await;
+        let screen = self.screen_works(&items, &entries, deadline).await;
         let mut preview = SimklPreview::default();
         let mut saved = Vec::new();
         let mut seen = HashSet::new();
+        // Cuántas obras de Simkl se corresponden con cada entrada.
+        let mut matches: HashMap<Uuid, (&Local, usize)> = HashMap::new();
         let mut titles: HashSet<String> = entries
             .iter()
             .filter(|e| e.r#type == EntryType::Anime)
@@ -492,19 +513,7 @@ impl Simkl {
             }
             if let Some(e) = index.matching(&c) {
                 c.seen = Some((e.id, e.state));
-                let state = c.state_in(e);
-                if differs(e.state, state) {
-                    preview.conflicts.push(SimklConflict {
-                        r#type: kind,
-                        external_id: external,
-                        entry_id: e.id,
-                        title: e.title.clone(),
-                        glyphlog: e.state,
-                        simkl: state,
-                    });
-                } else {
-                    preview.unchanged += 1;
-                }
+                matches.entry(e.id).or_insert((e, 0)).1 += 1;
             } else if kind != EntryType::Anime || c.claim_title(&mut titles) {
                 preview.created.push(c.item.clone())
             } else {
@@ -513,6 +522,35 @@ impl Simkl {
             }
             saved.push(c)
         }
+        saved.retain(|c| {
+            let Some((id, _)) = c.seen else { return true };
+            let (e, count) = matches[&id];
+            let kind = c.item.r#type;
+            if count > 1 {
+                // Dos «Dune» y aquí una sin año: no se sabe cuál es. Sin apuntar la lista como
+                // leída, vuelven a salir cuando la persona lo aclare.
+                read.retain(|(list, _)| *list != kind);
+                preview.skipped.push(SimklSkipped {
+                    title: c.item.title.clone(),
+                    reason: "Hay varias obras con ese título. Abre la tuya en GlyphLog y vincúlala a la que es.".into(),
+                });
+                return false;
+            }
+            let state = c.state_in(e);
+            if differs(e.state, state) {
+                preview.conflicts.push(SimklConflict {
+                    r#type: kind,
+                    external_id: c.item.external_id.clone(),
+                    entry_id: e.id,
+                    title: e.title.clone(),
+                    glyphlog: e.state,
+                    simkl: state,
+                });
+            } else {
+                preview.unchanged += 1;
+            }
+            true
+        });
         let lists: Vec<_> = read.iter().map(|(_, list)| list).collect();
         activities["lists"] = json!(lists);
         let nothing_to_review = preview.created.is_empty() && preview.conflicts.is_empty();
