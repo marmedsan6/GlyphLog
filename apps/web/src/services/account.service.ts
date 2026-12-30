@@ -15,8 +15,10 @@ export async function recoverAccount(data: RecoverRequest): Promise<string> {
   return response.data.recovery_code
 }
 
-export async function changePassword(data: PasswordChange): Promise<void> {
-  await apiClient.put('/users/me/password', data)
+/** Cambia la contraseña y devuelve otro código: el que hubiera deja de valer. */
+export async function changePassword(data: PasswordChange): Promise<string> {
+  const response = await apiClient.put<RecoveryCodeResponse>('/users/me/password', data)
+  return response.data.recovery_code
 }
 
 /** Genera otro código de recuperación. Solo se devuelve esta vez. */

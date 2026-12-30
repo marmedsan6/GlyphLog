@@ -112,7 +112,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `PATCH` | `/users/me` | Actualizar perfil | JWT |
 | `POST` | `/users/me/avatar` | Subir avatar | JWT |
 | `DELETE` | `/users/me/avatar` | Eliminar avatar | JWT |
-| `PUT` | `/users/me/password` | Cambiar la contraseña; cierra las demás sesiones y revoca los tokens de dispositivo (ADR-034) | JWT |
+| `PUT` | `/users/me/password` | Cambiar la contraseña y devolver otro código de recuperación; cierra las demás sesiones y revoca los tokens de dispositivo (ADR-034) | JWT |
 | `POST` | `/users/me/recovery-code` | Generar un código de recuperación nuevo; pide la contraseña actual | JWT |
 | `GET` | `/users/me/export` | Descargar los datos de la cuenta en JSON | JWT |
 | `DELETE` | `/users/me` | Borrar la cuenta con sus datos, portadas y avatar (ADR-034) | JWT |

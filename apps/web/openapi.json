@@ -4464,8 +4464,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "Contraseña cambiada; se cierran las demás sesiones y los dispositivos"
+          "200": {
+            "description": "Contraseña cambiada, con otro código de recuperación; se cierran las demás sesiones y los dispositivos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecoveryCodeResponse"
+                }
+              }
+            }
           },
           "400": {
             "description": "La contraseña actual no es correcta",

@@ -42,16 +42,21 @@ test.describe('Cuenta', () => {
     await other.close();
   });
 
-  test('cambia la contraseña sin perder esta sesión', async ({ page }) => {
+  test('cambia la contraseña sin perder esta sesión y estrena código', async ({ page }) => {
     await profilePage.changePassword(user.password, 'OtraClave456!');
 
-    await expect(page.getByText('Contraseña cambiada', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Contraseña cambiada\./)).toBeVisible();
+    await expect(page.getByTestId('recovery-code')).not.toHaveText(user.recoveryCode);
     await page.reload();
     await expect(profilePage.heading).toBeVisible();
     const oldPassword = await page.request.post(`${API_BASE_URL}/auth/login`, {
       data: { email: user.email, password: user.password },
     });
     expect(oldPassword.status()).toBe(401);
+    const oldCode = await page.request.post(`${API_BASE_URL}/auth/recover`, {
+      data: { email: user.email, recovery_code: user.recoveryCode, new_password: 'Intruso789!' },
+    });
+    expect(oldCode.status()).toBe(400);
   });
 
   test('descarga los datos de la cuenta en JSON', async ({ page }) => {

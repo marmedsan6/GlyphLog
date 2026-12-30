@@ -5389,12 +5389,14 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Contraseña cambiada; se cierran las demás sesiones y los dispositivos */
-            204: {
+            /** @description Contraseña cambiada, con otro código de recuperación; se cierran las demás sesiones y los dispositivos */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodeResponse"];
+                };
             };
             /** @description La contraseña actual no es correcta */
             400: {

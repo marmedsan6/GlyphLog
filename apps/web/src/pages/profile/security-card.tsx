@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { useToast } from '@/hooks/use-toast'
 import { useChangePassword, useRenewRecoveryCode } from '@/hooks/useAccount'
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { newPasswordError } from '@/utils/new-password'
@@ -63,12 +62,25 @@ interface PasswordFormProps {
 }
 
 function PasswordForm({ hasRecoveryCode, onClose }: PasswordFormProps) {
-  const { toast } = useToast()
   const change = useChangePassword()
+  // El texto depende de si había código al abrir, no de que ahora ya exista el nuevo.
+  const [replacesOld] = useState(hasRecoveryCode)
   const [current, setCurrent] = useState('')
   const [password, setPassword] = useState('')
   const [repeated, setRepeated] = useState('')
   const [error, setError] = useState<string | null>(null)
+
+  if (change.data) {
+    return (
+      <div className="space-y-4">
+        <p role="status" className="text-sm font-medium">
+          Contraseña cambiada. Este es tu nuevo código de recuperación
+          {replacesOld && ': el anterior ya no vale'}.
+        </p>
+        <RecoveryCode code={change.data} doneLabel="Terminar" onDone={onClose} />
+      </div>
+    )
+  }
 
   function handleSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -77,13 +89,7 @@ function PasswordForm({ hasRecoveryCode, onClose }: PasswordFormProps) {
     if (invalid) return
     change.mutate(
       { current_password: current, new_password: password },
-      {
-        onSuccess: () => {
-          toast({ title: 'Contraseña cambiada' })
-          onClose()
-        },
-        onError: (err) => setError(getSaveErrorMessage(err)),
-      }
+      { onError: (err) => setError(getSaveErrorMessage(err)) }
     )
   }
 
@@ -112,8 +118,8 @@ function PasswordForm({ hasRecoveryCode, onClose }: PasswordFormProps) {
       />
       <p className="text-xs text-muted-foreground">
         Se cerrarán tus demás sesiones y se desconectarán la extensión y los asistentes.
-        {hasRecoveryCode &&
-          ' Tu código de recuperación seguirá valiendo: si alguien ha podido verlo, genera otro.'}
+        Después te daremos un código de recuperación nuevo
+        {replacesOld && ', porque el que tienes dejará de valer'}.
       </p>
       <FormError message={error} />
       <div className="flex gap-2">
