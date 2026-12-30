@@ -1507,6 +1507,19 @@ los caminos de guardado y en sus transacciones; copiar los borrados, que destruy
 historial ajeno sin vuelta atrás; y sincronizar en temporizador contra Simkl, que
 gasta cuota y trae cambios que nadie ha pedido.
 
+**Ampliación (30 de diciembre de 2026):** ya no es solo anime. La vista previa lee
+también las listas `shows` y `movies` de Simkl, y cada obra se resuelve en Trakt
+por su id de IMDb o, si no lo trae, de TMDB, comprobando que sea del tipo pedido;
+esas dos listas solo se piden si hay `TRAKT_CLIENT_ID`. Lo demás sigue igual obra a
+obra: la vista previa no escribe nada, los choques se marcan por `entry_id` y en
+ellos manda GlyphLog. Una serie viaja con sus episodios repartidos por temporadas
+como las numera Trakt (`use_tmdb_seasons`), y una película no se borra de Simkl: al
+desmarcarla queda pendiente. Lo que Simkl no reconoce, o una serie con episodios
+que Trakt todavía no conoce, cuenta en `unsent` en vez de darse por enviado. Se
+buscan en Trakt como mucho 300 obras nuevas cada cinco minutos entre todas las
+personas, y las que falten salen al repetir la vista previa; `activities.lists` guarda qué listas se han
+leído enteras.
+
 ## ADR-032
 
 ### Web instalable y copia de la biblioteca en el dispositivo

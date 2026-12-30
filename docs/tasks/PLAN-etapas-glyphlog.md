@@ -1,6 +1,6 @@
 # Plan de etapas — GlyphLog
 
-> **Actualizado:** 29 de diciembre de 2026
+> **Actualizado:** 30 de diciembre de 2026
 > **Qué es:** hoja de ruta por etapas. Recoge lo que ya está en producción y los hitos pendientes con sus criterios de aceptación.
 > El estado del código manda sobre este documento: si uno lo contradice, avisa y se corrige.
 
@@ -14,8 +14,8 @@
 | 2. Biblioteca nueva | Colección nueva, edición directa en la ficha y tres fallos pequeños | En producción (PR 87) |
 | 3. Ficha completa | Pestañas, notas externas, episodios, relacionados y vínculo con el catálogo | En producción (PR 88) |
 | 3 bis. Conectar Simkl | Traer la lista de Simkl, enviar cambios y desconectar | En producción (PR 89 y 90) |
-| 4. Móvil | Web instalable, sesión duradera, borrar cuenta y recuperar contraseña | Pendiente |
-| 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | Pendiente |
+| 4. Móvil | Web instalable, sesión duradera, borrar cuenta y recuperar contraseña | En producción (PR 98) |
+| 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión están hechos, sin desplegar |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Pendiente (nueva) |
 | 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nueva) |
@@ -48,7 +48,7 @@ En producción. Cada persona puede conectar su cuenta, revisar su lista antes de
 
 ## Etapa 4 — Móvil
 
-Que la web se use como una app en el móvil sin pasar por ninguna tienda.
+En producción (PR 98). Que la web se use como una app en el móvil sin pasar por ninguna tienda.
 
 - Web instalable (PWA): manifiesto, iconos, pantalla completa y funcionamiento con mala cobertura.
 - La sesión no caduca a la hora: renovación silenciosa mientras la app está abierta.
@@ -60,12 +60,14 @@ Que la web se use como una app en el móvil sin pasar por ninguna tienda.
 
 ## Etapa 5 — Series y películas
 
-La más grande: hoy GlyphLog solo entiende anime, manga y videojuegos.
+En producción (PR 99). GlyphLog entiende ya series y películas, con temporadas y episodios.
 
-- Tipos nuevos en la base, la API, la web y el MCP: serie y película, con temporadas y episodios.
-- Catálogos: TMDB o IGDB según el caso; decidir cuál manda para series y para películas.
+- Tipos nuevos en la base, la API, la web, el MCP, la CLI y la extensión.
+- Catálogo de Trakt para las dos, con sus temporadas, sus fechas de emisión y sus imágenes (ADR-036).
 - Sincronización con Simkl de series y películas, con el mismo modelo de confirmación que el anime.
-- Importación desde otras fuentes y búsqueda global que las incluya.
+- Importación desde otras fuentes y búsqueda global que las incluyan.
+
+**Hecho y sin desplegar:** la sincronización con Simkl de series y películas, la importación de listas que conserva el progreso y el zip de la extensión, que se construye con la imagen de la web.
 
 **Criterio:** un usuario puede seguir una serie con temporadas, una película y un anime sin que cambie nada de lo que ya tenía.
 
@@ -123,11 +125,9 @@ Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir la
 
 ## Orden recomendado
 
-1. **Etapa 4** (Móvil): es la siguiente y no depende de nadie.
-2. **Etapa 7** (Resistencia y seguridad): antes de abrir la app a desconocidos.
-3. **Etapa 6** (Google Play): publicar con la auditoría ya hecha.
-4. **Etapa 5** (Series y películas): el bloque grande siguiente.
-5. **Etapa 8** (Donaciones): en cualquier hueco después de la 4; no bloquea nada.
+1. **Etapa 7** (Resistencia y seguridad): es la siguiente y no depende de nadie.
+2. **Etapa 6** (Google Play): publicar con la auditoría ya hecha.
+3. **Etapa 8** (Donaciones): en cualquier hueco; no bloquea nada.
 
 Se puede adelantar la 8 si apetece tenerla funcionando ya: toca solo la web y no depende de las demás.
 
