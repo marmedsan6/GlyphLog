@@ -437,7 +437,12 @@ fn compose(
                 scale: rating.scale,
                 votes: rating.votes,
             }));
-        details.pages.extend(work.pages.iter().cloned());
+        // Trakt y Simkl dan los dos la página de IMDb.
+        for page in &work.pages {
+            if !details.pages.iter().any(|known| known.name == page.name) {
+                details.pages.push(page.clone());
+            }
+        }
         // Simkl y Steam solo aportan notas y enlaces: el resto es de AniList o IGDB.
         if source != DetailSource::from(ExternalSource::for_type(kind)) {
             continue;

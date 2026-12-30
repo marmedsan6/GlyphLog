@@ -14,6 +14,9 @@ interface EpisodesTabProps {
   onRate: () => void
 }
 
+const SUMMARY =
+  'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[3px] text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden'
+
 export function EpisodesTab({ entry, details, saver, onRate }: EpisodesTabProps) {
   const current = entry.current_progress ?? 0
   const count = getEpisodeCount(entry, details)
@@ -80,8 +83,18 @@ export function EpisodesTab({ entry, details, saver, onRate }: EpisodesTabProps)
                   open={position?.season === season.number}
                   className="group"
                 >
-                  <summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold">
+                  <summary className={SUMMARY}>
+                    <ChevronRight
+                      className="h-4 w-4 transition-transform group-open:rotate-90"
+                      aria-hidden="true"
+                    />
                     Temporada {season.number}
+                    {season.episodes > 0 && (
+                      <span className="font-normal text-muted-foreground">
+                        {Math.min(season.episodes, Math.max(0, Math.floor(current) - offset))} de{' '}
+                        {season.episodes} vistos
+                      </span>
+                    )}
                   </summary>
                   {season.episodes ? (
                     renderRange([offset + 1, offset + season.episodes], offset, season.aired)
@@ -95,7 +108,7 @@ export function EpisodesTab({ entry, details, saver, onRate }: EpisodesTabProps)
             ? renderRange(ranges[0])
             : ranges.map(([from, to]) => (
                 <details key={from} open={next >= from && next <= to} className="group">
-                  <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[3px] text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                  <summary className={SUMMARY}>
                     <ChevronRight
                       className="h-4 w-4 transition-transform group-open:rotate-90"
                       aria-hidden="true"
