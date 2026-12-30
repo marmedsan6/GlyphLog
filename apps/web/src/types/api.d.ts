@@ -532,6 +532,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/external/images/{group}/{id}/{signature}/{file}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Portada o fondo de una serie o película. Las direcciones las da la API en `cover_image` y
+         *     `banner_image`; no se construyen a mano.
+         */
+        get: operations["catalog_image"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/external/search": {
         parameters: {
             query?: never;
@@ -906,11 +926,11 @@ export interface components {
         };
         /** @description Obra del catálogo que la persona ha elegido para su entrada. */
         CatalogLink: {
-            /** @description Id de AniList para anime y manga, o de IGDB para juegos. */
+            /** @description Id de AniList para anime y manga, de IGDB para juegos o de Trakt para series y películas. */
             external_id: string;
         };
         /** @enum {string} */
-        CatalogSource: "AniList" | "IGDB";
+        CatalogSource: "AniList" | "IGDB" | "Trakt";
         ChangeValue: string | number | string[];
         ChatMessage: {
             content: string;
@@ -958,6 +978,8 @@ export interface components {
             progress_total: number | null;
             progress_unit: null | components["schemas"]["ProgressUnit"];
             season: null | components["schemas"]["AnimeSeason"];
+            /** @description Como en la entrada: `null` salvo en una serie con temporadas conocidas. */
+            seasons: components["schemas"]["SeasonProgress"][] | null;
             title: string;
             type: components["schemas"]["EntryType"];
             /** Format: int32 */
@@ -987,7 +1009,7 @@ export interface components {
          * @description Fuente de un bloque de la ficha.
          * @enum {string}
          */
-        DetailSource: "anilist" | "igdb" | "simkl" | "steam";
+        DetailSource: "anilist" | "igdb" | "simkl" | "steam" | "trakt";
         DeviceListResponse: {
             devices: components["schemas"]["DeviceResponse"][];
         };
@@ -1119,11 +1141,18 @@ export interface components {
             /** Format: double */
             rating: number | null;
             release_status: null | components["schemas"]["ReleaseStatus"];
+            /**
+             * @description Temporadas de una serie del catálogo, en orden y sin especiales. `null` en los demás
+             *     tipos y en una serie sin estructura conocida.
+             */
+            seasons: components["schemas"]["SeasonProgress"][] | null;
             status: components["schemas"]["EntryStatus"];
             title: string;
             type: components["schemas"]["EntryType"];
             /** Format: date-time */
             updated_at: string;
+            /** Format: int32 */
+            year: number | null;
         };
         EntryMultipart: components["schemas"]["EntryFields"] & {
             /**
@@ -1152,6 +1181,11 @@ export interface components {
             rating: number | null;
             release_status: null | components["schemas"]["ReleaseStatus"];
             season: null | components["schemas"]["AnimeSeason"];
+            /**
+             * @description Temporadas de una serie del catálogo, en orden y sin especiales. `null` en los demás
+             *     tipos y en una serie sin estructura conocida.
+             */
+            seasons: components["schemas"]["SeasonProgress"][] | null;
             status: components["schemas"]["EntryStatus"];
             title: string;
             type: components["schemas"]["EntryType"];
@@ -1165,7 +1199,7 @@ export interface components {
         /** @enum {string} */
         EntryStatus: "watching" | "completed" | "on_hold" | "dropped" | "plan_to_watch";
         /** @enum {string} */
-        EntryType: "anime" | "manga" | "game";
+        EntryType: "anime" | "manga" | "game" | "series" | "movie";
         /**
          * @description Los números también admiten texto numérico. La temporada solo se aplica al anime.
          *     El total de episodios o capítulos debe ser entero y no puede ser menor que el progreso.
@@ -1200,10 +1234,17 @@ export interface components {
              */
             aired: number | null;
             attribution: components["schemas"]["Attribution"];
+            /**
+             * Format: int32
+             * @description Temporada anunciada después de lo que la persona ya había completado.
+             */
+            new_season: number | null;
             /** Format: date-time */
             next_airs_at: string | null;
             /** Format: int32 */
             next_number: number | null;
+            /** @description Solo series. Los números de arriba cuentan desde el primer episodio de la serie. */
+            seasons: components["schemas"]["SeasonProgress"][];
             /** Format: int32 */
             total: number | null;
         };
@@ -1243,7 +1284,7 @@ export interface components {
          * @description Catálogo del que procede el id externo de una entrada.
          * @enum {string}
          */
-        ExternalSource: "anilist" | "igdb";
+        ExternalSource: "anilist" | "igdb" | "trakt";
         ForYouItem: {
             anime: components["schemas"]["DiscoverAnimeItem"];
             reason: components["schemas"]["ForYouReason"];
@@ -1425,7 +1466,7 @@ export interface components {
             genres: string[];
             /**
              * Format: int32
-             * @description Duración de un episodio.
+             * @description Duración de un episodio o de la película.
              */
             minutes: number | null;
             /** @description Obra de la que parte, con el valor de AniList en minúsculas (`manga`, `light_novel`). */
@@ -1434,8 +1475,10 @@ export interface components {
             publishers: string[];
             /** @description Estudio de animación o desarrollador. */
             studios: string[];
-            /** @description En inglés: ninguna fuente la da en español. */
+            /** @description En el idioma de `synopsis_language`. */
             synopsis: string | null;
+            /** @description `es` en series y películas con traducción; `en` en lo demás. */
+            synopsis_language: string;
             /**
              * Format: int32
              * @description Episodios o capítulos según el catálogo. Puede no coincidir con el de la entrada.
@@ -1548,12 +1591,12 @@ export interface components {
         ProgressResetRequest: {
             /** Format: double */
             new_progress_total?: number | null;
-            /** @description anime, manga o game. Si se omite, es nulo o está vacío se conserva el tipo. */
+            /** @description anime, manga, game, series o movie. Si se omite, es nulo o está vacío se conserva el tipo. */
             new_type?: string | null;
             reason?: string | null;
         };
         /** @enum {string} */
-        ProgressUnit: "episodes" | "chapters" | "volumes" | "minutes" | "percentage" | "hours";
+        ProgressUnit: "episodes" | "chapters" | "volumes" | "minutes" | "percentage" | "hours" | "views";
         ProgressUpdateRequest: {
             /**
              * @description También se aceptan 0, 1 y las formas de texto de parse_bool.
@@ -1602,7 +1645,7 @@ export interface components {
          * @description Quién puntúa. Simkl reenvía las notas de IMDb y MyAnimeList; IGDB separa crítica y usuarios.
          * @enum {string}
          */
-        RatingProvider: "anilist" | "simkl" | "imdb" | "my_anime_list" | "igdb_critics" | "igdb_users" | "steam";
+        RatingProvider: "anilist" | "simkl" | "imdb" | "my_anime_list" | "igdb_critics" | "igdb_users" | "steam" | "trakt";
         Recommendation: {
             cover_image_url: string | null;
             external_url: string | null;
@@ -1666,7 +1709,7 @@ export interface components {
             year: number | null;
         };
         /** @enum {string} */
-        Relation: "source" | "prequel" | "sequel" | "parent" | "side_story" | "spin_off" | "adaptation" | "alternative" | "summary" | "compilation" | "expansion" | "dlc" | "remake" | "remaster" | "series" | "other";
+        Relation: "source" | "prequel" | "sequel" | "parent" | "side_story" | "spin_off" | "adaptation" | "alternative" | "summary" | "compilation" | "expansion" | "dlc" | "remake" | "remaster" | "series" | "similar" | "other";
         /** @enum {string} */
         ReleaseStatus: "finished" | "ongoing";
         /**
@@ -1674,6 +1717,21 @@ export interface components {
          * @enum {string}
          */
         SeasonPeriod: "current" | "next";
+        /** @description Una temporada anunciada sin episodios todavía llega con `episodes` a cero. */
+        SeasonProgress: {
+            /**
+             * Format: int32
+             * @description Episodios emitidos hasta ahora.
+             */
+            aired: number;
+            /**
+             * Format: int32
+             * @description Episodios de la temporada, también los anunciados sin emitir.
+             */
+            episodes: number;
+            /** Format: int32 */
+            number: number;
+        };
         SessionListResponse: {
             sessions: components["schemas"]["SessionResponse"][];
         };
@@ -1843,10 +1901,18 @@ export interface components {
         WeekPace: {
             /** Format: double */
             chapters: number;
-            /** Format: double */
+            /**
+             * Format: double
+             * @description De anime y de series.
+             */
             episodes: number;
             /** Format: double */
             hours: number;
+            /**
+             * Format: double
+             * @description Películas vistas.
+             */
+            movies: number;
             /** Format: date */
             week_start: string;
         };
@@ -4209,6 +4275,49 @@ export interface operations {
             };
             /** @description Error interno */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    catalog_image: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group: string;
+                id: string;
+                signature: string;
+                file: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            /** @description Imagen no encontrada */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description El catálogo no responde */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

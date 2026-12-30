@@ -1,4 +1,8 @@
-use crate::{error::ApiError, simkl_service::*};
+use crate::{
+    entry_repository::{EntryType, ExternalRef, ExternalSource, has_duplicate},
+    error::ApiError,
+    simkl_service::*,
+};
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::{PgConnection, PgPool};
@@ -272,13 +276,31 @@ pub(crate) async fn entries(db: &mut PgConnection, user: Uuid, lock: bool) -> Re
     .await?)
 }
 
-/// Vacío si mientras tanto apareció otra entrada con el mismo título, que es único.
+/// Vacío si mientras tanto apareció otra entrada de la misma obra, que es única.
 pub(crate) async fn create(
     db: &mut PgConnection,
     user: Uuid,
     c: &Candidate,
 ) -> Result<Option<Uuid>> {
     let i = &c.item;
+    let work = ExternalRef {
+        source: ExternalSource::AniList,
+        id: i.external_id.clone(),
+    };
+    // Una escrita a mano con el mismo título no choca en el índice de obras.
+    if has_duplicate(
+        db,
+        user,
+        None,
+        EntryType::Anime,
+        &i.title,
+        i.year,
+        Some(&work),
+    )
+    .await?
+    {
+        return Ok(None);
+    }
     Ok(sqlx::query_scalar(
         "INSERT INTO entries(id, user_id, title, type, status, current_progress, progress_unit, rating, year, cover_image, genres, season, release_status, progress_total, external_id, external_source)
           VALUES($1, $2, $3, 'anime', $4, $5::int, 'episodes', $6::float8, $7, $8, $9, $10, $11, $12::int, $13, 'anilist')

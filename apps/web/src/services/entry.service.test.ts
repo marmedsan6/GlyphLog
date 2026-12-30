@@ -29,6 +29,7 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     cover_image: null,
     genres: null,
     season: null,
+    seasons: null,
     external_source: null,
     external_id: null,
     progress_unit: null,

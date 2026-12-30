@@ -2,7 +2,7 @@ import { ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { EntrySortSelector } from '@/components/shared/entry-sort-selector'
 import { cn } from '@/lib/utils'
-import { ENTRY_STATUSES, SECTION_LABELS } from '@/utils/library-params'
+import { ENTRY_STATUSES, sectionLabel, statusesFor } from '@/utils/library-params'
 import type { EntryStatus, EntryType, SortField, SortOrder } from '@/types'
 
 const TYPE_OPTIONS: { value: EntryType | null; label: string }[] = [
@@ -10,6 +10,8 @@ const TYPE_OPTIONS: { value: EntryType | null; label: string }[] = [
   { value: 'anime', label: 'Anime' },
   { value: 'manga', label: 'Manga' },
   { value: 'game', label: 'Juego' },
+  { value: 'series', label: 'Serie' },
+  { value: 'movie', label: 'Película' },
 ]
 
 interface LibraryFiltersProps {
@@ -37,7 +39,7 @@ export function LibraryFilters({
 }: LibraryFiltersProps) {
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
-      <div className="grid grid-cols-4 gap-1.5 sm:flex" role="group" aria-label="Filtrar por tipo">
+      <div className="grid grid-cols-3 gap-1.5 sm:flex" role="group" aria-label="Filtrar por tipo">
         {TYPE_OPTIONS.map((option) => (
           <button
             key={option.label}
@@ -66,9 +68,9 @@ export function LibraryFilters({
           className="col-span-2 h-11 min-w-0 rounded-[3px] border border-border bg-card px-2 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <option value="">Todos los estados</option>
-          {ENTRY_STATUSES.map((item) => (
+          {statusesFor(type).map((item) => (
             <option key={item} value={item}>
-              {SECTION_LABELS[item]}
+              {sectionLabel(type, item)}
             </option>
           ))}
         </select>

@@ -36,7 +36,10 @@ export function getEntryTabs({ entry, details, loading, wide, requested }: TabsI
     resumen: true,
     seguimiento: !wide,
     // Una película tiene un solo episodio: no hace falta rejilla.
-    episodios: getEpisodeCount(entry, details) > 1,
+    episodios:
+      entry.type === 'series'
+        ? !!entry.seasons?.length || getEpisodeCount(entry, details) > 0
+        : getEpisodeCount(entry, details) > 1,
     duracion: details?.playtime != null,
     datos: true,
     relacionado: !!details?.related?.items.length,
@@ -45,7 +48,7 @@ export function getEntryTabs({ entry, details, loading, wide, requested }: TabsI
   const fromCatalog =
     requested === 'relacionado' ||
     (requested === 'duracion' && entry.type === 'game') ||
-    (requested === 'episodios' && entry.type === 'anime')
+    (requested === 'episodios' && (entry.type === 'anime' || entry.type === 'series'))
   const tabs = (Object.keys(LABELS) as EntryTab[])
     .filter((id) => hasContent[id] || (loading && fromCatalog && id === requested))
     .map((id) => ({ id, label: LABELS[id] }))

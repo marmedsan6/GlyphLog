@@ -18,9 +18,9 @@ roles y permisos de la API aplican exactamente igual.
 | `create_entry`    | Añade una entrada (título, tipo, estado, valoración, total de progreso…) |
 | `update_entry`    | Edita campos de una entrada                                              |
 | `delete_entry`    | Elimina una entrada                                                      |
-| `update_progress` | Registra progreso (episodios/capítulos/horas) y opcionalmente completa   |
+| `update_progress` | Registra progreso (episodios/capítulos/horas/visionados) y opcionalmente completa |
 | `stats_overview`  | Métricas del dashboard                                                   |
-| `search_catalog`  | Busca en AniList / IGDB                                           |
+| `search_catalog`  | Busca en AniList / IGDB / Trakt                                          |
 | `game_playtime`   | Horas aproximadas de un juego                                            |
 
 ## Uso local (stdio) — recomendado para un usuario

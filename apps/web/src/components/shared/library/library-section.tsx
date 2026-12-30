@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { useSectionEntries } from '@/hooks/useEntries'
 import { useEntrySaver } from '@/hooks/useEntrySaver'
 import { cn } from '@/lib/utils'
-import { SECTION_LABELS, type LibraryParams } from '@/utils/library-params'
+import { sectionLabel, type LibraryParams } from '@/utils/library-params'
 import type { EntryStatus } from '@/types'
 import { CoverGrid, CoverGridSkeleton } from './cover-grid'
 import type { Selection } from './selection'
@@ -53,7 +53,7 @@ export function LibrarySection({
             aria-hidden="true"
             className={cn('h-4 w-4 transition-transform', collapsed && '-rotate-90')}
           />
-          {SECTION_LABELS[status]}
+          {sectionLabel(filters.type, status)}
           <span className="font-sans text-sm font-normal text-muted-foreground">{count}</span>
         </button>
       </h2>

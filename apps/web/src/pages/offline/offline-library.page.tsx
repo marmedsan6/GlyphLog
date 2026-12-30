@@ -114,7 +114,7 @@ function StatusSection({ status, entries }: { status: EntryStatus; entries: Entr
           <li key={entry.id} className="flex items-start justify-between gap-4 py-3">
             <div className="min-w-0">
               <p className="break-words text-sm font-semibold">{entry.title}</p>
-              <TypeTag type={entry.type} />
+              <TypeTag type={entry.type} year={entry.year} />
             </div>
             <div className="shrink-0 text-right text-sm tabular-nums text-muted-foreground">
               {!!(entry.current_progress || entry.progress_total) && (

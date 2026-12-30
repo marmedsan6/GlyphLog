@@ -63,7 +63,13 @@ function ThemePreview({ theme }: { theme: ColorTheme }) {
       <span className="flex flex-1 flex-col gap-2 p-2">
         <span className="h-2 w-1/2 rounded-full bg-foreground" />
         <span className="grid flex-1 grid-cols-3 gap-1.5">
-          {['bg-type-anime', 'bg-type-manga', 'bg-type-game'].map((typeColor) => (
+          {[
+            'bg-type-anime',
+            'bg-type-manga',
+            'bg-type-game',
+            'bg-type-series',
+            'bg-type-movie',
+          ].map((typeColor) => (
             <span
               key={typeColor}
               className="flex flex-col justify-end gap-1 rounded-[1px] border border-border bg-card p-1"

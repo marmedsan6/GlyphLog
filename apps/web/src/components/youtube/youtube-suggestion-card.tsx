@@ -1,3 +1,4 @@
+import { TypeTag } from '@/components/shared/library/type-tag'
 /**
  * Card para mostrar una sugerencia extraída de YouTube.
  */
@@ -28,7 +29,7 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
       queryClient.invalidateQueries({ queryKey: ['entries'] })
       toast({
         title: 'Añadido a tu lista',
-        description: `${suggestion.title} se añadió como "Plan to Watch"`,
+        description: `${suggestion.title} se añadió a tus pendientes`,
       })
     },
     onError: (error) => {
@@ -62,18 +63,6 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
     }
   }
 
-  const getTypeLabel = (type: string) => {
-    switch (type) {
-      case 'anime':
-        return 'Anime'
-      case 'manga':
-        return 'Manga'
-      case 'game':
-        return 'Juego'
-      default:
-        return type
-    }
-  }
 
   const videoUrlWithTimestamp = suggestion.timestamp
     ? `${suggestion.video_url}&t=${suggestion.timestamp.replace(':', 'm')}s`
@@ -95,11 +84,11 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
 
       <CardHeader className="pr-24">
         <div className="flex items-center gap-2 mb-2">
-          <Badge variant="outline">{getTypeLabel(suggestion.type)}</Badge>
+          <TypeTag type={suggestion.type} />
           {suggestion.rating && (
-            <Badge variant="outline">
+            <span className="text-xs">
               {suggestion.rating}/10
-            </Badge>
+            </span>
           )}
         </div>
         <CardTitle className="text-xl">{suggestion.title}</CardTitle>

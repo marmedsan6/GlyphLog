@@ -341,6 +341,8 @@ function formatRecommendationsText(
     anime: 'animes',
     manga: 'mangas',
     game: 'videojuegos',
+    series: 'series',
+    movie: 'películas',
   }
   const header = `Te he recomendado estos ${recommendations.length} ${labels[type]}:`
   const lines = recommendations.map(
@@ -351,7 +353,7 @@ function formatRecommendationsText(
 
 function formatYoutubeText(suggestions: YoutubeSuggestion[]): string {
   if (suggestions.length === 0) {
-    return 'No encontré menciones de anime/manga/videojuegos en esos canales.'
+    return 'No encontré menciones de obras en esos canales.'
   }
   const header = `Estas son las ${suggestions.length} menciones que he encontrado:`
   const lines = suggestions.map((suggestion) => {

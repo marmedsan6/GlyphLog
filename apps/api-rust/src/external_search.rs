@@ -13,10 +13,12 @@ use serde_json::{Map, Value};
 
 use crate::{
     catalog_clients::{AniListClient, IgdbClient, SearchResult},
+    catalog_image::{CatalogImages, ImageSigner},
     collection::EntryUpdate,
     entry_repository::{EntryType, ReleaseLookup, ReleaseStatus},
     import_input::python_trim,
-    work::{DetailSource, Work},
+    trakt_client::TraktClient,
+    work::{DetailSource, Work, WorkKind},
     work_clients::{Fetched, SimklClient, SteamClient, Unreachable},
 };
 
@@ -31,6 +33,8 @@ pub(crate) struct ExternalSearchService {
     playtime_cache: TtlCache<GamePlaytime>,
     simkl: SimklClient,
     steam: SteamClient,
+    trakt: TraktClient,
+    pub(crate) images: CatalogImages,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -52,6 +56,7 @@ pub(crate) struct GamePlaytime {
 pub(crate) struct StoredCatalogFields {
     pub(crate) season: bool,
     pub(crate) external_ref: bool,
+    pub(crate) year: Option<i32>,
 }
 
 #[derive(Default)]
@@ -65,6 +70,12 @@ pub(crate) struct CatalogSettings {
     /// Sin él no se pregunta a Simkl y sus notas no aparecen.
     pub(crate) simkl_client_id: String,
     pub(crate) steam_url: String,
+    pub(crate) trakt_url: String,
+    /// Sin él no se buscan series ni películas. Se pueden añadir a mano.
+    pub(crate) trakt_client_id: String,
+    pub(crate) trakt_image_url: String,
+    /// Firma las direcciones de las imágenes guardadas.
+    pub(crate) image_secret: String,
 }
 
 impl ExternalSearchService {
@@ -78,10 +89,15 @@ impl ExternalSearchService {
             simkl_url: setting("SIMKL_BASE_URL", "https://api.simkl.com"),
             simkl_client_id: setting("SIMKL_CLIENT_ID", ""),
             steam_url: setting("STEAM_BASE_URL", "https://api.steampowered.com"),
+            trakt_url: setting("TRAKT_BASE_URL", "https://api.trakt.tv"),
+            trakt_client_id: setting("TRAKT_CLIENT_ID", ""),
+            trakt_image_url: setting("TRAKT_IMAGE_BASE_URL", "https://media.trakt.tv"),
+            image_secret: setting("SECRET_KEY", ""),
         })
     }
 
     pub(crate) fn new(settings: CatalogSettings) -> Self {
+        let signer = ImageSigner::new(&settings.image_secret);
         Self {
             anilist: AniListClient {
                 url: settings.anilist_url,
@@ -102,6 +118,8 @@ impl ExternalSearchService {
             steam: SteamClient {
                 base_url: settings.steam_url,
             },
+            trakt: TraktClient::new(settings.trakt_url, settings.trakt_client_id, signer.clone()),
+            images: CatalogImages::new(settings.trakt_image_url, signer),
         }
     }
 
@@ -120,20 +138,36 @@ impl ExternalSearchService {
         let mut failed = false;
         match http_client(redirect::Policy::none()) {
             Some(client) => {
-                let (anime_manga, games) = match kind {
-                    None => tokio::join!(
-                        self.anilist.search(&client, query, None),
-                        self.igdb.search(&client, query),
-                    ),
-                    Some(EntryType::Game) => {
-                        (Some(Vec::new()), self.igdb.search(&client, query).await)
+                let anilist = async {
+                    match kind {
+                        None | Some(EntryType::Anime | EntryType::Manga) => {
+                            self.anilist.search(&client, query, kind).await
+                        }
+                        Some(_) => Some(Vec::new()),
                     }
-                    Some(_) => (
-                        self.anilist.search(&client, query, kind).await,
-                        Some(Vec::new()),
-                    ),
                 };
-                for (provider, response) in [("AniList", anime_manga), ("IGDB", games)] {
+                let igdb = async {
+                    match kind {
+                        None | Some(EntryType::Game) => self.igdb.search(&client, query).await,
+                        Some(_) => Some(Vec::new()),
+                    }
+                };
+                let trakt = async {
+                    match kind {
+                        None | Some(EntryType::Series | EntryType::Movie)
+                            if self.trakt.is_configured() =>
+                        {
+                            self.trakt
+                                .search(&client, query, kind.map(WorkKind::from))
+                                .await
+                        }
+                        _ => Some(Vec::new()),
+                    }
+                };
+                let (anime_manga, games, screen) = tokio::join!(anilist, igdb, trakt);
+                for (provider, response) in
+                    [("AniList", anime_manga), ("IGDB", games), ("Trakt", screen)]
+                {
                     if let Some(items) = response {
                         results.extend(items);
                     } else {
@@ -191,8 +225,14 @@ impl ExternalSearchService {
     }
 
     /// Pide la obra a una fuente. Tras un fallo no se insiste durante un minuto.
-    pub(crate) async fn work(&self, source: DetailSource, id: &str, known: &Work) -> Fetched {
-        let key = format!("{id}::{}::work", source.as_str());
+    pub(crate) async fn work(
+        &self,
+        source: DetailSource,
+        kind: EntryType,
+        id: &str,
+        known: &Work,
+    ) -> Fetched {
+        let key = format!("{id}::{}::work", source.storage(kind));
         if self.failures.get(&key).is_some() {
             return Err(Unreachable);
         }
@@ -201,7 +241,22 @@ impl ExternalSearchService {
             DetailSource::AniList => self.anilist.work(&client, id).await,
             DetailSource::Igdb if !self.igdb.has_credentials() => Err(Unreachable),
             DetailSource::Igdb => self.igdb.work(&client, id, known).await,
-            DetailSource::Simkl => self.simkl.anime(&client, id, known.simkl_id).await,
+            DetailSource::Simkl => {
+                let lookup = match kind {
+                    EntryType::Series | EntryType::Movie => known.imdb_id.as_deref(),
+                    _ => Some(id),
+                };
+                match lookup {
+                    Some(lookup) => {
+                        self.simkl
+                            .work(&client, kind.into(), lookup, known.simkl_id)
+                            .await
+                    }
+                    None => Ok(Work::default()),
+                }
+            }
+            DetailSource::Trakt if !self.trakt.is_configured() => Err(Unreachable),
+            DetailSource::Trakt => self.trakt.work(&client, kind.into(), id).await,
             DetailSource::Steam => match known.steam_id {
                 Some(app) => self.steam.reviews(&client, app).await,
                 None => Ok(Work::default()),
@@ -221,7 +276,7 @@ impl ExternalSearchService {
         include_cover: bool,
         stored: StoredCatalogFields,
     ) -> Option<EntryUpdate> {
-        let result = self.exact_match(title, kind).await?;
+        let result = self.exact_match(title, kind, stored.year).await?;
         let external_ref = result.external_ref();
         let mut fields = Map::new();
         if !result.genres.is_empty() {
@@ -251,13 +306,29 @@ impl ExternalSearchService {
         changes_something.then_some(update)
     }
 
-    pub(crate) async fn exact_match(&self, title: &str, kind: EntryType) -> Option<SearchResult> {
+    /// En series y películas el título no basta: hay varias «Dune». Se compara también el año
+    /// y, sin él, solo vale una coincidencia única.
+    pub(crate) async fn exact_match(
+        &self,
+        title: &str,
+        kind: EntryType,
+        year: Option<i32>,
+    ) -> Option<SearchResult> {
         let title_key = title.to_lowercase();
-        self.search(title, Some(kind))
+        let mut matches = self
+            .search(title, Some(kind))
             .await
             .results
             .into_iter()
-            .find(|item| item.entry_type == kind && item.title.to_lowercase() == title_key)
+            .filter(|item| item.entry_type == kind && item.title.to_lowercase() == title_key);
+        if !matches!(kind, EntryType::Series | EntryType::Movie) {
+            return matches.next();
+        }
+        if let Some(year) = year {
+            return matches.find(|item| item.year == Some(year.into()));
+        }
+        let found = matches.next();
+        found.filter(|_| matches.next().is_none())
     }
 }
 
@@ -273,7 +344,7 @@ fn http_client(redirect: redirect::Policy) -> Option<Client> {
         .ok()
 }
 
-struct TtlCache<T> {
+pub(crate) struct TtlCache<T> {
     state: Mutex<CacheState<T>>,
     capacity: usize,
     ttl: Duration,
@@ -291,7 +362,7 @@ struct Cached<T> {
 }
 
 impl<T: Clone> TtlCache<T> {
-    fn new(capacity: usize, ttl: Duration) -> Self {
+    pub(crate) fn new(capacity: usize, ttl: Duration) -> Self {
         Self {
             state: Mutex::new(CacheState {
                 items: HashMap::new(),
@@ -302,7 +373,7 @@ impl<T: Clone> TtlCache<T> {
         }
     }
 
-    fn get(&self, key: &str) -> Option<T> {
+    pub(crate) fn get(&self, key: &str) -> Option<T> {
         let mut state = self.state.lock().expect("lock de caché externa");
         state.access += 1;
         let access = state.access;
@@ -315,7 +386,7 @@ impl<T: Clone> TtlCache<T> {
         Some(item.value.clone())
     }
 
-    fn insert(&self, key: String, value: T) {
+    pub(crate) fn insert(&self, key: String, value: T) {
         let mut state = self.state.lock().expect("lock de caché externa");
         let now = Instant::now();
         state.items.retain(|_, item| item.expires > now);
@@ -432,6 +503,7 @@ mod tests {
         let stored = StoredCatalogFields {
             season: true,
             external_ref: true,
+            year: None,
         };
 
         let update = service

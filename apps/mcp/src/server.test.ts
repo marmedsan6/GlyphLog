@@ -200,4 +200,44 @@ describe("servidor MCP de GlyphLog", () => {
     expect(asResult(result).isError).toBe(true);
     expect(calls).toHaveLength(0);
   });
+
+  it("list_entries y search_catalog aceptan series y movie", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({
+      status: 200,
+      body: { entries: [], total: 0, page: 1, limit: 15, total_pages: 0, results: [] },
+    }));
+    const client = await setup(fetchImpl);
+    const listed = await client.callTool({
+      name: "list_entries",
+      arguments: { type: "movie" },
+    });
+    expect(asResult(listed).isError).toBeFalsy();
+    expect(calls[0].url).toBe("http://api.test:8001/api/v1/entries/?type=movie");
+
+    const searched = await client.callTool({
+      name: "search_catalog",
+      arguments: { query: "severance", type: "series" },
+    });
+    expect(asResult(searched).isError).toBeFalsy();
+    expect(calls[1].url).toBe(
+      "http://api.test:8001/api/v1/external/search?q=severance&type=series",
+    );
+  });
+
+  it("un tipo o una unidad desconocidos no rompen la salida", async () => {
+    const { fetchImpl } = fakeFetch(() => ({
+      status: 200,
+      body: { id: "e1", type: "kdrama", progress_unit: "temporadas" },
+    }));
+    const client = await setup(fetchImpl);
+    const result = await client.callTool({
+      name: "get_entry",
+      arguments: { id: "e1" },
+    });
+    expect(asResult(result).isError).toBeFalsy();
+    expect(JSON.parse(textOf(result))).toMatchObject({
+      type: "kdrama",
+      progress_unit: "temporadas",
+    });
+  });
 });

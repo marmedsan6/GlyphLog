@@ -142,6 +142,10 @@ El estado del catálogo viene de `useEntryDetails` (`GET /entries/{id}/details`)
 
 Las pestañas usan `components/shared/tabs.tsx`, con el patrón de teclado de la WAI (`Tabs`, role `tablist`). `useMediaQuery` decide móvil o escritorio y `useNow` alimenta las cuentas atrás.
 
+### Series y películas
+
+`entry.seasons` trae las temporadas de la serie con sus episodios y los emitidos, y `utils/series-progress.ts` convierte el único número del progreso en «T2, ep. 3 de 10» y en la etiqueta de cada episodio. La rejilla de `episodes-tab.tsx` se pinta por temporadas; una película no la lleva, porque su total es 1. Si el catálogo anuncia una temporada nueva de una serie completada, `summary-tab.tsx` avisa de ella y el estado no cambia. Los estados de una película son «Planeo ver», «Vista» y «Abandonada» (`utils/entry-labels.ts`). Las portadas y los fondos de Trakt llegan por la ruta firmada de la API (ADR-036), así que la web los pinta como cualquier otra portada.
+
 ---
 
 ## Conexión con Simkl

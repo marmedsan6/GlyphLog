@@ -65,7 +65,7 @@ export function relatedToEntry(item: RelatedItem): EntryCreate {
     status: 'plan_to_watch',
     ...optionalYear(item.year),
     ...optionalCover(item.cover_image),
-    ...optionalTotal(item.progress_total),
+    ...(item.external_source === 'trakt' ? {} : optionalTotal(item.progress_total)),
     ...(item.season ? { season: item.season } : {}),
     external_source: item.external_source,
     external_id: item.external_id,

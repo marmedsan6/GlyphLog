@@ -39,6 +39,15 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
   sesión al cargar y todas las páginas protegidas acaban en `/login`.
 - `auth-helper.ts` registra el usuario por API y deja la cookie en el contexto:
   el test no inyecta ningún token, la app pide el suyo al arrancar.
+- Series y películas necesitan un Trakt al que preguntar. `fake-trakt.mjs` lo
+  imita, y sus pruebas (`collection/series-movies.spec.ts`) se saltan solas sin
+  `E2E_FAKE_TRAKT=1`:
+  `sudo -n docker run -d --name fake-trakt --network <red de la API> -v "$PWD/apps/e2e/fake-trakt.mjs:/fake.mjs:ro" node:22-alpine node /fake.mjs`.
+  La API tiene que arrancar con cualquier `TRAKT_CLIENT_ID`,
+  `TRAKT_BASE_URL=http://fake-trakt:18999` y `TRAKT_IMAGE_BASE_URL=http://fake-trakt:18999/img`.
+- El fichero va montado de solo lectura: tras tocarlo, `sudo -n docker restart
+  fake-trakt`. La API guarda las obras un día y las búsquedas una hora,
+  así que al cambiar los datos del Trakt falso hay que estrenar ids y títulos.
 
 ## Comandos
 

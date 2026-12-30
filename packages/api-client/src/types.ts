@@ -1,7 +1,10 @@
 // Contratos JSON de la API REST de GlyphLog (apps/api-rust), en snake_case tal
 // como los serializa el backend.
 
-export type EntryType = "anime" | "manga" | "game";
+export type EntryType = "anime" | "manga" | "game" | "series" | "movie";
+
+/** Catálogo del que procede el id externo de una entrada. */
+export type ExternalSource = "anilist" | "igdb" | "trakt";
 
 export type EntryStatus =
   | "watching"
@@ -16,10 +19,21 @@ export type ProgressUnit =
   | "volumes"
   | "minutes"
   | "percentage"
-  | "hours";
+  | "hours"
+  | "views";
 
 export type SortField = "created_at" | "title" | "rating";
 export type SortOrder = "asc" | "desc";
+
+/**
+ * Temporada de una serie del catálogo, en orden y sin especiales.
+ * `episodes` incluye los anunciados sin emitir; `aired` son los ya emitidos.
+ */
+export interface SeasonProgress {
+  number: number;
+  episodes: number;
+  aired: number;
+}
 
 export interface EntryListItem {
   id: string;
@@ -32,6 +46,12 @@ export interface EntryListItem {
   progress_unit: ProgressUnit | null;
   progress_total: number | null;
   current_progress: number | null;
+  /**
+   * Temporadas de una serie del catálogo, en orden y sin especiales. `null` en
+   * los demás tipos y en una serie sin estructura conocida. Opcional para que
+   * una API anterior a las series siga encajando.
+   */
+  seasons?: SeasonProgress[] | null;
   created_at: string;
 }
 
@@ -39,6 +59,7 @@ export interface Entry extends EntryListItem {
   user_id: string;
   year: number | null;
   notes: string | null;
+  external_source?: ExternalSource | null;
   has_history: boolean;
   updated_at: string;
 }

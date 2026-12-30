@@ -3,7 +3,8 @@
 //! Cada fuente rellena solo lo que sabe. Lo que falta queda vacío y su bloque no aparece.
 
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
+use sqlx::types::Json;
 
 use crate::entry_repository::{EntryType, ExternalSource, Season};
 
@@ -15,6 +16,7 @@ pub(crate) enum DetailSource {
     Igdb,
     Simkl,
     Steam,
+    Trakt,
 }
 
 impl DetailSource {
@@ -24,6 +26,19 @@ impl DetailSource {
             Self::Igdb => "igdb",
             Self::Simkl => "simkl",
             Self::Steam => "steam",
+            Self::Trakt => "trakt",
+        }
+    }
+
+    /// Origen con el que se guarda en `works`. Trakt numera series y películas por separado, y
+    /// las notas de Simkl van con el id de la entrada: sin esto se pisarían unas a otras.
+    pub(crate) fn storage(self, kind: EntryType) -> &'static str {
+        match (self, kind) {
+            (Self::Trakt, EntryType::Movie) => "trakt_film",
+            (Self::Trakt, _) => "trakt_show",
+            (Self::Simkl, EntryType::Movie) => "simkl_film",
+            (Self::Simkl, EntryType::Series) => "simkl_show",
+            _ => self.as_str(),
         }
     }
 }
@@ -33,6 +48,7 @@ impl From<ExternalSource> for DetailSource {
         match source {
             ExternalSource::AniList => Self::AniList,
             ExternalSource::Igdb => Self::Igdb,
+            ExternalSource::Trakt => Self::Trakt,
         }
     }
 }
@@ -49,6 +65,7 @@ pub(crate) enum RatingProvider {
     IgdbCritics,
     IgdbUsers,
     Steam,
+    Trakt,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -101,6 +118,8 @@ pub(crate) enum Relation {
     Remake,
     Remaster,
     Series,
+    /// Se parece, sin ser de la misma saga.
+    Similar,
     Other,
 }
 
@@ -125,6 +144,8 @@ pub(crate) enum WorkKind {
     Anime,
     Manga,
     Game,
+    Series,
+    Movie,
 }
 
 impl From<WorkKind> for EntryType {
@@ -133,8 +154,65 @@ impl From<WorkKind> for EntryType {
             WorkKind::Anime => Self::Anime,
             WorkKind::Manga => Self::Manga,
             WorkKind::Game => Self::Game,
+            WorkKind::Series => Self::Series,
+            WorkKind::Movie => Self::Movie,
         }
     }
+}
+
+/// Temporada tal como se guarda. `pending` son las fechas de los episodios que aún no se
+/// habían emitido al descargarla: así lo emitido se sabe siempre al día sin volver a preguntar.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub(crate) struct WorkSeason {
+    pub(crate) number: u32,
+    pub(crate) episodes: u32,
+    pub(crate) pending: Vec<Option<DateTime<Utc>>>,
+}
+
+/// Una temporada anunciada sin episodios todavía llega con `episodes` a cero.
+#[derive(utoipa::ToSchema, Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SeasonProgress {
+    pub(crate) number: u32,
+    /// Episodios de la temporada, también los anunciados sin emitir.
+    pub(crate) episodes: u32,
+    /// Episodios emitidos hasta ahora.
+    pub(crate) aired: u32,
+}
+
+impl WorkSeason {
+    pub(crate) fn at(&self, now: DateTime<Utc>) -> SeasonProgress {
+        let waiting = self
+            .pending
+            .iter()
+            .filter(|airs_at| airs_at.is_none_or(|airs_at| airs_at > now))
+            .count();
+        SeasonProgress {
+            number: self.number,
+            episodes: self.episodes,
+            aired: self.episodes.saturating_sub(waiting as u32),
+        }
+    }
+}
+
+/// Episodios emitidos de toda la serie.
+pub(crate) fn aired_episodes(seasons: &[WorkSeason], now: DateTime<Utc>) -> u32 {
+    seasons.iter().map(|season| season.at(now).aired).sum()
+}
+
+pub(crate) fn serialize_seasons<S: Serializer>(
+    seasons: &Option<Json<Vec<WorkSeason>>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let now = Utc::now();
+    seasons
+        .as_ref()
+        .map(|seasons| {
+            seasons
+                .iter()
+                .map(|season| season.at(now))
+                .collect::<Vec<_>>()
+        })
+        .serialize(serializer)
 }
 
 /// Horas, con decimales, según lo a fondo que se juegue.
@@ -164,6 +242,7 @@ pub(crate) struct Work {
     pub(crate) cover_image: Option<String>,
     pub(crate) banner_image: Option<String>,
     pub(crate) synopsis: Option<String>,
+    pub(crate) synopsis_in_spanish: bool,
     pub(crate) genres: Vec<String>,
     pub(crate) year: Option<i32>,
     pub(crate) season: Option<String>,
@@ -188,6 +267,10 @@ pub(crate) struct Work {
     /// Páginas de la misma obra en otras webs cuya nota no se puede copiar.
     pub(crate) pages: Vec<Link>,
     pub(crate) simkl_id: Option<u64>,
+    /// Lo usa Simkl para encontrar una serie o una película.
+    pub(crate) imdb_id: Option<String>,
+    /// Solo series: sin especiales y en orden.
+    pub(crate) seasons: Vec<WorkSeason>,
     pub(crate) steam_id: Option<u64>,
 }
 

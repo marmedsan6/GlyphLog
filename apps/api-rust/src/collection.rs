@@ -18,15 +18,15 @@ use crate::{
     progress::ProgressUnit,
 };
 
-const ENTRY_TYPES: &str = "Input should be 'anime', 'manga' or 'game'";
+const ENTRY_TYPES: &str = "Input should be 'anime', 'manga', 'game', 'series' or 'movie'";
 const ENTRY_STATUSES: &str =
     "Input should be 'watching', 'completed', 'on_hold', 'dropped' or 'plan_to_watch'";
-const PROGRESS_UNITS: &str =
-    "Input should be 'episodes', 'chapters', 'volumes', 'minutes', 'percentage' or 'hours'";
+const PROGRESS_UNITS: &str = "Input should be 'episodes', 'chapters', 'volumes', 'minutes', 'percentage', 'hours' or 'views'";
 const SEASONS: &str = "Input should be 'winter', 'spring', 'summer' or 'fall'";
 const SEASON_ONLY_ANIME: &str = "La temporada solo se puede indicar en anime";
-const EXTERNAL_SOURCES: &str = "Input should be 'anilist' or 'igdb'";
+const EXTERNAL_SOURCES: &str = "Input should be 'anilist', 'igdb' or 'trakt'";
 const EXTERNAL_ID_MAX_LENGTH: usize = 32;
+pub(crate) const MOVIE_STATUS: &str = "Una película solo puede estar pendiente, vista o abandonada";
 pub(crate) const PROGRESS_LIMIT: &str =
     "El progreso actual no puede ser mayor que el total de progreso";
 
@@ -404,9 +404,38 @@ impl EntryUpdate {
             }
             self.season = Some(None);
         }
-        if stored_source.is_some_and(|source| source != ExternalSource::for_type(kind)) {
+        // Trakt numera series y películas por separado: el mismo id es otra obra.
+        let renumbered = kind != stored_type && stored_source == Some(ExternalSource::Trakt);
+        if renumbered
+            || stored_source.is_some_and(|source| source != ExternalSource::for_type(kind))
+        {
             self.external_ref = Some(None);
         }
+        Ok(())
+    }
+
+    /// Una película está pendiente, vista o abandonada, y su progreso es 0 o 1. Quien cambia
+    /// el estado cambia también el progreso, y al revés; si llegan los dos, manda el estado.
+    pub(crate) fn apply_movie_rules(
+        &mut self,
+        stored: EntryStatus,
+        stored_progress: Option<Decimal>,
+    ) -> Result<(), ApiError> {
+        let requested = self.current_progress.flatten();
+        let status = match (self.status, requested) {
+            (Some(status), _) => status,
+            (None, Some(value)) if !value.is_zero() => EntryStatus::Completed,
+            (None, Some(_)) if stored == EntryStatus::Completed => EntryStatus::PlanToWatch,
+            _ => stored,
+        };
+        if !EntryType::Movie.allows(status) {
+            return Err(ApiError::Invalid(MOVIE_STATUS.into()));
+        }
+        self.status = Some(status);
+        self.progress_total = Some(Some(Decimal::ONE));
+        let seen = status == EntryStatus::Completed;
+        let was_seen = stored_progress == Some(Decimal::ONE);
+        self.current_progress = (seen != was_seen).then(|| Some(Decimal::from(u8::from(seen))));
         Ok(())
     }
 
@@ -441,7 +470,12 @@ fn parse_external_source(value: &str) -> Result<ExternalSource, String> {
 
 pub(crate) fn parse_external_id(value: String) -> Result<String, String> {
     if value.len() <= EXTERNAL_ID_MAX_LENGTH && value.bytes().all(|byte| byte.is_ascii_digit()) {
-        Ok(value)
+        // «01388» es la obra 1388: sin los ceros no se cuela dos veces.
+        let canonical = value.trim_start_matches('0');
+        Ok(match canonical {
+            "" if !value.is_empty() => "0".into(),
+            _ => canonical.into(),
+        })
     } else {
         Err("Value error, external_id no es válido".into())
     }
@@ -772,6 +806,7 @@ fn parse_unit(value: &str) -> Option<ProgressUnit> {
         "minutes" => Some(ProgressUnit::Minutes),
         "percentage" => Some(ProgressUnit::Percentage),
         "hours" => Some(ProgressUnit::Hours),
+        "views" => Some(ProgressUnit::Views),
         _ => None,
     }
 }
@@ -784,6 +819,7 @@ pub(crate) fn unit_label(unit: ProgressUnit) -> &'static str {
         ProgressUnit::Minutes => "minutes",
         ProgressUnit::Percentage => "percentage",
         ProgressUnit::Hours => "hours",
+        ProgressUnit::Views => "views",
     }
 }
 
@@ -911,7 +947,7 @@ mod tests {
                     ("external_source", "mal"),
                     ("external_id", "1"),
                 ],
-                "Input should be 'anilist' or 'igdb'",
+                "Input should be 'anilist', 'igdb' or 'trakt'",
             ),
             (
                 vec![

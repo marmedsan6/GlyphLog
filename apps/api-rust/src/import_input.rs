@@ -104,7 +104,7 @@ pub(crate) fn execute_request(value: Value) -> Result<Vec<ParsedEntry>, String> 
 #[schema(as = ParsedEntryOutput)]
 pub(crate) struct ParsedEntry {
     pub(crate) title: String,
-    r#type: EntryType,
+    pub(crate) r#type: EntryType,
     status: EntryStatus,
     #[schema(required, minimum = 1, maximum = 10)]
     rating: Option<i32>,
@@ -113,7 +113,7 @@ pub(crate) struct ParsedEntry {
     #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?(E[+-][0-9]+)?$")]
     progress_total: Option<String>,
     #[schema(required, minimum = 1900, maximum = 2100)]
-    year: Option<i32>,
+    pub(crate) year: Option<i32>,
     #[schema(required, max_length = 1000)]
     notes: Option<String>,
     #[schema(minimum = 0, maximum = 1)]
@@ -129,10 +129,9 @@ impl ParsedEntry {
         let title = collect(required(fields, "title", string), &mut errors);
         let entry_type = collect(
             required(fields, "type", |value| {
-                value
-                    .as_str()
-                    .and_then(EntryType::parse)
-                    .ok_or_else(|| "Input should be 'anime', 'manga' or 'game'".into())
+                value.as_str().and_then(EntryType::parse).ok_or_else(|| {
+                    "Input should be 'anime', 'manga', 'game', 'series' or 'movie'".into()
+                })
             }),
             &mut errors,
         );
@@ -190,10 +189,16 @@ impl ParsedEntry {
     pub(crate) fn to_entry_create(&self) -> Result<EntryCreate, String> {
         let title = python_trim(&self.title);
         let progress_unit = self.r#type.fixed_unit();
-        let progress_total = self
-            .progress_total
-            .as_ref()
-            .and_then(|total| total.parse::<f64>().ok());
+        let movie = self.r#type == EntryType::Movie;
+        // Una película se ve de una vez: ni tiene total propio ni se queda a medias.
+        let progress_total = match &self.progress_total {
+            _ if movie => Some(1.0),
+            total => total.as_ref().and_then(|total| total.parse::<f64>().ok()),
+        };
+        let status = match self.status {
+            status if self.r#type.allows(status) => status,
+            _ => EntryStatus::PlanToWatch,
+        };
         let mut errors = Vec::new();
         if title.is_empty() || title.chars().count() > 500 {
             let reason = if title.is_empty() {
@@ -221,7 +226,7 @@ impl ParsedEntry {
             let unit = match progress_unit {
                 ProgressUnit::Episodes => "episodes",
                 ProgressUnit::Chapters => "chapters",
-                _ => unreachable!("la unidad de importación se deriva del tipo"),
+                _ => "views",
             };
             // Pydantic muestra 25 caracteres iniciales y 24 finales del diccionario.
             // Las claves intermedias no llegan al mensaje devuelto por FastAPI.
@@ -248,7 +253,7 @@ impl ParsedEntry {
         Ok(EntryCreate {
             title: title.into(),
             entry_type: self.r#type,
-            status: self.status,
+            status,
             rating: self.rating.map(f64::from),
             year: self.year,
             notes: self.notes.as_deref().map(python_trim).map(str::to_owned),

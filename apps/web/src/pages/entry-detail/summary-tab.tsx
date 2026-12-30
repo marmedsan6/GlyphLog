@@ -58,7 +58,7 @@ function Ratings({ entry, details }: { entry: EntryResponse; details: EntryDetai
 
 function Watch({ entry, details }: SummaryTabProps) {
   const watch = details?.watch
-  if (entry.type === 'manga' || (!watch && entry.type !== 'anime')) return null
+  if (entry.type === 'manga' || (!watch && entry.type === 'game')) return null
 
   return (
     <DetailBlock
@@ -71,7 +71,7 @@ function Watch({ entry, details }: SummaryTabProps) {
             {link.name}
           </OutLink>
         ))}
-        {entry.type === 'anime' && (
+        {entry.type !== 'game' && (
           <OutLink href={getJustWatchUrl(entry.title)}>Buscar en JustWatch</OutLink>
         )}
         {watch?.trailer_url && <OutLink href={watch.trailer_url}>Ver tráiler</OutLink>}
@@ -93,16 +93,19 @@ export function SummaryTab({ entry, details }: SummaryTabProps) {
           className="h-28 w-full rounded-[4px] bg-muted object-cover md:h-44"
         />
       )}
+      {details?.episodes?.new_season != null && <p>Hay temporada {details.episodes.new_season}</p>}
       <NextEpisode episodes={details?.episodes ?? null} />
       {details && (details.ratings.length > 0 || details.pages.length > 0) && (
         <Ratings entry={entry} details={details} />
       )}
       {overview?.synopsis && (
         <DetailBlock title="Sinopsis" attribution={overview.attribution}>
-          <p className="text-[13px] text-muted-foreground">
-            En inglés: el catálogo no la tiene en español.
-          </p>
-          <div lang="en" className="max-w-[68ch] space-y-3 break-words">
+          {overview.synopsis_language !== 'es' && (
+            <p className="text-[13px] text-muted-foreground">
+              En inglés: el catálogo no la tiene en español.
+            </p>
+          )}
+          <div lang={overview.synopsis_language} className="max-w-[68ch] space-y-3 break-words">
             {overview.synopsis.split(/\n{2,}/).map((paragraph, index) => (
               <p key={index}>{paragraph}</p>
             ))}

@@ -13,6 +13,7 @@ use crate::{
     details_service::{self, CatalogLink},
     error::ApiError,
     external_search::{CatalogSettings, ExternalSearchService},
+    support_tests::new_work_id,
 };
 
 /// AniList falso: cuenta las llamadas y permite cambiar el estado y el número de episodios.
@@ -75,11 +76,6 @@ impl FakeAniList {
 
 fn verifier() -> JwtVerifier {
     JwtVerifier::new(KEY, Algorithm::HS256)
-}
-
-/// La base se comparte entre pruebas: cada una usa una obra distinta.
-fn new_work_id() -> String {
-    (Uuid::new_v4().as_u128() % 2_000_000_000).to_string()
 }
 
 async fn anime(api: &Api, user: &Session, title: &str, external: Option<&str>) -> Uuid {
@@ -231,9 +227,9 @@ async fn an_outage_shows_what_was_saved_or_leaves_the_blocks_out() {
 async fn a_catalog_total_grows_alone_and_a_personal_one_stays() {
     let api = Api::start().await;
     let (anilist, work) = (FakeAniList::start().await, new_work_id());
-    let user = api.session().await;
+    let (user, other) = (api.session().await, api.session().await);
     let entry = anime(&api, &user, "Del catálogo", Some(&work)).await;
-    let personal = anime(&api, &user, "Escrito a mano", Some(&work)).await;
+    let personal = anime(&api, &other, "Escrito a mano", Some(&work)).await;
     sqlx::query("UPDATE entries SET progress_total = 24 WHERE id = $1")
         .bind(personal)
         .execute(&api.db)

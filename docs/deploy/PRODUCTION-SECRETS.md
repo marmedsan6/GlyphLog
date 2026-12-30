@@ -105,6 +105,36 @@ En un despliegue manual basta con escribirlas en `.env.production`. El workflow
 de Simkl aún no están: antes de usarlo hay que añadirlas o la conexión quedará
 desactivada.
 
+## Trakt
+
+El catálogo de series y películas es opcional y necesita una sola variable:
+
+```text
+TRAKT_CLIENT_ID
+```
+
+Se copia del panel de la aplicación de Trakt. No hay secreto ni inicio de sesión:
+la API manda ese identificador en cada petición y nada más. `TRAKT_BASE_URL` y
+`TRAKT_IMAGE_BASE_URL` solo hacen falta para apuntar a otro host, por ejemplo en
+pruebas.
+
+Las aplicaciones de Trakt nacen en modo desarrollo. Antes de abrir el catálogo al
+público hay que pedir el acceso de producción de solo lectura. Trakt borra las
+claves que pasan 30 días sin usarse.
+
+Sin `TRAKT_CLIENT_ID` no se buscan series ni películas, pero se pueden añadir a
+mano y el resto de la aplicación funciona igual.
+
+Trakt prohíbe enlazar sus imágenes. La API las descarga y las guarda en
+`uploads/catalog`, dentro del volumen `uploads`; se sirven firmadas por
+`/api/v1/external/images/…`, así que no dependen del dominio de Trakt. Al retirar
+la fuente (`--purge-source trakt`) esas imágenes se borran a mano: ocupan sitio y
+el comando no las toca.
+
+En un despliegue manual, `TRAKT_CLIENT_ID` va en `.env.production`, que es el
+`env_file` del contenedor `api`. El workflow `deploy-production.yml` todavía no la
+mapea: si se despliega con él, hay que añadirla o el catálogo quedará apagado.
+
 ## SSH confiable
 
 `PROD_SSH_KNOWN_HOSTS` debe contener la salida verificada de `ssh-keyscan` para

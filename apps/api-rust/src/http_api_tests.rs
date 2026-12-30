@@ -23,6 +23,9 @@ mod entries;
 #[path = "http_details_tests.rs"]
 mod details;
 
+#[path = "http_screen_tests.rs"]
+mod screen;
+
 #[path = "http_account_tests.rs"]
 mod account;
 

@@ -49,7 +49,7 @@ export function YoutubeDiscoveryPage() {
           </h1>
         </div>
         <p className="mt-2 text-muted-foreground">
-          Analiza tus canales favoritos de anime/manga/gaming y descubre nuevo contenido
+          Analiza tus canales favoritos y descubre nuevo contenido
           recomendado por los creadores que sigues.
         </p>
       </div>
@@ -129,7 +129,7 @@ export function YoutubeDiscoveryPage() {
                   <Youtube className="h-16 w-16 mx-auto text-muted-foreground mb-4" />
                   <h3 className="text-lg font-semibold mb-2">No se encontraron sugerencias</h3>
                   <p className="text-muted-foreground max-w-md mx-auto">
-                    No se encontraron menciones de anime/manga/juegos en los vídeos analizados.
+                    No se encontraron menciones de obras en los vídeos analizados.
                     Intenta con otros canales.
                   </p>
                 </div>

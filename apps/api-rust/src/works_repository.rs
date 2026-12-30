@@ -5,8 +5,8 @@ use sqlx::{PgConnection, PgPool, types::Json};
 use uuid::Uuid;
 
 use crate::{
-    entry_repository::{EntryStatus, EntryType, ExternalSource},
-    work::{DetailSource, Work},
+    entry_repository::{EntryStatus, EntryType, ExternalSource, ReleaseStatus},
+    work::{Airing, DetailSource, Work, WorkKind, aired_episodes},
 };
 
 pub(crate) struct StoredWork {
@@ -17,11 +17,12 @@ pub(crate) struct StoredWork {
 pub(crate) async fn find(
     db: &PgPool,
     source: DetailSource,
+    kind: EntryType,
     external_id: &str,
 ) -> sqlx::Result<Option<StoredWork>> {
     let row: Option<(serde_json::Value, DateTime<Utc>)> =
         sqlx::query_as("SELECT data, fetched_at FROM works WHERE source = $1 AND external_id = $2")
-            .bind(source.as_str())
+            .bind(source.storage(kind))
             .bind(external_id)
             .fetch_optional(db)
             .await?;
@@ -32,34 +33,42 @@ pub(crate) async fn find(
     }))
 }
 
-/// Guarda lo descargado. Si la obra tiene más episodios que antes, crece el total de las
-/// entradas que tenían el del catálogo; el que escribió cada persona no se toca.
+/// Guarda lo descargado, salvo que otra consulta posterior haya terminado antes. Si la obra tiene más episodios que antes, crece el total de las
+/// entradas que tenían el del catálogo; el que escribió cada persona no se toca, salvo en las
+/// series (`sync_series`). `false` si no era lo último.
 pub(crate) async fn save(
     db: &PgPool,
     source: DetailSource,
+    kind: EntryType,
     external_id: &str,
     work: &Work,
     fetched_at: DateTime<Utc>,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<bool> {
     let mut tx = db.begin().await?;
     let previous: Option<Option<i64>> = sqlx::query_scalar(
         "SELECT (data->>'total')::bigint FROM works WHERE source = $1 AND external_id = $2 FOR UPDATE",
     )
-    .bind(source.as_str())
+    .bind(source.storage(kind))
     .bind(external_id)
     .fetch_optional(&mut *tx)
     .await?;
-    sqlx::query(
+    let saved = sqlx::query(
         "INSERT INTO works (source, external_id, data, fetched_at) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (source, external_id) DO UPDATE SET data = $3, fetched_at = $4",
+         ON CONFLICT (source, external_id) DO UPDATE SET data = $3, fetched_at = $4
+         WHERE works.fetched_at <= $4",
     )
-    .bind(source.as_str())
+    .bind(source.storage(kind))
     .bind(external_id)
     .bind(Json(work))
     .bind(fetched_at)
     .execute(&mut *tx)
     .await?;
-    if let (Some(previous), Some(total), Some(kind)) =
+    if saved.rows_affected() == 0 {
+        return Ok(false);
+    }
+    if source == DetailSource::Trakt && kind == EntryType::Series {
+        sync_series(&mut tx, None, external_id, work).await?;
+    } else if let (Some(previous), Some(total), Some(kind)) =
         (previous.flatten(), work.total.map(i64::from), work.kind)
         && total > previous
     {
@@ -77,7 +86,60 @@ pub(crate) async fn save(
         .execute(&mut *tx)
         .await?;
     }
-    tx.commit().await
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Una serie que se añade ya completada parte de lo emitido. Sin esto no se sabría después si
+/// una temporada es nueva. No es un avance: no pasa por el historial.
+pub(crate) async fn complete_series(
+    db: &mut PgConnection,
+    entry_id: Uuid,
+    work: &Work,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE entries SET current_progress = LEAST($2, progress_total)
+         WHERE id = $1 AND type = 'series' AND status = 'completed'
+         AND COALESCE(current_progress, 0) = 0",
+    )
+    .bind(entry_id)
+    .bind(i64::from(aired_episodes(&work.seasons, Utc::now())))
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// El total y el final de una serie los manda el catálogo: cambian al anunciarse o recortarse
+/// una temporada, y una serie terminada puede volver. Sustituye al total escrito a mano, que
+/// impediría marcar lo que falta, pero no baja de lo ya visto. El estado de la entrada no se
+/// toca. Tampoco es actividad. Al vincular, solo esa entrada: con todas, dos personas que
+/// vinculan la misma serie a la vez se bloquearían entre sí.
+async fn sync_series(
+    db: &mut PgConnection,
+    entry_id: Option<Uuid>,
+    external_id: &str,
+    work: &Work,
+) -> sqlx::Result<()> {
+    let release = work.airing.map(|airing| match airing {
+        Airing::Finished | Airing::Cancelled => ReleaseStatus::Finished,
+        _ => ReleaseStatus::Ongoing,
+    });
+    sqlx::query(
+        "UPDATE entries SET
+            release_status = COALESCE($3, release_status),
+            progress_total = CASE
+                WHEN COALESCE(current_progress, 0) <= $2 THEN $2
+                ELSE progress_total END
+         WHERE external_source = 'trakt' AND external_id = $1 AND type = 'series'
+            AND ($4::uuid IS NULL OR id = $4)",
+    )
+    .bind(external_id)
+    .bind(work.total.map(i64::from))
+    .bind(release)
+    .bind(entry_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -132,7 +194,10 @@ pub(crate) async fn link(
     .bind(work.season().map(|season| season.as_str()))
     .bind(genres)
     .bind(work.total.map(i64::from))
-    .execute(db)
+    .execute(&mut *db)
     .await?;
+    if source == ExternalSource::Trakt && work.kind == Some(WorkKind::Series) {
+        sync_series(db, Some(entry_id), external_id, work).await?;
+    }
     Ok(())
 }

@@ -89,6 +89,52 @@ describe('CreateEntryPage', () => {
     })
   })
 
+  it('elige entre películas homónimas y envía el id, año y portada de Trakt', async () => {
+    const cover = '/api/v1/external/images/dune.webp'
+    mockUseExternalSearch.mockReturnValue({
+      results: [1984, 2021].map((year) =>
+        makeResult({
+          type: 'movie',
+          title: 'Dune',
+          source: 'Trakt',
+          year,
+          external_id: String(year),
+          cover_image: cover,
+        })
+      ),
+      isLoading: false,
+      isError: false,
+      error: null,
+    })
+    renderPage()
+    const user = userEvent.setup()
+    await user.selectOptions(screen.getByLabelText('Categoría de búsqueda'), 'movie')
+    await user.type(screen.getByPlaceholderText(/Buscar título/), 'dune')
+    expect(await screen.findByRole('button', { name: /Dune.*Película.*1984/ })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /Dune.*Película.*2021/ }))
+    expect(screen.queryByText('Unidad de progreso')).toBeNull()
+    expect(screen.queryByLabelText(/Total esperado/)).toBeNull()
+    const status = document.getElementById('status') as HTMLSelectElement
+    expect(Array.from(status.options, (option) => option.text)).toEqual([
+      'Planeo ver',
+      'Vista',
+      'Abandonada',
+    ])
+    expect(status).toHaveValue('plan_to_watch')
+    await user.selectOptions(status, 'completed')
+    await user.click(screen.getByRole('button', { name: 'Crear entrada' }))
+    expect(await submitted()).toMatchObject({
+      type: 'movie',
+      status: 'completed',
+      year: 2021,
+      external_source: 'trakt',
+      external_id: '2021',
+      cover_image: cover,
+      progress_total: null,
+      progress_unit: 'views',
+    })
+  })
+
   it('sets the season from an AniList anime and sends it with the external id', async () => {
     searchReturns(makeResult())
     renderPage()

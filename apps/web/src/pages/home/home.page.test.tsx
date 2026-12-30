@@ -51,9 +51,10 @@ describe('HomePage sin sesión', () => {
     expect(header.getByRole('link', { name: 'Crear cuenta' })).toHaveAttribute('href', '/register')
     expect(
       screen.getByText(
-        'GlyphLog es tu registro de anime, manga y videojuegos. Crea una cuenta y guarda lo que veas aquí en tu biblioteca.'
+        'GlyphLog es tu registro de anime, manga, videojuegos, series y películas. Crea una cuenta y guarda lo que veas aquí en tu biblioteca.'
       )
     ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Trakt' })).toHaveAttribute('href', 'https://trakt.tv')
     expect(season.getByRole('button', { name: 'Otoño 2026' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Lo que más se lee' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Los juegos más esperados' })).toBeInTheDocument()

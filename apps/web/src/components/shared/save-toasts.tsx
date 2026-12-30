@@ -1,3 +1,4 @@
+import { formatSeriesProgress } from '@/utils/series-progress'
 import { ToastAction } from '@/components/ui/toast'
 import { toast } from '@/hooks/use-toast'
 import type { EntrySaver, SaverEvent, TrackingField, UndoGroup } from '@/lib/entry-saver'
@@ -68,6 +69,8 @@ function show(
 
 function progressText(entry: EntryResponse): string {
   if (entry.current_progress == null) return 'Sin progreso'
+  if (entry.type === 'series') return formatSeriesProgress(entry.current_progress, entry.seasons)
+  if (entry.type === 'movie') return getStatusLabel(entry.type, entry.status)
   const value = formatAmount(entry.current_progress)
   if (entry.type === 'game') return `${value} h`
   return `${entry.type === 'manga' ? 'Capítulo' : 'Episodio'} ${value}`
@@ -92,6 +95,7 @@ function showSaved(saver: EntrySaver, entry: EntryResponse, group: UndoGroup): v
       entry.type !== 'game' &&
       entry.status !== 'completed' &&
       entry.release_status == null &&
+      !isUpToDate(entry) &&
       isAtTotal(entry)
     ) {
       description += '. No sabemos si ha terminado.'

@@ -1,3 +1,4 @@
+import { episodeLabel } from '@/utils/series-progress'
 import { CalendarClock } from 'lucide-react'
 import { useNow } from '@/hooks/useNow'
 import { formatAiringDate, formatCountdown } from '@/utils/entry-details'
@@ -15,7 +16,10 @@ export function NextEpisode({ episodes }: { episodes: EntryDetails['episodes'] }
       <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
       <span>
         <span className="font-semibold">
-          El episodio {episodes.next_number} sale {countdown}
+          {episodes.seasons?.length
+            ? episodeLabel(episodes.next_number, episodes.seasons)
+            : 'El episodio ' + episodes.next_number}{' '}
+          sale {countdown}
         </span>
         <span className="block text-muted-foreground">
           <time dateTime={episodes.next_airs_at}>{formatAiringDate(airsAt)}</time>

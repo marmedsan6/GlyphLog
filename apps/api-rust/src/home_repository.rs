@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::{
     entry_repository::{EntryStatus, EntryType, ExternalSource},
     progress::ProgressUnit,
+    work::WorkSeason,
 };
 
 /// Entrada de la biblioteca con lo que usan «Sigues viendo», «En tu lista» y «Para ti».
@@ -34,11 +35,12 @@ pub(crate) struct LibraryEntry {
     pub(crate) updated_at: DateTime<Utc>,
     /// Último `recorded_at` de sus eventos de progreso.
     pub(crate) last_event_at: Option<DateTime<Utc>>,
+    pub(crate) seasons: Option<Json<Vec<WorkSeason>>>,
 }
 
 impl LibraryEntry {
     /// Id externo si su origen corresponde al tipo (AniList para anime y manga, IGDB para
-    /// juegos). Una entrada sin él se empareja por título.
+    /// juegos, Trakt para series y películas). Una entrada sin él se empareja por título.
     pub(crate) fn catalog_id(&self) -> Option<&str> {
         let id = self.external_id.as_deref()?;
         let source = ExternalSource::parse(self.external_source.as_deref()?)?;
@@ -64,7 +66,10 @@ const ENTRIES: &str = "
         e.progress_total, e.progress_unit, e.external_source, e.external_id, e.created_at,
         e.updated_at,
         (SELECT max(p.recorded_at) FROM progress_events p WHERE p.entry_id = e.id)
-            AS last_event_at
+            AS last_event_at,
+        (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
+         WHERE e.type = 'series' AND e.external_source = 'trakt'
+         AND w.source = 'trakt_show' AND w.external_id = e.external_id) AS seasons
     FROM entries e WHERE e.user_id = $1 ORDER BY e.title";
 
 pub(crate) async fn entries(
@@ -115,6 +120,7 @@ impl LibraryEntry {
             created_at,
             updated_at: created_at,
             last_event_at: None,
+            seasons: None,
         }
     }
 

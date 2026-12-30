@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { GlyphLogClient } from "./client.js";
 import { ApiError, ConfigError } from "./errors.js";
+import type { EntryListItem } from "./types.js";
 
 function fakeFetch(
   handler: (
@@ -176,5 +177,52 @@ describe("GlyphLogClient", () => {
     expect(fetchImpl.mock.calls[0][1]?.headers?.Authorization).toBe(
       "Bearer otro-token",
     );
+  });
+
+  it("searchExternal acepta los tipos series y movie", async () => {
+    const fetchImpl = fakeFetch(() => ({ status: 200, body: { results: [] } }));
+    await client(fetchImpl).searchExternal("dune", "movie");
+    expect(fetchImpl.mock.calls[0][0]).toBe(
+      "http://api.test:8001/api/v1/external/search?q=dune&type=movie",
+    );
+    await client(fetchImpl).searchExternal("severance", "series");
+    expect(fetchImpl.mock.calls[1][0]).toBe(
+      "http://api.test:8001/api/v1/external/search?q=severance&type=series",
+    );
+  });
+
+  it("createEntry y updateEntry aceptan una película", async () => {
+    const fetchImpl = fakeFetch(() => ({ status: 201, body: { id: "m1" } }));
+    await client(fetchImpl).createEntry({
+      title: "Dune",
+      type: "movie",
+      status: "completed",
+      year: 2021,
+    });
+    const form = fetchImpl.mock.calls[0][1]?.body as FormData;
+    expect(form.get("type")).toBe("movie");
+    expect(form.get("status")).toBe("completed");
+
+    await client(fetchImpl).updateEntry("m1", { status: "plan_to_watch" });
+    expect(JSON.parse(fetchImpl.mock.calls[1][1]?.body as string)).toEqual({
+      status: "plan_to_watch",
+    });
+  });
+
+  it("un EntryListItem de una API anterior sigue encajando sin seasons", () => {
+    const entry: EntryListItem = {
+      id: "e1",
+      title: "Frieren",
+      type: "anime",
+      status: "watching",
+      rating: null,
+      cover_image: null,
+      genres: null,
+      progress_unit: "episodes",
+      progress_total: 28,
+      current_progress: 12,
+      created_at: "2026-01-01T00:00:00Z",
+    };
+    expect(entry.seasons).toBeUndefined();
   });
 });

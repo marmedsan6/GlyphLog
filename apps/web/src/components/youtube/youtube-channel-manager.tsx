@@ -106,7 +106,7 @@ export function YoutubeChannelManager() {
           <div className="text-center py-8 text-muted-foreground">
             <p>No has añadido ningún canal todavía.</p>
             <p className="text-sm mt-1">
-              Añade tus canales favoritos de anime/manga/gaming para empezar.
+              Añade tus canales favoritos para empezar.
             </p>
           </div>
         )}

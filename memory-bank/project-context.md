@@ -7,7 +7,7 @@
 
 ## 1. ¿Qué es GlyphLog?
 
-GlyphLog es una aplicación web personal para registrar, organizar y hacer seguimiento del consumo de animes, mangas y videojuegos. Permite al usuario mantener una colección personal con estados de progreso, notas y métricas básicas de consumo. Es un proyecto de uso personal con objetivo formativo y de portfolio, construido con tecnologías modernas y buenas prácticas de ingeniería de software.
+GlyphLog es una aplicación web personal para registrar, organizar y hacer seguimiento del consumo de animes, mangas, videojuegos, series y películas. Permite al usuario mantener una colección personal con estados de progreso, notas y métricas básicas de consumo. Es un proyecto de uso personal con objetivo formativo y de portfolio, construido con tecnologías modernas y buenas prácticas de ingeniería de software.
 
 ---
 

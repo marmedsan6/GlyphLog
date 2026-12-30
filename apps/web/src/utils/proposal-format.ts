@@ -22,6 +22,7 @@ export function formatProposalValue(type: EntryType, field: string, value: unkno
   if (Array.isArray(value)) {
     return value.length === 0 ? 'vacío' : value.map((item) => getGenreLabel(String(item))).join(', ')
   }
+  if (type === 'movie' && field === 'current_progress') return Number(value) ? 'Vista' : 'Sin ver'
   if (field === 'status') return getStatusLabel(type, value as EntryStatus) ?? String(value)
   return String(value)
 }

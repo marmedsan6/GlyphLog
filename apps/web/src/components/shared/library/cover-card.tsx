@@ -28,7 +28,7 @@ function Content({ entry }: { entry: EntryListItem }) {
         {entry.title}
       </span>
       <span className="mt-auto flex flex-wrap items-center justify-between gap-1 text-xs text-muted-foreground">
-        <TypeTag type={entry.type} />
+        <TypeTag type={entry.type} year={entry.year} />
         {entry.rating != null && (
           <span className="inline-flex items-center gap-0.5">
             <Star className="h-3 w-3 fill-current" aria-hidden="true" />

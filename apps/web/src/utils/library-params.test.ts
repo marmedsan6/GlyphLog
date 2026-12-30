@@ -16,7 +16,8 @@ describe('parámetros de la biblioteca', () => {
   })
 
   it('ignora valores desconocidos', () => {
-    expect(parse('type=movie&status=plan&sort_by=x&sort_order=y')).toEqual({
+    expect(parse('type=movie&status=watching')).toMatchObject({ type: 'movie', status: null })
+    expect(parse('type=podcast&status=plan&sort_by=x&sort_order=y')).toEqual({
       type: null,
       status: null,
       search: '',

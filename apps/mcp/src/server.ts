@@ -31,7 +31,7 @@ export interface McpDeps {
   requestToken?: string;
 }
 
-const ENTRY_TYPE = z.enum(["anime", "manga", "game"]);
+const ENTRY_TYPE = z.enum(["anime", "manga", "game", "series", "movie"]);
 const ENTRY_STATUS = z.enum([
   "watching",
   "completed",
@@ -139,7 +139,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Listar entradas",
       description:
-        "Lista las entradas de la colección del usuario con filtros opcionales: tipo (anime/manga/game), búsqueda por título, orden (created_at/title/rating, asc/desc) y paginación (page, limit).",
+        "Lista las entradas de la colección del usuario con filtros opcionales: tipo (anime/manga/game/series/movie), búsqueda por título, orden (created_at/title/rating, asc/desc) y paginación (page, limit).",
       inputSchema: {
         type: ENTRY_TYPE.optional(),
         search: z.string().optional(),
@@ -181,7 +181,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Crear entrada",
       description:
-        "Añade una entrada a la colección. La unidad de progreso es fija según el tipo: episodios (anime), capítulos (manga) u horas (game).",
+        "Añade una entrada a la colección. La unidad de progreso es fija según el tipo: episodios (anime), capítulos (manga), horas (game), episodios (series) o visionados (movie). El progreso de una serie es un único número: los episodios vistos en total, sumando todas sus temporadas. Una película solo admite los estados plan_to_watch, completed y dropped; marcarla como completed la da por vista.",
       inputSchema: {
         title: z.string().min(1).max(500),
         type: ENTRY_TYPE,
@@ -216,7 +216,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Actualizar entrada",
       description:
-        "Actualiza campos de una entrada. Los campos ausentes no se tocan; los campos con null limpian el valor (rating, year, notes, cover_image).",
+        "Actualiza campos de una entrada. Los campos ausentes no se tocan; los campos con null limpian el valor (rating, year, notes, cover_image). En una película solo se admiten los estados plan_to_watch, completed y dropped.",
       inputSchema: {
         id: z.string().min(1),
         title: z.string().min(1).max(500).optional(),
@@ -264,7 +264,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Registrar progreso",
       description:
-        'Fija el progreso actual de una entrada (episodios vistos, capítulos leídos u horas jugadas). Con mark_completed=true, al alcanzar el total la entrada pasa a "completed". Opcionalmente guarda una nota en el historial.',
+        'Fija el progreso actual de una entrada (episodios vistos, capítulos leídos, horas jugadas o visionados de una película). En una serie es un único número: los episodios vistos en total, sumando todas sus temporadas; si el episodio aún no se ha emitido, la API lo rechaza. Con mark_completed=true, al alcanzar el total la entrada pasa a "completed". Opcionalmente guarda una nota en el historial.',
       inputSchema: {
         id: z.string().min(1),
         new_value: z.number().min(0),
@@ -304,7 +304,7 @@ export function createServer(deps: McpDeps): McpServer {
     {
       title: "Buscar en catálogos externos",
       description:
-        "Busca anime, manga o juegos en AniList e IGDB para encontrar el título, año, géneros y duración antes de añadirlo a la colección.",
+        "Busca anime, manga, juegos, series o películas en AniList, IGDB y Trakt para encontrar el título, año, géneros y duración antes de añadirlo a la colección.",
       inputSchema: {
         query: z.string().min(3),
         type: ENTRY_TYPE.optional(),

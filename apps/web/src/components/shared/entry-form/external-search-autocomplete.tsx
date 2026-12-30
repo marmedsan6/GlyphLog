@@ -1,3 +1,5 @@
+import { getTypeLabel } from '@/utils/entry-labels'
+import { getCoverImageUrl } from '@/utils/cover-image-url'
 import { useEffect, useState, useRef } from 'react'
 import { useFormContext } from 'react-hook-form'
 import { Search, X, Loader2, Sparkles, AlertCircle } from 'lucide-react'
@@ -22,6 +24,7 @@ interface ExternalSearchAutocompleteProps {
 const EXTERNAL_SOURCES: Record<string, ExternalSource> = {
   AniList: 'anilist',
   IGDB: 'igdb',
+  Trakt: 'trakt',
 }
 
 function toExternalRef(item: ExternalSearchResult): SelectedExternalRef | null {
@@ -40,10 +43,10 @@ export function ExternalSearchAutocomplete({
 }: ExternalSearchAutocompleteProps) {
   const { setValue } = useFormContext<EntryFormValues>()
   const [searchQuery, setSearchQuery] = useState('')
-  const [searchType, setSearchType] = useState<EntryType>('anime')
+  const [searchType, setSearchType] = useState<EntryType | ''>('anime')
   const [isOpen, setIsOpen] = useState(false)
   const debouncedQuery = useDebounce(searchQuery, 600)
-  const { results, isLoading, isError } = useExternalSearch(debouncedQuery, searchType)
+  const { results, isLoading, isError } = useExternalSearch(debouncedQuery, searchType || undefined)
   const dropdownRef = useRef<HTMLDivElement>(null)
   const [selectedItem, setSelectedItem] = useState<ExternalSearchResult | null>(null)
 
@@ -84,6 +87,7 @@ export function ExternalSearchAutocomplete({
     // Auto-rellenar campos en el formulario
     setValue('title', item.title, { shouldValidate: true })
     setValue('type', item.type, { shouldValidate: true })
+    if (item.type === 'movie') setValue('status', 'plan_to_watch')
     setValue('year', item.year ? String(item.year) : '', { shouldValidate: true })
     setValue('season', item.type === 'anime' ? (item.season ?? '') : '', {
       shouldValidate: true,
@@ -107,7 +111,7 @@ export function ExternalSearchAutocomplete({
     }
 
     // Anime y manga traen el total directamente desde AniList.
-    if (item.progress_total != null) {
+    if (item.source !== 'Trakt' && item.progress_total != null) {
       setValue('progress_total', String(item.progress_total), { shouldValidate: true })
       onProgressTotalSource?.('AniList')
     } else {
@@ -122,6 +126,7 @@ export function ExternalSearchAutocomplete({
   }
 
   function handleDisconnect() {
+    if (selectedItem?.source === 'Trakt') onSelectExternalRef?.(null)
     // Mantener los valores pero desbloquear los campos para edición manual
     setIsAutocompleted(false)
     setSelectedItem(null)
@@ -166,9 +171,12 @@ export function ExternalSearchAutocomplete({
                 bgOpacity.muted[0.3]
               )}
             >
+              <option value="">Todos</option>
               <option value="anime">Animes</option>
               <option value="manga">Mangas</option>
               <option value="game">Videojuegos</option>
+              <option value="series">Series</option>
+              <option value="movie">Películas</option>
             </select>
           </div>
           <div className="relative flex items-center">
@@ -181,7 +189,7 @@ export function ExternalSearchAutocomplete({
                 setIsOpen(true)
               }}
               onFocus={() => setIsOpen(true)}
-              placeholder="Buscar título en AniList / IGDB para autocompletar..."
+              placeholder="Buscar título en el catálogo…"
               className={cn(
                 'focus:border-primary/50 h-11 w-full rounded-md border border-border pl-9 pr-8 text-base md:h-9 md:text-sm transition-all duration-200 focus:bg-background focus:outline-none',
                 bgOpacity.muted[0.3]
@@ -230,7 +238,7 @@ export function ExternalSearchAutocomplete({
                     >
                       {item.cover_image ? (
                         <img
-                          src={item.cover_image}
+                          src={getCoverImageUrl(item.cover_image) ?? undefined}
                           alt={item.title}
                           className="w-7.5 border-border/50 h-10 shrink-0 rounded border object-cover shadow-sm"
                         />
@@ -245,15 +253,9 @@ export function ExternalSearchAutocomplete({
                         </p>
                         <div className="mt-0.5 flex items-center gap-2">
                           <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            {item.type === 'game'
-                              ? 'Videojuego'
-                              : item.type === 'anime'
-                                ? 'Anime'
-                                : 'Manga'}
+                            {getTypeLabel(item.type)}
                           </span>
-                          {item.year && (
-                            <span className="text-[11px] text-muted-foreground">{item.year}</span>
-                          )}
+                          <span className="text-[11px] text-muted-foreground">{item.year ?? 'Sin año'}</span>
                           <span className="ml-auto text-muted-foreground text-[9px] italic">
                             {item.source}
                           </span>
@@ -275,7 +277,7 @@ export function ExternalSearchAutocomplete({
           <div className="flex min-w-0 items-center gap-2">
             <Sparkles className="h-4 w-4 shrink-0 text-primary" />
             <p className="min-w-0 truncate font-medium text-foreground">
-              Autocompletado desde catálogo ({selectedItem?.source || 'AniList/IGDB'})
+              Autocompletado desde catálogo ({selectedItem?.source || 'AniList/IGDB/Trakt'})
             </p>
           </div>
           <div className="flex shrink-0 gap-2">

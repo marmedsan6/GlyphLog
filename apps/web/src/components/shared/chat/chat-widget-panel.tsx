@@ -32,7 +32,7 @@ export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
       <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-3">
         {messages.length === 0 && !error && (
           <p className="px-1 text-center text-xs text-muted-foreground">
-            Pregúntame sobre tu colección de animes, mangas y juegos.
+            Pregúntame sobre tu colección de anime, manga, videojuegos, series y películas.
           </p>
         )}
         {messages.map((message) => (

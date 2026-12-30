@@ -57,6 +57,7 @@ Vite proxya `/api` a `GLYPHLOG_DEV_PROXY_TARGET`, que por defecto es `http://loc
 ### Backend
 
 - **Servidor**: contenedor `api` de `docker-compose.minipc.yml`, sin puertos publicados; nginx le envía `/api/` y `/uploads/` y deja `/api/v1/ai/` sin buffering para el SSE.
+- **Imágenes de catálogo**: las portadas y fondos de Trakt se guardan en `uploads/catalog`, dentro del mismo volumen `uploads` que las portadas subidas (ADR-036). Se sirven por `/api/v1/external/images/…`, no por `/uploads/`, y sobreviven a los despliegues con el volumen.
 - **Despliegue**: construye la imagen, aplica las migraciones y sustituye los servicios. Si la migración falla, la versión anterior sigue en marcha.
 
   ```bash

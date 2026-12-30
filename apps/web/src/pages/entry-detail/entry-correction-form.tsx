@@ -45,7 +45,12 @@ function getChanges(
   if (values.title.trim() !== entry.title) changes.title = values.title.trim()
   if (typeChanged) changes.type = values.type
   if (year !== entry.year) changes.year = year
-  if (typeChanged || total !== entry.progress_total) changes.progress_total = total
+  if (
+    values.type !== 'movie' &&
+    !(values.type === 'series' && entry.type === 'series' && entry.external_source === 'trakt') &&
+    (typeChanged || total !== entry.progress_total)
+  )
+    changes.progress_total = total
   // La API rechaza una temporada en manga o juegos y la borra al cambiar de tipo.
   const season = values.season || null
   if (values.type === 'anime' && season !== entry.season) changes.season = season
@@ -128,7 +133,9 @@ export function EntryCorrectionForm({
               )}
             />
             <EntryTypeSelect />
-            <ProgressConfigSelector />
+            <ProgressConfigSelector
+              linked={entry.type === 'series' && entry.external_source === 'trakt'}
+            />
             <OptionalFields catalogOnly />
             <ImageUploader
               currentImageUrl={keepCoverImage ? getCoverImageUrl(entry.cover_image) : null}

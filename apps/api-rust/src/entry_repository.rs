@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::{
     collection::{EntryCreate, EntryUpdate, ListQuery, SortField, SortOrder, StatusCounts},
     progress::ProgressUnit,
+    work::{SeasonProgress, WorkSeason, serialize_seasons},
 };
 
 #[derive(
@@ -31,6 +32,8 @@ pub(crate) enum EntryType {
     Anime,
     Manga,
     Game,
+    Series,
+    Movie,
 }
 
 #[derive(
@@ -56,6 +59,8 @@ impl EntryType {
             "anime" => Some(Self::Anime),
             "manga" => Some(Self::Manga),
             "game" => Some(Self::Game),
+            "series" => Some(Self::Series),
+            "movie" => Some(Self::Movie),
             _ => None,
         }
     }
@@ -65,15 +70,23 @@ impl EntryType {
             Self::Anime => "anime",
             Self::Manga => "manga",
             Self::Game => "game",
+            Self::Series => "series",
+            Self::Movie => "movie",
         }
     }
 
     pub(crate) fn fixed_unit(self) -> ProgressUnit {
         match self {
-            Self::Anime => ProgressUnit::Episodes,
+            Self::Anime | Self::Series => ProgressUnit::Episodes,
             Self::Manga => ProgressUnit::Chapters,
             Self::Game => ProgressUnit::Hours,
+            Self::Movie => ProgressUnit::Views,
         }
+    }
+
+    /// Una película no se deja a medias: está pendiente, vista o abandonada.
+    pub(crate) fn allows(self, status: EntryStatus) -> bool {
+        self != Self::Movie || !matches!(status, EntryStatus::Watching | EntryStatus::OnHold)
     }
 }
 
@@ -86,6 +99,7 @@ pub(crate) use crate::season::Season;
 pub(crate) enum ExternalSource {
     AniList,
     Igdb,
+    Trakt,
 }
 
 impl ExternalSource {
@@ -93,6 +107,7 @@ impl ExternalSource {
         match text {
             "anilist" => Some(Self::AniList),
             "igdb" => Some(Self::Igdb),
+            "trakt" => Some(Self::Trakt),
             _ => None,
         }
     }
@@ -101,14 +116,16 @@ impl ExternalSource {
         match self {
             Self::AniList => "anilist",
             Self::Igdb => "igdb",
+            Self::Trakt => "trakt",
         }
     }
 
-    /// AniList cataloga anime y manga; IGDB, juegos.
+    /// AniList cataloga anime y manga; IGDB, juegos; Trakt, series y películas.
     pub(crate) fn for_type(kind: EntryType) -> Self {
         match kind {
             EntryType::Anime | EntryType::Manga => Self::AniList,
             EntryType::Game => Self::Igdb,
+            EntryType::Series | EntryType::Movie => Self::Trakt,
         }
     }
 }
@@ -184,6 +201,24 @@ pub(crate) struct Entry {
     pub(crate) updated_at: DateTime<Utc>,
     #[schema(required)]
     pub(crate) release_status: Option<ReleaseStatus>,
+    /// Temporadas de una serie del catálogo, en orden y sin especiales. `null` en los demás
+    /// tipos y en una serie sin estructura conocida.
+    #[serde(serialize_with = "serialize_seasons")]
+    #[schema(required, value_type = Option<Vec<SeasonProgress>>)]
+    pub(crate) seasons: Option<Json<Vec<WorkSeason>>>,
+}
+
+impl Entry {
+    /// Total de una serie vinculada, si el catálogo da sus temporadas.
+    pub(crate) fn catalog_total(&self) -> Option<Decimal> {
+        let seasons = self.seasons.as_ref()?;
+        Some(
+            seasons
+                .iter()
+                .map(|season| Decimal::from(season.episodes))
+                .sum(),
+        )
+    }
 }
 
 pub(crate) async fn enrich_owned(
@@ -201,6 +236,22 @@ pub(crate) async fn enrich_owned(
             entry.season.is_some(),
             entry.external_id.is_some(),
         );
+        // Otra entrada puede ser ya esa obra: esta se queda sin vincular, pero con lo demás.
+        if let Some(Some(external)) = &update.external_ref
+            && has_duplicate(
+                &mut tx,
+                user_id,
+                Some(entry_id),
+                entry.r#type,
+                "",
+                None,
+                Some(external),
+            )
+            .await?
+        {
+            update.external_ref = None;
+            update.release = None;
+        }
         let release = update.release.take();
         write_changes(&mut tx, &entry, update, false).await?;
         if let Some(release) = release {
@@ -248,6 +299,8 @@ pub(crate) struct EntryListItem {
     #[schema(required)]
     pub(crate) rating: Option<Decimal>,
     #[schema(required)]
+    pub(crate) year: Option<i32>,
+    #[schema(required)]
     cover_image: Option<String>,
     #[schema(required, value_type = Option<Vec<String>>)]
     genres: Option<Json<Vec<String>>>,
@@ -265,6 +318,11 @@ pub(crate) struct EntryListItem {
     updated_at: DateTime<Utc>,
     #[schema(required)]
     release_status: Option<ReleaseStatus>,
+    /// Temporadas de una serie del catálogo, en orden y sin especiales. `null` en los demás
+    /// tipos y en una serie sin estructura conocida.
+    #[serde(serialize_with = "serialize_seasons")]
+    #[schema(required, value_type = Option<Vec<SeasonProgress>>)]
+    pub(crate) seasons: Option<Json<Vec<WorkSeason>>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -343,9 +401,13 @@ pub(crate) async fn list_owned(
         SortOrder::Descending => " DESC",
     };
     let mut query = QueryBuilder::new(
-        "SELECT id, title, type, status, rating, cover_image,
+        "SELECT id, title, type, status, rating, year, cover_image,
             NULLIF(genres::jsonb, 'null'::jsonb) AS genres, progress_unit, progress_total,
-            current_progress, created_at, updated_at, release_status::text FROM entries",
+            current_progress, created_at, updated_at, release_status::text,
+            (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
+             WHERE entries.type = 'series' AND entries.external_source = 'trakt'
+             AND w.source = 'trakt_show' AND w.external_id = entries.external_id) AS seasons
+         FROM entries",
     );
     filter_owned(&mut query, user_id, params);
     if let Some(status) = params.status {
@@ -397,6 +459,50 @@ fn filter_owned(query: &mut QueryBuilder<'_, Postgres>, user_id: Uuid, params: &
     }
 }
 
+/// Dos altas a la vez del mismo título, una con año y otra sin él, no chocan en los índices.
+/// Quien va a escribir espera aquí a que la persona termine su otra escritura.
+async fn lock_duplicates(db: &mut PgConnection, user_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 9))")
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Si la persona ya tiene la obra. Con dos entradas vinculadas al catálogo decide su id; si a
+/// alguna le falta, el título y el año, y un año sin rellenar cuenta como el mismo. Se llama
+/// en la transacción que escribe: así nadie se cuela entre la comprobación y la escritura.
+pub(crate) async fn has_duplicate(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    except: Option<Uuid>,
+    kind: EntryType,
+    title: &str,
+    year: Option<i32>,
+    external: Option<&ExternalRef>,
+) -> sqlx::Result<bool> {
+    lock_duplicates(db, user_id).await?;
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM entries
+            WHERE user_id = $1 AND id IS DISTINCT FROM $2 AND type = $3 AND (
+                (external_source = $6 AND external_id = $7)
+                OR (title = $4 AND (external_id IS NULL OR $7 IS NULL)
+                    AND (year IS NULL OR $5 IS NULL OR year = $5))
+            )
+         )",
+    )
+    .bind(user_id)
+    .bind(except)
+    .bind(kind)
+    .bind(title)
+    .bind(year)
+    .bind(external.map(|external| external.source.as_str()))
+    .bind(external.map(|external| external.id.as_str()))
+    .fetch_one(db)
+    .await
+}
+
 pub(crate) async fn insert_entry(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -418,7 +524,7 @@ pub(crate) async fn insert_entry_with_id(
             (id, user_id, title, type, status, rating, year, notes, cover_image,
                 progress_unit, progress_total, current_progress, season, external_source,
                 external_id)
-         VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11::text::numeric, 0,
+         VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11::text::numeric, $15,
             $12, $13, $14)",
     )
     .bind(id)
@@ -443,6 +549,10 @@ pub(crate) async fn insert_entry_with_id(
             .as_ref()
             .map(|external| external.id.as_str()),
     )
+    // Una película vista ya nace con su visionado; lo demás empieza en cero.
+    .bind(i32::from(
+        data.entry_type == EntryType::Movie && data.status == EntryStatus::Completed,
+    ))
     .execute(db)
     .await?;
     Ok(())
@@ -451,26 +561,33 @@ pub(crate) async fn insert_entry_with_id(
 pub(crate) async fn import_titles(
     pool: &PgPool,
     user_id: Uuid,
-) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT title FROM entries WHERE user_id = $1")
+) -> Result<Vec<(String, EntryType, Option<i32>)>, sqlx::Error> {
+    sqlx::query_as("SELECT title, type, year FROM entries WHERE user_id = $1")
         .bind(user_id)
         .fetch_all(pool)
         .await
 }
 
-pub(crate) async fn import_title_count(
+/// Lo importado no trae la obra del catálogo: es la misma si coinciden título, tipo y año, y
+/// un año que falta cuenta como el mismo.
+pub(crate) async fn import_exists(
     db: &mut PgConnection,
     user_id: Uuid,
     normalized_title: &str,
-) -> Result<i64, sqlx::Error> {
-    // Dos coincidencias bastan para reproducir scalar_one_or_none del repositorio Python.
+    kind: EntryType,
+    year: Option<i32>,
+) -> Result<bool, sqlx::Error> {
+    lock_duplicates(db, user_id).await?;
     sqlx::query_scalar(
-        "SELECT count(*) FROM (
-            SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 LIMIT 2
-         ) AS matching",
+        "SELECT EXISTS (
+            SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 AND type = $3
+            AND (year IS NULL OR $4 IS NULL OR year = $4)
+         )",
     )
     .bind(user_id)
     .bind(normalized_title)
+    .bind(kind)
+    .bind(year)
     .fetch_one(db)
     .await
 }
@@ -694,7 +811,10 @@ const OWNED_ENTRY: &str = "
         e.cover_image, NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres,
         e.season, e.external_source, e.external_id, e.progress_unit, e.progress_total, e.current_progress,
         EXISTS (SELECT 1 FROM progress_events p WHERE p.entry_id = e.id) AS has_history,
-        e.created_at, e.updated_at, e.release_status::text
+        e.created_at, e.updated_at, e.release_status::text,
+        (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
+         WHERE e.type = 'series' AND e.external_source = 'trakt'
+         AND w.source = 'trakt_show' AND w.external_id = e.external_id) AS seasons
     FROM entries e WHERE e.id = $1 AND e.user_id = $2";
 
 pub(crate) async fn find_owned(
@@ -742,6 +862,27 @@ pub(crate) async fn record_progress(
     .bind(new_value)
     .bind(unit)
     .bind(note)
+    .bind(source)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Una película que se añade ya vista: su visionado consta en el historial desde el principio.
+pub(crate) async fn record_first_viewing(
+    db: &mut PgConnection,
+    entry_id: Uuid,
+    user_id: Uuid,
+    source: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO progress_events
+            (id, entry_id, user_id, previous_value, current_value, unit, source, event_type, recorded_at)
+         VALUES ($1, $2, $3, 0, 1, 'views', $4, 'update', clock_timestamp())",
+    )
+    .bind(Uuid::new_v4())
+    .bind(entry_id)
+    .bind(user_id)
     .bind(source)
     .execute(db)
     .await?;
@@ -815,6 +956,7 @@ mod tests {
             created_at: now,
             updated_at: now,
             release_status: None,
+            seasons: None,
         }
     }
 

@@ -17,7 +17,7 @@ máquina.
 
 | Comando                                                                                                                                                                                                  | Descripción                                                |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
-| `glyphlog entries list [--type anime\|manga\|game] [--search <txt>] [--sort-by created_at\|title\|rating] [--sort-order asc\|desc] [--page N] [--limit N] [--json]`                                      | Lista paginada de la colección                             |
+| `glyphlog entries list [--type anime\|manga\|game\|series\|movie] [--search <txt>] [--sort-by created_at\|title\|rating] [--sort-order asc\|desc] [--page N] [--limit N] [--json]`                                      | Lista paginada de la colección                             |
 | `glyphlog entries show <id> [--json]`                                                                                                                                                                    | Detalle de una entrada                                     |
 | `glyphlog entries add --title <t> --type <t> --status <s> [--rating 1-10] [--year N] [--notes <txt>] [--cover-image-url <url>] [--progress-total N] [--json]`                                            | Crea una entrada                                           |
 | `glyphlog entries update <id> [--title --type --status --rating --year --notes --cover-image --progress-total --current-progress] [--clear-rating\|--clear-year\|--clear-notes\|--clear-cover] [--json]` | Edita campos (los `--clear-*` ponen `null`)                |
@@ -28,15 +28,17 @@ máquina.
 
 | Comando                                                        | Descripción                             |
 | -------------------------------------------------------------- | --------------------------------------- |
-| `glyphlog search <query> [--type anime\|manga\|game] [--json]` | Busca en AniList / IGDB                 |
+| `glyphlog search <query> [--type anime\|manga\|game\|series\|movie] [--json]` | Busca en AniList / IGDB / Trakt         |
 | `glyphlog playtime <título> [--json]`                          | Horas aproximadas de un juego (IGDB)    |
 | `glyphlog stats [--json]`                                      | Métricas del dashboard                  |
 
 ## Valores admitidos
 
-- `type`: `anime`, `manga`, `game`
+- `type`: `anime`, `manga`, `game`, `series`, `movie`
 - `status`: `watching`, `completed`, `on_hold`, `dropped`, `plan_to_watch`
-- Unidad de progreso fija por tipo: anime → `episodes`, manga → `chapters`, game → `hours`
+- Unidad de progreso fija por tipo: anime → `episodes`, manga → `chapters`, game → `hours`, series → `episodes`, movie → `views` (0 o 1)
+- El progreso de una serie es un solo número: episodios vistos en total, sumando temporadas
+- Una película solo admite `plan_to_watch`, `completed` y `dropped`; `completed` la da por vista
 - `rating`: de 1 a 10 · `year`: de 1950 a 2100
 - `progress_total`: entero salvo `hours` (admite decimales)
 

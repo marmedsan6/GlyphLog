@@ -58,8 +58,11 @@ export class OverlayComponent {
       const searchResult = await backgroundAPI.searchEntries(normalizedTitle);
       console.debug('[GlyphLog Overlay] Search result:', searchResult);
 
-      // Determinar si la entrada existe
-      const entry = searchResult.entries?.[0];
+      // Determinar si la entrada existe. Solo vale una del mismo tipo: la
+      // biblioteca puede tener una serie o una película con el mismo título.
+      const entry = searchResult.entries?.find(
+        (candidate) => candidate.type === data.mediaType
+      );
 
       if (entry) {
         // Mostrar: "¿Marcar Ep. N?"

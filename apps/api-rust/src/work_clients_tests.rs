@@ -322,7 +322,10 @@ async fn simkl_finds_the_anime_by_its_anilist_id_only_once() {
     let (client, calls) = simkl("https://simkl.com/anime/1990194/sousou-no-frieren").await;
     let http = without_redirects();
 
-    let work = client.anime(&http, "154587", None).await.unwrap();
+    let work = client
+        .work(&http, WorkKind::Anime, "154587", None)
+        .await
+        .unwrap();
     assert_eq!(
         work.url.as_deref(),
         Some("https://simkl.com/anime/1990194/sousou-no-frieren")
@@ -337,7 +340,10 @@ async fn simkl_finds_the_anime_by_its_anilist_id_only_once() {
     );
     assert_eq!(work.pages[0].url, "https://www.imdb.com/title/tt22248376/");
 
-    client.anime(&http, "154587", work.simkl_id).await.unwrap();
+    client
+        .work(&http, WorkKind::Anime, "154587", work.simkl_id)
+        .await
+        .unwrap();
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 3, "la segunda vez no pasa por /redirect");
     for part in [
@@ -353,7 +359,9 @@ async fn simkl_finds_the_anime_by_its_anilist_id_only_once() {
 #[tokio::test]
 async fn simkl_without_the_anime_is_an_empty_work() {
     let (client, calls) = simkl("https://simkl.com/search/?q=x").await;
-    let work = client.anime(&without_redirects(), "1", None).await;
+    let work = client
+        .work(&without_redirects(), WorkKind::Anime, "1", None)
+        .await;
     assert_eq!(work, Ok(Work::default()));
     assert_eq!(calls.lock().unwrap().len(), 1);
 }

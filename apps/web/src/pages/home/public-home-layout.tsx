@@ -34,8 +34,8 @@ export function PublicHomeLayout() {
           className={`${WRAP} flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-[11px] text-sm`}
         >
           <p>
-            GlyphLog es tu registro de anime, manga y videojuegos. Crea una cuenta y guarda lo que
-            veas aquí en tu biblioteca.
+            GlyphLog es tu registro de anime, manga, videojuegos, series y películas. Crea una
+            cuenta y guarda lo que veas aquí en tu biblioteca.
           </p>
           <Link
             to="/register"

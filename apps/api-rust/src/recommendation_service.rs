@@ -18,8 +18,9 @@ use crate::{
     llm::{JsonLlm, LlmError},
 };
 
-const SYSTEM: &str = "You are a recommendation engine for anime/manga/videogames.";
-const INVALID_TYPE: &str = "Input should be 'anime', 'manga' or 'game'";
+const SYSTEM: &str =
+    "You are a recommendation engine for anime, manga, videogames, TV series and movies.";
+const INVALID_TYPE: &str = "Input should be 'anime', 'manga', 'game', 'series' or 'movie'";
 const INTERNAL: &str = "Error interno al generar recomendaciones";
 pub(crate) const UNEXPECTED: &str =
     "El proveedor de IA devolvio una respuesta inesperada. Intentalo de nuevo.";
@@ -121,6 +122,8 @@ impl Response {
             EntryType::Anime => "anime",
             EntryType::Manga => "manga",
             EntryType::Game => "videojuegos",
+            EntryType::Series => "series",
+            EntryType::Movie => "películas",
         };
         let mut text = format!(
             "Te he recomendado estos {} {label}:",
@@ -306,7 +309,7 @@ pub(crate) async fn generate(
         .filter_map(Recommendation::parse)
         .collect::<Vec<_>>();
     for rec in &mut recommendations {
-        let matched = catalog.exact_match(&rec.title, rec.r#type).await;
+        let matched = catalog.exact_match(&rec.title, rec.r#type, None).await;
         if let Some(matched) = matched {
             rec.external_url = Some(match rec.r#type {
                 EntryType::Game => match matched.slug.filter(|slug| !slug.is_empty()) {
@@ -316,7 +319,12 @@ pub(crate) async fn generate(
                         quote(&matched.title)
                     ),
                 },
-                _ => format!("https://anilist.co/search/{}", quote(&matched.title)),
+                EntryType::Series | EntryType::Movie => {
+                    format!("https://trakt.tv/search?query={}", quote(&matched.title))
+                }
+                EntryType::Anime | EntryType::Manga => {
+                    format!("https://anilist.co/search/{}", quote(&matched.title))
+                }
             });
             rec.cover_image_url = matched.cover_image;
             rec.year = matched.year;
@@ -375,10 +383,11 @@ PATTERNS:
 
 Recommend {limit} titles the user hasn't watched/read/played yet.
 Prioritize titles similar to their highest-rated entries and matching their favorite genres.
+Unless a type is required above, recommend only the types that appear in the collection.
 
 For each recommendation, provide:
 - title (string)
-- type (anime | manga | game)
+- type (anime | manga | game | series | movie). Japanese animation is anime, films included
 - match_percentage (0-100, based on similarity to their taste)
 - reason (string, explain WHY this matches their taste, reference specific titles they rated high)
 - genres (array of strings)

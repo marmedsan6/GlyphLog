@@ -5,6 +5,7 @@
 //! consta en `unavailable`. El seguimiento no depende de nada de esto.
 
 use chrono::{DateTime, TimeDelta, Utc};
+use rust_decimal::prelude::ToPrimitive;
 use serde::Serialize;
 use serde_json::Value;
 use sqlx::PgPool;
@@ -13,12 +14,14 @@ use uuid::Uuid;
 use crate::{
     auth::{self, JwtVerifier},
     collection::parse_external_id,
+    collection_service::map_integrity,
     entry_repository::{self, Entry, EntryStatus, EntryType, ExternalSource, Season},
     error::ApiError,
     external_search::ExternalSearchService,
     title_match::normalize_title,
     work::{
-        Airing, DetailSource, Link, Person, PlayHours, RatingProvider, RelatedWork, Relation, Work,
+        Airing, DetailSource, Link, Person, PlayHours, RatingProvider, RelatedWork, Relation,
+        SeasonProgress, Work, WorkSeason, aired_episodes,
     },
     works_repository::{self, OwnedWork, StoredWork},
 };
@@ -59,9 +62,11 @@ pub(crate) struct EntryDetails {
 #[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct Overview {
     attribution: Attribution,
-    /// En inglés: ninguna fuente la da en español.
+    /// En el idioma de `synopsis_language`.
     #[schema(required)]
     synopsis: Option<String>,
+    /// `es` en series y películas con traducción; `en` en lo demás.
+    synopsis_language: &'static str,
     #[schema(required)]
     banner_image: Option<String>,
     genres: Vec<String>,
@@ -78,7 +83,7 @@ pub(crate) struct Overview {
     total: Option<u32>,
     #[schema(required)]
     volumes: Option<u32>,
-    /// Duración de un episodio.
+    /// Duración de un episodio o de la película.
     #[schema(required)]
     minutes: Option<u32>,
     /// Estudio de animación o desarrollador.
@@ -112,6 +117,11 @@ pub(crate) struct Episodes {
     next_number: Option<u32>,
     #[schema(required)]
     next_airs_at: Option<DateTime<Utc>>,
+    /// Solo series. Los números de arriba cuentan desde el primer episodio de la serie.
+    seasons: Vec<SeasonProgress>,
+    /// Temporada anunciada después de lo que la persona ya había completado.
+    #[schema(required)]
+    new_season: Option<u32>,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -167,7 +177,7 @@ pub(crate) struct RelatedItem {
 /// Obra del catálogo que la persona ha elegido para su entrada.
 #[derive(utoipa::ToSchema)]
 pub(crate) struct CatalogLink {
-    /// Id de AniList para anime y manga, o de IGDB para juegos.
+    /// Id de AniList para anime y manga, de IGDB para juegos o de Trakt para series y películas.
     #[schema(pattern = "^[0-9]{1,32}$")]
     external_id: String,
 }
@@ -202,27 +212,58 @@ pub(crate) async fn entry_details(
         (user_id, entry)
     };
     let kind = entry.r#type;
+    // Una serie vinculada por su título al importarla llega sin total.
+    if kind == EntryType::Series && entry.progress_total.is_none() {
+        fill_screen(pool, catalog, user_id, entry.id).await?;
+    }
     let Some(id) = catalog_id(&entry) else {
-        return Ok(compose(kind, Vec::new(), &[], Vec::new(), Utc::now()));
+        return Ok(compose(kind, Vec::new(), &[], Vec::new(), None, Utc::now()));
     };
 
     let main_source = DetailSource::from(ExternalSource::for_type(kind));
-    let main = load(pool, catalog, main_source, kind, id, None);
+    let main = load(pool, catalog, main_source, kind, id, Work::default());
     let (main, extra) = if kind == EntryType::Anime && catalog.has_simkl() {
-        let simkl = load(pool, catalog, DetailSource::Simkl, kind, id, None);
+        let simkl = load(
+            pool,
+            catalog,
+            DetailSource::Simkl,
+            kind,
+            id,
+            Work::default(),
+        );
         let (main, simkl) = tokio::try_join!(main, simkl)?;
         (main, Some((DetailSource::Simkl, simkl)))
     } else {
         let main = main.await?;
+        // Simkl encuentra series y películas por el id de IMDb, que lo da Trakt.
+        let imdb_id = main
+            .as_ref()
+            .filter(|_| catalog.has_simkl())
+            .and_then(|row| row.work.imdb_id.clone());
+        let simkl = match imdb_id {
+            Some(imdb_id) => {
+                let known = Work {
+                    imdb_id: Some(imdb_id),
+                    ..Work::default()
+                };
+                let row = load(pool, catalog, DetailSource::Simkl, kind, id, known).await?;
+                Some((DetailSource::Simkl, row))
+            }
+            None => None,
+        };
         // El id de Steam lo da IGDB. Sin él no se sabe si el juego está allí, y no es un fallo.
         let steam = match main.as_ref().and_then(|row| row.work.steam_id) {
             Some(app) => {
-                let row = load(pool, catalog, DetailSource::Steam, kind, id, Some(app)).await?;
+                let known = Work {
+                    steam_id: Some(app),
+                    ..Work::default()
+                };
+                let row = load(pool, catalog, DetailSource::Steam, kind, id, known).await?;
                 Some((DetailSource::Steam, row))
             }
             None => None,
         };
-        (main, steam)
+        (main, simkl.or(steam))
     };
     let mut found = Vec::new();
     let mut unavailable = Vec::new();
@@ -237,7 +278,17 @@ pub(crate) async fn entry_details(
     } else {
         Vec::new()
     };
-    Ok(compose(kind, found, &owned, unavailable, Utc::now()))
+    let completed = (entry.status == EntryStatus::Completed)
+        .then(|| entry.current_progress.and_then(|value| value.to_u32()))
+        .flatten();
+    Ok(compose(
+        kind,
+        found,
+        &owned,
+        unavailable,
+        completed,
+        Utc::now(),
+    ))
 }
 
 pub(crate) async fn link(
@@ -257,11 +308,18 @@ pub(crate) async fn link(
         (user_id, entry_id, link.external_id, entry.r#type)
     };
     let source = ExternalSource::for_type(kind);
-    let row = load(pool, catalog, source.into(), kind, &external_id, None)
-        .await?
-        .ok_or(ApiError::Unavailable(
-            "El catálogo no responde. Inténtalo de nuevo en un minuto.",
-        ))?;
+    let row = load(
+        pool,
+        catalog,
+        source.into(),
+        kind,
+        &external_id,
+        Work::default(),
+    )
+    .await?
+    .ok_or(ApiError::Unavailable(
+        "El catálogo no responde. Inténtalo de nuevo en un minuto.",
+    ))?;
     if row.work.url.is_none() {
         return Err(ApiError::Missing("El catálogo no tiene esa obra"));
     }
@@ -273,7 +331,9 @@ pub(crate) async fn link(
     if entry.r#type != kind {
         return Err(ApiError::EntryModified);
     }
-    works_repository::link(&mut tx, entry_id, source, &external_id, &row.work).await?;
+    works_repository::link(&mut tx, entry_id, source, &external_id, &row.work)
+        .await
+        .map_err(|error| map_integrity(error, "Ya tienes esa obra en tu biblioteca"))?;
     let entry = entry_repository::find_owned(&mut tx, entry_id, user_id)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -289,31 +349,34 @@ fn catalog_id(entry: &Entry) -> Option<&str> {
 
 /// Lo guardado si es reciente; si no, lo que responda la fuente, y si falla, lo guardado.
 /// No retiene ninguna conexión mientras espera a la fuente.
-async fn load(
+pub(crate) async fn load(
     pool: &PgPool,
     catalog: &ExternalSearchService,
     source: DetailSource,
     kind: EntryType,
     id: &str,
-    steam_id: Option<u64>,
+    known: Work,
 ) -> Result<Option<StoredWork>, ApiError> {
-    let stored = works_repository::find(pool, source, id).await?;
+    let stored = works_repository::find(pool, source, kind, id).await?;
     let now = Utc::now();
     if stored.as_ref().is_some_and(|row| {
-        is_fresh(row, now) && (steam_id.is_none() || row.work.steam_id == steam_id)
+        is_fresh(row, now) && (known.steam_id.is_none() || row.work.steam_id == known.steam_id)
     }) {
         return Ok(stored.map(|row| of_kind(row, kind)));
     }
     let known = Work {
-        steam_id,
         simkl_id: stored.as_ref().and_then(|row| row.work.simkl_id),
         hours: stored.as_ref().and_then(|row| row.work.hours),
-        ..Work::default()
+        ..known
     };
-    let Ok(work) = catalog.work(source, id, &known).await else {
+    let Ok(work) = catalog.work(source, kind, id, &known).await else {
         return Ok(stored.map(|row| of_kind(row, kind)));
     };
-    works_repository::save(pool, source, id, &work, now).await?;
+    if !works_repository::save(pool, source, kind, id, &work, now).await? {
+        // Otra consulta posterior terminó antes: manda la suya.
+        let latest = works_repository::find(pool, source, kind, id).await?;
+        return Ok(latest.map(|row| of_kind(row, kind)));
+    }
     let row = StoredWork {
         work,
         fetched_at: now,
@@ -333,6 +396,7 @@ fn of_kind(row: StoredWork, kind: EntryType) -> StoredWork {
 }
 
 fn is_fresh(row: &StoredWork, now: DateTime<Utc>) -> bool {
+    // En las series las fechas ya están guardadas: solo hace falta mirar si han cambiado.
     let has_aired = row
         .work
         .next_episode
@@ -345,6 +409,7 @@ fn compose(
     found: Vec<(DetailSource, StoredWork)>,
     owned: &[OwnedWork],
     unavailable: Vec<DetailSource>,
+    completed: Option<u32>,
     now: DateTime<Utc>,
 ) -> EntryDetails {
     let mut details = EntryDetails {
@@ -376,7 +441,12 @@ fn compose(
                 scale: rating.scale,
                 votes: rating.votes,
             }));
-        details.pages.extend(work.pages.iter().cloned());
+        // Trakt y Simkl dan los dos la página de IMDb.
+        for page in &work.pages {
+            if !details.pages.iter().any(|known| known.name == page.name) {
+                details.pages.push(page.clone());
+            }
+        }
         // Simkl y Steam solo aportan notas y enlaces: el resto es de AniList o IGDB.
         if source != DetailSource::from(ExternalSource::for_type(kind)) {
             continue;
@@ -390,6 +460,22 @@ fn compose(
                 aired,
                 next_number: next.map(|next| next.number),
                 next_airs_at: next.map(|next| next.airs_at),
+                seasons: Vec::new(),
+                new_season: None,
+            });
+        }
+        if kind == EntryType::Series && !work.seasons.is_empty() {
+            let aired = aired_episodes(&work.seasons, now);
+            let dates = work.seasons.iter().flat_map(|season| &season.pending);
+            let next = dates.flatten().copied().filter(|date| *date > now).min();
+            details.episodes = Some(Episodes {
+                attribution: attribution.clone(),
+                total: work.total,
+                aired: Some(aired),
+                next_number: next.map(|_| aired + 1),
+                next_airs_at: next,
+                seasons: work.seasons.iter().map(|season| season.at(now)).collect(),
+                new_season: completed.and_then(|seen| new_season(&work.seasons, seen)),
             });
         }
         details.playtime = work.hours.map(|hours| Playtime {
@@ -416,6 +502,7 @@ fn compose(
         details.overview = Some(Overview {
             attribution,
             synopsis: work.synopsis,
+            synopsis_language: if work.synopsis_in_spanish { "es" } else { "en" },
             banner_image: work.banner_image,
             genres: work.genres,
             airing: work.airing,
@@ -432,6 +519,57 @@ fn compose(
         });
     }
     details
+}
+
+/// La primera temporada que empieza donde la persona lo dejó al completar la serie.
+fn new_season(seasons: &[WorkSeason], seen: u32) -> Option<u32> {
+    let mut before = 0;
+    for season in seasons {
+        if seen > 0 && before >= seen {
+            return Some(season.number);
+        }
+        before += season.episodes;
+    }
+    None
+}
+
+/// Completa una serie o película recién vinculada por su título: total, temporadas y portada.
+pub(crate) async fn fill_screen(
+    pool: &PgPool,
+    catalog: &ExternalSearchService,
+    user_id: Uuid,
+    entry_id: Uuid,
+) -> Result<(), ApiError> {
+    let entry = {
+        let mut db = pool.acquire().await?;
+        entry_repository::find_owned(&mut db, entry_id, user_id).await?
+    };
+    let Some(entry) = entry else { return Ok(()) };
+    let kind = entry.r#type;
+    let (EntryType::Series | EntryType::Movie, Some(id)) = (kind, catalog_id(&entry)) else {
+        return Ok(());
+    };
+    let row = load(
+        pool,
+        catalog,
+        DetailSource::Trakt,
+        kind,
+        id,
+        Work::default(),
+    )
+    .await?;
+    let Some(row) = row.filter(|row| row.work.url.is_some()) else {
+        return Ok(());
+    };
+    let mut tx = pool.begin().await?;
+    // Mientras respondía Trakt, la entrada pudo borrarse o cambiar de obra.
+    let locked = entry_repository::lock_owned(&mut tx, entry_id, user_id).await?;
+    if locked.is_some_and(|now| now.r#type == kind && now.external_id.as_deref() == Some(id)) {
+        works_repository::link(&mut tx, entry_id, ExternalSource::Trakt, id, &row.work).await?;
+        works_repository::complete_series(&mut tx, entry_id, &row.work).await?;
+        tx.commit().await?;
+    }
+    Ok(())
 }
 
 fn related_item(item: RelatedWork, owned: &[OwnedWork]) -> RelatedItem {

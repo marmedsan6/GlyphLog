@@ -25,6 +25,8 @@ export function StatsByTypeChart({ stats }: StatsByTypeChartProps) {
       count: stats.by_type.game || 0,
       fill: "oklch(var(--chart-game))",
     },
+    { name: "Series", count: stats.by_type.series || 0, fill: "oklch(var(--chart-series))" },
+    { name: "Películas", count: stats.by_type.movie || 0, fill: "oklch(var(--chart-movie))" },
   ];
 
   const hasData = data.some((item) => item.count > 0);

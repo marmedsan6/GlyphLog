@@ -1,3 +1,6 @@
+import { airedCount, formatSeriesProgress, episodeLabel } from './series-progress'
+import { getStatusLabel } from './entry-labels'
+import type { EntryResponse } from '@/types'
 import { FIXED_PROGRESS_UNIT } from '@/components/shared/entry-form/entry-form-schema'
 import type { EntryStatus, EntryType, ProgressUnit, ReleaseStatus } from '@/types'
 
@@ -5,6 +8,7 @@ import type { EntryStatus, EntryType, ProgressUnit, ReleaseStatus } from '@/type
 // «En curso») las aplica la API: aquí solo se decide qué enseñar y qué valor pedir.
 
 export interface ProgressSource {
+  seasons?: EntryResponse['seasons']
   type: EntryType
   status: EntryStatus
   progress_unit?: ProgressUnit | null
@@ -28,6 +32,7 @@ const SHORT_UNITS: Record<ProgressUnit, string> = {
   minutes: 'min',
   percentage: '%',
   hours: 'h',
+  views: 'vistas',
 }
 
 const amountFormat = new Intl.NumberFormat('es-ES', {
@@ -38,7 +43,7 @@ const amountFormat = new Intl.NumberFormat('es-ES', {
 export function getProgressUnit(
   entry: Pick<ProgressSource, 'type' | 'progress_unit'>
 ): ProgressUnit {
-  return entry.progress_unit ?? FIXED_PROGRESS_UNIT[entry.type]
+  return entry.progress_unit ?? FIXED_PROGRESS_UNIT[entry.type] ?? 'episodes'
 }
 
 // 14.5 → «14,5».
@@ -47,6 +52,11 @@ export function formatAmount(value: number): string {
 }
 
 export function formatShortProgress(entry: ProgressSource): string {
+  if (entry.type === 'movie') return getStatusLabel(entry.type, entry.status)
+  if (entry.type === 'series')
+    return formatSeriesProgress(entry.current_progress ?? 0, entry.seasons)
+  if (!FIXED_PROGRESS_UNIT[entry.type] && !entry.progress_unit)
+    return formatAmount(entry.current_progress ?? 0)
   const current = formatAmount(entry.current_progress ?? 0)
   const total = entry.progress_total ? ` / ${formatAmount(entry.progress_total)}` : ''
   return `${current}${total} ${SHORT_UNITS[getProgressUnit(entry)]}`
@@ -54,7 +64,7 @@ export function formatShortProgress(entry: ProgressSource): string {
 
 // Sin total no hay proporción. Un juego puede pasar de su estimación: la barra se queda llena.
 export function getProgressPercent(entry: ProgressSource): number | null {
-  if (!entry.progress_total || entry.progress_total <= 0) return null
+  if (entry.type === 'movie' || !entry.progress_total || entry.progress_total <= 0) return null
   const ratio = ((entry.current_progress ?? 0) / entry.progress_total) * 100
   return Math.min(100, Math.max(0, ratio))
 }
@@ -64,13 +74,30 @@ export function isAtTotal(entry: ProgressSource): boolean {
 }
 
 export function isUpToDate(entry: ProgressSource): boolean {
-  return entry.release_status === 'ongoing' && isAtTotal(entry)
+  const aired = airedCount(entry.seasons)
+  if (entry.type === 'series' && aired != null) {
+    return (
+      entry.status !== 'completed' &&
+      (entry.current_progress ?? 0) >= aired &&
+      (entry.release_status === 'ongoing' ||
+        !!entry.seasons?.some((s) => !s.episodes || s.aired < s.episodes))
+    )
+  }
+  return entry.type !== 'movie' && entry.release_status === 'ongoing' && isAtTotal(entry)
 }
 
 export function getNextStep(entry: ProgressSource): NextStep {
   if (entry.status === 'completed') return { kind: 'completed', label: 'Completado' }
 
+  if (entry.type === 'movie') return { kind: 'complete', label: 'Marcar como vista' }
   const current = entry.current_progress ?? 0
+  const aired = airedCount(entry.seasons)
+  if (entry.type === 'series' && aired != null) {
+    if (isUpToDate(entry)) return { kind: 'up-to-date', label: 'Al día' }
+    if (current >= aired) return { kind: 'complete', label: 'Marcar como completada' }
+    const value = current + 1
+    return { kind: 'advance', value, label: `Visto ${episodeLabel(value, entry.seasons)}` }
+  }
   if (getProgressUnit(entry) === 'hours') {
     const value = Math.round((current + GAME_STEP) * 100) / 100
     return { kind: 'advance', value, label: `+${formatAmount(GAME_STEP)} h` }
@@ -105,6 +132,10 @@ export function parseProgressInput(raw: string, entry: ProgressSource): ParsedNu
     if ((text.split('.')[1]?.length ?? 0) > 2) return { error: 'Máximo dos decimales' }
   } else if (!Number.isInteger(value)) {
     return { error: 'Solo números enteros' }
+  }
+  const aired = airedCount(entry.seasons)
+  if (entry.type === 'series' && aired != null) {
+    return value > aired ? { error: 'Ese episodio todavía no se ha emitido.' } : { value }
   }
   if (entry.type !== 'game' && entry.progress_total != null && value > entry.progress_total) {
     return { error: `No puede superar ${formatAmount(entry.progress_total)}` }

@@ -43,7 +43,15 @@ describe('notas externas', () => {
 describe('rejilla de episodios', () => {
   const episodes = (total: number | null, aired: number | null) =>
     emptyDetails({
-      episodes: { attribution: attribution(), total, aired, next_number: null, next_airs_at: null },
+      episodes: {
+        seasons: [],
+        new_season: null,
+        attribution: attribution(),
+        total,
+        aired,
+        next_number: null,
+        next_airs_at: null,
+      },
     })
 
   it('goes up to the total, or to what has aired or been watched', () => {

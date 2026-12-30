@@ -9,7 +9,7 @@ import type { MockCreatedEntry } from '../../fixtures/api-mocks';
  * una a la colección como "Plan to Watch".
  *
  * Flujo: menú "+" → Recomendaciones → tipo (Anime) → POST /ai/recommendations
- * → tarjetas en el chat → "Añadir a Plan to Watch" → POST /entries/ → toast.
+ * → tarjetas en el chat → "Añadir a pendientes" → POST /entries/ → toast.
  */
 
 test.describe('GlyphAI Chat — recomendaciones', () => {
@@ -37,7 +37,7 @@ test.describe('GlyphAI Chat — recomendaciones', () => {
     await chatPage.addToPlanToWatchButton.first().click();
 
     // ASSERT — toast de éxito (exact: true evita el span role="status" del toast)
-    await expect(page.getByText('Añadido a Plan to Watch', { exact: true })).toBeVisible();
+    await expect(page.getByText('Añadido a pendientes', { exact: true })).toBeVisible();
 
     // ASSERT — se creó la entrada con estado plan_to_watch
     expect(created).toHaveLength(1);

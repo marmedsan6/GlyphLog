@@ -23,6 +23,7 @@ const WEEK_STARTS = [
 export function makeWeeks(values: Partial<Omit<WeekPace, 'week_start'>>[] = []): WeekPace[] {
   return WEEK_STARTS.map((week_start, index) => ({
     week_start,
+    movies: 0,
     episodes: 0,
     chapters: 0,
     hours: 0,
@@ -36,6 +37,7 @@ export function makeContinuing(overrides: Partial<ContinuingItem> = {}): Continu
     title: 'Herbal Diaries',
     type: 'anime',
     cover_image: 'https://img.example/herbal.jpg',
+    seasons: null,
     season: 'fall',
     year: 2026,
     current_progress: 10,

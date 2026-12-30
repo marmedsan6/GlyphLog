@@ -1026,6 +1026,7 @@ async fn enrichment_matches_the_work_and_does_not_touch_activity() {
                 StoredCatalogFields {
                     season: false,
                     external_ref: true,
+                    year: None,
                 },
             )
             .await

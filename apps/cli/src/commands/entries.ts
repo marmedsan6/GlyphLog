@@ -19,7 +19,7 @@ import {
 } from "../output.js";
 import { askConfirm } from "../password.js";
 
-const ENTRY_TYPES = ["anime", "manga", "game"] as const;
+const ENTRY_TYPES = ["anime", "manga", "game", "series", "movie"] as const;
 const ENTRY_STATUSES = [
   "watching",
   "completed",
@@ -164,7 +164,7 @@ export function registerEntryCommands(program: Command, deps: CliDeps): void {
     .option("--cover-image-url <url>", "URL de la portada")
     .option(
       "--progress-total <n>",
-      "total de progreso (episodios, capítulos u horas según el tipo)",
+      "total de progreso (episodios, capítulos, horas o visionados según el tipo)",
       floatOption("--progress-total"),
     )
     .option("--json", "salida JSON")
@@ -305,7 +305,7 @@ export function registerEntryCommands(program: Command, deps: CliDeps): void {
   program
     .command("progress")
     .description(
-      "Registra progreso en una entrada (episodios, capítulos u horas)",
+      "Registra progreso en una entrada (episodios, capítulos, horas o visionados)",
     )
     .argument("<id>", "UUID de la entrada")
     .argument(

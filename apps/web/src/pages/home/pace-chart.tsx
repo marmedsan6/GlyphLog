@@ -29,7 +29,7 @@ export function PaceChart({ className }: { className: string }) {
 }
 
 function isEmptyWeek(week: WeekPace): boolean {
-  return week.episodes === 0 && week.chapters === 0 && week.hours === 0
+  return week.episodes === 0 && week.chapters === 0 && week.hours === 0 && !week.movies
 }
 
 function PaceBars({ weeks }: { weeks: WeekPace[] }) {
@@ -90,5 +90,5 @@ function PaceBars({ weeks }: { weeks: WeekPace[] }) {
 // lleva una barra mínima para que no parezca vacía.
 function barHeight(week: WeekPace, max: number): string {
   if (max > 0 && week.episodes > 0) return `${(week.episodes / max) * 100}%`
-  return week.chapters > 0 || week.hours > 0 ? '3px' : '0%'
+  return week.chapters > 0 || week.hours > 0 || week.movies > 0 ? '3px' : '0%'
 }

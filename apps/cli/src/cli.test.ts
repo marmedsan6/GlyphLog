@@ -278,4 +278,129 @@ describe("CLI glyphlog", () => {
     );
     expect(outLines.join("\n")).toContain("Frieren");
   });
+
+  it("entries add acepta series y movie", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({
+      status: 201,
+      body: { id: "e1", title: "Severance" },
+    }));
+    await run(fetchImpl, [
+      "entries",
+      "add",
+      "--title",
+      "Severance",
+      "--type",
+      "series",
+      "--status",
+      "watching",
+      "--progress-total",
+      "19",
+    ]);
+    expect((calls[0].init?.body as FormData).get("type")).toBe("series");
+
+    await run(fetchImpl, [
+      "entries",
+      "add",
+      "--title",
+      "Dune",
+      "--type",
+      "movie",
+      "--status",
+      "completed",
+    ]);
+    expect((calls[1].init?.body as FormData).get("type")).toBe("movie");
+  });
+
+  it("entries list pinta series por temporada y películas como vistas, sin romperse", async () => {
+    const { fetchImpl } = fakeFetch(() => ({
+      status: 200,
+      body: {
+        entries: [
+          {
+            id: "s1",
+            title: "Severance",
+            type: "series",
+            status: "watching",
+            rating: null,
+            cover_image: null,
+            genres: null,
+            progress_unit: "episodes",
+            progress_total: 19,
+            current_progress: 12,
+            seasons: [
+              { number: 1, episodes: 9, aired: 9 },
+              { number: 2, episodes: 10, aired: 10 },
+            ],
+            created_at: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: "m1",
+            title: "Dune",
+            type: "movie",
+            status: "completed",
+            rating: 8,
+            cover_image: null,
+            genres: null,
+            progress_unit: "views",
+            progress_total: 1,
+            current_progress: 1,
+            seasons: null,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+          {
+            id: "m2",
+            title: "Dune: Parte dos",
+            type: "movie",
+            status: "plan_to_watch",
+            rating: null,
+            cover_image: null,
+            genres: null,
+            progress_unit: "views",
+            progress_total: 1,
+            current_progress: 0,
+            seasons: null,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+        total: 3,
+        page: 1,
+        limit: 15,
+        total_pages: 1,
+      },
+    }));
+    await run(fetchImpl, ["entries", "list"]);
+    const out = outLines.join("\n");
+    expect(out).toContain("T2, ep. 3 de 10");
+    expect(out).toContain("vista");
+    expect(out).toContain("sin ver");
+  });
+
+  it("un tipo o una unidad de progreso desconocidos no rompen la lista", async () => {
+    const { fetchImpl } = fakeFetch(() => ({
+      status: 200,
+      body: {
+        entries: [
+          {
+            id: "x1",
+            title: "Algo raro",
+            type: "kdrama",
+            status: "watching",
+            rating: null,
+            cover_image: null,
+            genres: null,
+            progress_unit: "temporadas",
+            progress_total: 16,
+            current_progress: 3,
+            created_at: "2026-01-01T00:00:00Z",
+          },
+        ],
+        total: 1,
+        page: 1,
+        limit: 15,
+        total_pages: 1,
+      },
+    }));
+    await run(fetchImpl, ["entries", "list"]);
+    expect(outLines.join("\n")).toContain("3/16 temporadas");
+  });
 });

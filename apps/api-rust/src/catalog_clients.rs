@@ -48,7 +48,7 @@ pub(crate) struct SearchResult {
     #[serde(rename = "type")]
     pub(crate) entry_type: EntryType,
     #[schema(value_type = crate::openapi::CatalogSource)]
-    source: &'static str,
+    pub(crate) source: &'static str,
     #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?$")]
     pub(crate) progress_total: Option<String>,
     #[schema(required)]
@@ -57,7 +57,7 @@ pub(crate) struct SearchResult {
     // Solo anime de AniList; manga y juegos siempre null.
     #[schema(required)]
     pub(crate) season: Option<Season>,
-    // Id de AniList o IGDB como texto.
+    // Id de AniList, IGDB o Trakt como texto.
     #[schema(required)]
     pub(crate) external_id: Option<String>,
     #[serde(skip)]
@@ -69,6 +69,7 @@ impl SearchResult {
         let source = match self.source {
             "AniList" => ExternalSource::AniList,
             "IGDB" => ExternalSource::Igdb,
+            "Trakt" => ExternalSource::Trakt,
             _ => return None,
         };
         Some(ExternalRef {

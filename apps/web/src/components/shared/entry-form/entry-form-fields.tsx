@@ -49,6 +49,7 @@ export function EntryFormFields({
         <EntryStatusSelect />
       </div>
       <ProgressConfigSelector
+        linked={isAutocompleted}
         progressTotalSource={progressTotalSource}
         onProgressTotalSource={onProgressTotalSource}
       />

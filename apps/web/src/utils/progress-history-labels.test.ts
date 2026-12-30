@@ -85,6 +85,28 @@ describe('progress-history-labels', () => {
   })
 
   describe('formatEventDescription', () => {
+    it('muestra la temporada y evita contadores de películas', () => {
+      const event: ProgressHistoryEvent = {
+        id: '3',
+        entry_id: 'e1',
+        previous_value: 0,
+        current_value: 1,
+        delta: 1,
+        unit: 'views',
+        recorded_at: new Date().toISOString(),
+        note: null,
+        source: 'web',
+        event_type: 'update',
+        user_id: 'u1',
+      }
+      expect(formatEventDescription(event)).toBe('Vista')
+      expect(
+        formatEventDescription({ ...event, unit: 'episodes' }, [
+          { number: 1, episodes: 3, aired: 2 },
+        ])
+      ).toBe('T1, ep. 0 de 3 → T1, ep. 1 de 3')
+    })
+
     it('formats reset event', () => {
       const event: ProgressHistoryEvent = {
         id: '1',

@@ -3,13 +3,14 @@ import { useQueryClient } from '@tanstack/react-query'
 import { deleteEntry, updateEntry } from '@/services/entry.service'
 import { runLimited } from '@/utils/run-limited'
 import { getSaveErrorMessage } from '@/utils/api-errors'
-import type { EntryStatus } from '@/types'
+import type { EntryStatus, EntryType } from '@/types'
 import { invalidateEntryData } from './invalidate-entry-data'
 import { useEntrySaver } from './useEntrySaver'
 
 const CONCURRENCY = 4
 
 export interface SelectedEntry {
+  type?: EntryType
   id: string
   title: string
   status: EntryStatus

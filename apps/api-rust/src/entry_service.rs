@@ -1,5 +1,6 @@
 //! Casos de uso de lectura y actualización transaccional del progreso.
 
+use chrono::Utc;
 use rust_decimal::Decimal;
 
 use sqlx::PgPool;
@@ -8,10 +9,12 @@ use uuid::Uuid;
 use crate::{
     auth::{self, JwtVerifier},
     collection::EntryUpdate,
+    details_service,
     entry_repository::{self, Entry, EntryType, ReleaseLookup, ReleaseStatus},
     error::ApiError,
     external_search::ExternalSearchService,
-    progress::{ProgressUpdate, progress_unit, status_after_progress},
+    progress::{ProgressUpdate, check_aired, progress_unit, status_after_progress},
+    work::{DetailSource, Work},
 };
 
 pub(crate) async fn get_entry(
@@ -65,6 +68,25 @@ pub(crate) async fn lookup_release(
             .await?
             .ok_or(ApiError::NotFound)?
     };
+    // El catálogo manda en las series: al avanzar se pone al día lo emitido, el total y si ha
+    // terminado. `load` lo escribe en la entrada, así que no hay nada que pasar a la escritura.
+    if entry.r#type == EntryType::Series {
+        if entry.external_source.as_deref() == Some("trakt")
+            && Some(value) > entry.current_progress
+            && let Some(id) = &entry.external_id
+        {
+            details_service::load(
+                pool,
+                catalog,
+                DetailSource::Trakt,
+                EntryType::Series,
+                id,
+                Work::default(),
+            )
+            .await?;
+        }
+        return Ok(None);
+    }
     let total = match change {
         ProgressChange::Edit(data) => {
             if data.entry_type.is_some_and(|kind| kind != entry.r#type) {
@@ -169,6 +191,7 @@ pub(crate) async fn record_owned(
     let new_value = update
         .validate(unit, entry.r#type, total)
         .map_err(ApiError::Invalid)?;
+    check_aired(&entry, entry.r#type, Some(new_value), Utc::now()).map_err(ApiError::Invalid)?;
     refresh_locked(tx, &mut entry, release, Some(new_value), total).await?;
     let new_status = status_after_progress(
         &entry,
@@ -178,6 +201,20 @@ pub(crate) async fn record_owned(
         update.status,
         update.wants_completion(total),
     );
+    if entry.r#type == EntryType::Movie
+        && entry.current_progress == Some(new_value)
+        && update.note.is_none()
+    {
+        // Repetir «vista» no es verla otra vez, pero sin verla se puede abandonar.
+        if new_status == entry.status {
+            return Ok(entry);
+        }
+        entry_repository::update_progress(&mut *tx, entry_id, user_id, new_value, new_status)
+            .await?;
+        return entry_repository::find_owned(&mut *tx, entry_id, user_id)
+            .await?
+            .ok_or(ApiError::NotFound);
+    }
 
     entry_repository::record_progress(
         &mut *tx,

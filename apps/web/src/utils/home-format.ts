@@ -1,4 +1,6 @@
-import type { EntryType, ProgressUnit } from '@/types'
+import { getTypeLabel } from './entry-labels'
+import { getProgressUnit } from './tracking'
+import { formatSeriesProgress, episodeLabel } from './series-progress'
 import type { ContinuingItem, WeekPace } from '@/types/home'
 import { getSeasonLabel } from './season-labels'
 
@@ -21,19 +23,6 @@ const SHORT_MONTHS = [
   'nov',
   'dic',
 ]
-
-const TYPE_LABELS: Record<EntryType, string> = {
-  anime: 'Anime',
-  manga: 'Manga',
-  game: 'Videojuego',
-}
-
-// Unidad que se supone cuando la entrada no la tiene (EC-19: «Episodio 0»).
-const DEFAULT_UNIT: Record<EntryType, ProgressUnit> = {
-  anime: 'episodes',
-  manga: 'chapters',
-  game: 'hours',
-}
 
 const UPCOMING_WINDOW_MS = 7 * 24 * 60 * 60 * 1000
 
@@ -58,6 +47,7 @@ function countLabel(value: number, singular: string, plural: string): string {
 export function getPaceLabel(week: WeekPace): string {
   const parts = [countLabel(week.episodes, 'episodio', 'episodios')]
   if (week.chapters !== 0) parts.push(countLabel(week.chapters, 'capítulo', 'capítulos'))
+  if (week.movies) parts.push(countLabel(week.movies, 'película', 'películas'))
   if (week.hours !== 0) parts.push(`${formatDecimal(week.hours)} h`)
   return `Semana del ${formatWeekStart(week.week_start)}: ${parts.join(', ')}`
 }
@@ -65,16 +55,19 @@ export function getPaceLabel(week: WeekPace): string {
 // Bajo el título: la temporada para un anime que la tiene; si no, el tipo.
 export function getContinuingSubtitle(item: ContinuingItem): string {
   if (item.type === 'anime' && item.season) return getSeasonLabel(item.season, item.year)
-  return TYPE_LABELS[item.type]
+  return getTypeLabel(item.type)
 }
 
 // «Episodio 10 de 12», «Capítulo 241», «12 h de 40 h»…
 export function getContinuingProgress(item: ContinuingItem): string {
-  const unit = item.progress_unit ?? DEFAULT_UNIT[item.type]
+  if (item.type === 'series') return formatSeriesProgress(item.current_progress ?? 0, item.seasons)
+  const unit = getProgressUnit(item)
   const current = formatDecimal(item.current_progress ?? 0)
   const total = item.progress_total != null ? formatDecimal(item.progress_total) : null
 
   switch (unit) {
+    case 'views':
+      return item.current_progress ? 'Vista' : 'Planeo ver'
     case 'hours':
       return total ? `${current} h de ${total} h` : `${current} h`
     case 'minutes':
@@ -97,5 +90,7 @@ export function getNextEpisodeNotice(item: ContinuingItem, now: Date): string | 
   const airingAt = new Date(item.next_episode.airing_at)
   const wait = airingAt.getTime() - now.getTime()
   if (Number.isNaN(wait) || wait <= 0 || wait > UPCOMING_WINDOW_MS) return null
+  if (item.type === 'series')
+    return `${episodeLabel(item.next_episode.number, item.seasons)} sale el ${weekdayFormat.format(airingAt)}`
   return `El ${item.next_episode.number} sale el ${weekdayFormat.format(airingAt)}`
 }

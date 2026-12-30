@@ -13,7 +13,13 @@ interface DataTabProps {
 
 type FactRow = [label: string, value: string | number | null | undefined]
 
-const PEOPLE_TITLES = { anime: 'Reparto', manga: 'Autores', game: 'Equipo' }
+const PEOPLE_TITLES = {
+  anime: 'Reparto',
+  manga: 'Autores',
+  game: 'Equipo',
+  series: 'Reparto',
+  movie: 'Reparto',
+}
 
 function Facts({ rows }: { rows: FactRow[] }) {
   return (
@@ -49,7 +55,11 @@ export function DataTab({ entry, details }: DataTabProps) {
     ],
     [
       isGame ? 'Duración estimada' : 'Total',
-      entry.progress_total != null ? `${formatAmount(entry.progress_total)} ${unit}` : '—',
+      entry.type === 'movie'
+        ? null
+        : entry.progress_total != null
+          ? `${formatAmount(entry.progress_total)} ${unit}`
+          : '—',
     ],
   ]
   const catalog: FactRow[] = overview
@@ -58,7 +68,10 @@ export function DataTab({ entry, details }: DataTabProps) {
         ['Formato', overview.format && getCatalogTerm(overview.format)],
         ['Situación', overview.airing && getAiringLabel(overview.airing, entry.type)],
         ['Origen', overview.origin && getCatalogTerm(overview.origin)],
-        ['Duración por episodio', overview.minutes && `${overview.minutes} min`],
+        [
+          entry.type === 'movie' ? 'Duración' : 'Duración por episodio',
+          overview.minutes && `${overview.minutes} min`,
+        ],
         ['Volúmenes', overview.volumes],
         [isGame ? 'Desarrolladora' : 'Estudio', overview.studios.join(', ')],
         ['Dirección', overview.directors.join(', ')],
