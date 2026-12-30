@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::Serialize;
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Connection, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -164,28 +164,35 @@ async fn import_entry(
         }
         None => (),
     }
-    let exists =
-        entry_repository::import_exists(db, user_id, &normalized, entry.r#type, entry.year)
-            .await
-            .map_err(|error| {
-                *failure = Some(SessionFailure::Lookup);
-                import_db_error::lookup(&error, &normalized, user_id)
-            })?;
+    // Comprobar y crear van juntos: otra alta del mismo título espera a que esto termine.
+    let checked = async {
+        let mut tx = db.begin().await?;
+        let (kind, year) = (entry.r#type, entry.year);
+        let exists =
+            entry_repository::import_exists(&mut tx, user_id, &normalized, kind, year).await?;
+        Ok((tx, exists))
+    };
+    let (mut tx, exists) = checked.await.map_err(|error| {
+        *failure = Some(SessionFailure::Lookup);
+        import_db_error::lookup(&error, &normalized, user_id)
+    })?;
     if exists {
         return Ok(false);
     }
     let data = entry.to_entry_create()?;
     let entry_id = Uuid::new_v4();
     // Cada INSERT se confirma por separado, con progreso cero y sin emitir eventos.
-    entry_repository::insert_entry_with_id(db, entry_id, user_id, &data)
-        .await
-        .map_err(|error| {
-            let reason = import_db_error::insert(&error, entry_id, user_id, &data);
-            if !import_db_error::is_integrity_error(&error) {
-                *failure = Some(SessionFailure::Insert(reason.clone()));
-            }
-            reason
-        })?;
+    let inserted = async {
+        entry_repository::insert_entry_with_id(&mut tx, entry_id, user_id, &data).await?;
+        tx.commit().await
+    };
+    inserted.await.map_err(|error| {
+        let reason = import_db_error::insert(&error, entry_id, user_id, &data);
+        if !import_db_error::is_integrity_error(&error) {
+            *failure = Some(SessionFailure::Insert(reason.clone()));
+        }
+        reason
+    })?;
     let stored = StoredCatalogFields {
         year: data.year,
         ..StoredCatalogFields::default()

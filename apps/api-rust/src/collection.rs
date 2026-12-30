@@ -470,7 +470,12 @@ fn parse_external_source(value: &str) -> Result<ExternalSource, String> {
 
 pub(crate) fn parse_external_id(value: String) -> Result<String, String> {
     if value.len() <= EXTERNAL_ID_MAX_LENGTH && value.bytes().all(|byte| byte.is_ascii_digit()) {
-        Ok(value)
+        // «01388» es la obra 1388: sin los ceros no se cuela dos veces.
+        let canonical = value.trim_start_matches('0');
+        Ok(match canonical {
+            "" => value,
+            _ => canonical.into(),
+        })
     } else {
         Err("Value error, external_id no es válido".into())
     }

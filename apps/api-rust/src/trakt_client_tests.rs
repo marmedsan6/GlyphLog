@@ -109,6 +109,10 @@ async fn an_unknown_work_is_empty_and_an_outage_is_an_error() {
         "/shows/9",
         FakeTrakt::item("9", "Sin temporadas", 2020, "ended"),
     );
+    // Trakt responde una lista vacía si no hay temporadas: que falten es un fallo.
+    let broken = client(&fake).work(&http, WorkKind::Series, "9").await;
+    assert!(broken.is_err());
+    fake.set("/shows/9/seasons", json!([]));
     let bare = client(&fake).work(&http, WorkKind::Series, "9").await;
     assert_eq!(bare.unwrap().total, None);
 
@@ -121,7 +125,7 @@ async fn an_unknown_work_is_empty_and_an_outage_is_an_error() {
 fn seasons_without_dates_follow_the_aired_count() {
     let now = Utc::now();
     let at = |body: Value| {
-        let seasons = parse_seasons(&body, now);
+        let seasons = parse_seasons(&body, now).unwrap();
         let season = seasons[0].at(now);
         (season.episodes, season.aired)
     };
@@ -144,7 +148,23 @@ fn an_episode_counts_as_aired_when_its_date_arrives() {
         {"number": 1, "first_aired": "2026-12-01T00:00:00Z"},
         {"number": 2, "first_aired": "2026-12-08T00:00:00Z"}]}]);
     let day = |text: &str| text.parse::<DateTime<Utc>>().unwrap();
-    let seasons = parse_seasons(&body, day("2026-12-02T00:00:00Z"));
+    let seasons = parse_seasons(&body, day("2026-12-02T00:00:00Z")).unwrap();
     assert_eq!(seasons[0].at(day("2026-12-07T23:59:00Z")).aired, 1);
     assert_eq!(seasons[0].at(day("2026-12-08T00:01:00Z")).aired, 2);
+}
+
+#[test]
+fn seasons_that_make_no_sense_are_an_outage_and_not_an_empty_series() {
+    let now = Utc::now();
+    assert_eq!(
+        parse_seasons(&json!([]), now).map(|seasons| seasons.len()),
+        Some(0)
+    );
+    for broken in [
+        Value::Null,
+        json!({"error": "x"}),
+        json!([{"number": 1, "episode_count": u64::MAX, "aired_episodes": 0}]),
+    ] {
+        assert!(parse_seasons(&broken, now).is_none(), "{broken}");
+    }
 }

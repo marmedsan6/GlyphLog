@@ -22,7 +22,7 @@ use crate::{
     works_repository,
 };
 
-const DUPLICATE: &str = "Ya tienes una entrada con ese título y tipo";
+pub(crate) const DUPLICATE: &str = "Ya tienes una entrada con ese título y tipo";
 const TYPE_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar el tipo, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
 const UNIT_CONFLICT: &str = "La entrada tiene historial de progreso. Para cambiar la unidad, confirma Reiniciar seguimiento (esto conservará el historial previo y pondrá el progreso actual a 0).";
 
@@ -280,6 +280,17 @@ pub(crate) async fn update_owned(
     }
     if kind != entry.r#type {
         data.progress_unit = Some(Some(fixed_unit));
+    }
+    if kind == entry.r#type
+        && data.external_ref.is_none()
+        && let Some(catalog) = entry.catalog_total()
+        && let Some(total) = data.progress_total
+        && total != entry.progress_total
+        && total != Some(catalog)
+    {
+        return Err(ApiError::Invalid(format!(
+            "El total de esta serie lo pone Trakt: {catalog} episodios"
+        )));
     }
     let current = data.current_progress.unwrap_or(entry.current_progress);
     let total = data.progress_total.unwrap_or(entry.progress_total);

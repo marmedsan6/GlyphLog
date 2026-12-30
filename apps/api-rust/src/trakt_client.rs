@@ -27,6 +27,8 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 const MAX_RESULTS: &str = "6";
 const MAX_RELATED: &str = "8";
 const MAX_CAST: usize = 12;
+/// La temporada más larga que da Trakt ronda los 300. Muy por encima, el dato está roto.
+const MAX_SEASON_EPISODES: u64 = 10_000;
 
 /// Título y sinopsis en español. Sin traducción, los campos quedan vacíos.
 #[derive(Clone, Default)]
@@ -144,7 +146,10 @@ impl TraktClient {
             self.get(http, &related_path, &related_query),
         );
         // Sin temporadas el progreso no tiene sentido; sin reparto o relacionadas, sí.
-        let seasons = parse_seasons(&seasons?.unwrap_or_default(), Utc::now());
+        let seasons = match kind {
+            WorkKind::Movie => Vec::new(),
+            _ => parse_seasons(&seasons?.unwrap_or_default(), Utc::now()).ok_or(Unreachable)?,
+        };
         let related = self
             .related(http, kind, &related.ok().flatten().unwrap_or_default())
             .await;
@@ -381,12 +386,19 @@ fn release_status(kind: WorkKind, item: &Value) -> ReleaseStatus {
     }
 }
 
-/// Sin la temporada 0, que son los especiales y no cuentan para el total.
-fn parse_seasons(body: &Value, now: DateTime<Utc>) -> Vec<WorkSeason> {
+/// Sin la temporada 0, que son los especiales y no cuentan para el total. `None` si la
+/// respuesta no se sostiene: Trakt da una lista, vacía si no hay temporadas, y guardar otra
+/// cosa como «sin temporadas» borraría las que ya se conocen.
+fn parse_seasons(body: &Value, now: DateTime<Utc>) -> Option<Vec<WorkSeason>> {
+    let body = body.as_array()?;
+    if body
+        .iter()
+        .any(|season| season["episode_count"].as_u64() > Some(MAX_SEASON_EPISODES))
+    {
+        return None;
+    }
     let mut seasons: Vec<_> = body
-        .as_array()
-        .into_iter()
-        .flatten()
+        .iter()
         .filter_map(|season| {
             let number = number(&season["number"])?;
             let listed = season["episodes"].as_array().map(Vec::as_slice);
@@ -420,7 +432,7 @@ fn parse_seasons(body: &Value, now: DateTime<Utc>) -> Vec<WorkSeason> {
         })
         .collect();
     seasons.sort_by_key(|season| season.number);
-    seasons
+    Some(seasons)
 }
 
 fn cast(people: &Value) -> Vec<Person> {

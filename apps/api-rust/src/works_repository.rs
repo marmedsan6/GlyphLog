@@ -33,8 +33,9 @@ pub(crate) async fn find(
     }))
 }
 
-/// Guarda lo descargado. Si la obra tiene más episodios que antes, crece el total de las
-/// entradas que tenían el del catálogo; el que escribió cada persona no se toca.
+/// Guarda lo descargado, salvo que otra consulta posterior haya terminado antes. Si la obra tiene más episodios que antes, crece el total de las
+/// entradas que tenían el del catálogo; el que escribió cada persona no se toca, salvo en las
+/// series (`sync_series`).
 pub(crate) async fn save(
     db: &PgPool,
     source: DetailSource,
@@ -51,9 +52,10 @@ pub(crate) async fn save(
     .bind(external_id)
     .fetch_optional(&mut *tx)
     .await?;
-    sqlx::query(
+    let saved = sqlx::query(
         "INSERT INTO works (source, external_id, data, fetched_at) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (source, external_id) DO UPDATE SET data = $3, fetched_at = $4",
+         ON CONFLICT (source, external_id) DO UPDATE SET data = $3, fetched_at = $4
+         WHERE works.fetched_at <= $4",
     )
     .bind(source.storage(kind))
     .bind(external_id)
@@ -61,8 +63,11 @@ pub(crate) async fn save(
     .bind(fetched_at)
     .execute(&mut *tx)
     .await?;
+    if saved.rows_affected() == 0 {
+        return tx.commit().await;
+    }
     if source == DetailSource::Trakt && kind == EntryType::Series {
-        sync_series(&mut tx, external_id, work, previous.flatten()).await?;
+        sync_series(&mut tx, external_id, work).await?;
     } else if let (Some(previous), Some(total), Some(kind)) =
         (previous.flatten(), work.total.map(i64::from), work.kind)
         && total > previous
@@ -104,30 +109,24 @@ pub(crate) async fn complete_series(
 }
 
 /// El total y el final de una serie los manda el catálogo: cambian al anunciarse o recortarse
-/// una temporada, y una serie terminada puede volver. El total que escribió la persona se
-/// respeta, y el estado de su entrada no se toca. Tampoco es actividad.
-async fn sync_series(
-    db: &mut PgConnection,
-    external_id: &str,
-    work: &Work,
-    previous: Option<i64>,
-) -> sqlx::Result<()> {
+/// una temporada, y una serie terminada puede volver. Sustituye al total escrito a mano, que
+/// impediría marcar lo que falta, pero no baja de lo ya visto. El estado de la entrada no se
+/// toca. Tampoco es actividad.
+async fn sync_series(db: &mut PgConnection, external_id: &str, work: &Work) -> sqlx::Result<()> {
     let release = work.airing.map(|airing| match airing {
         Airing::Finished | Airing::Cancelled => ReleaseStatus::Finished,
         _ => ReleaseStatus::Ongoing,
     });
     sqlx::query(
         "UPDATE entries SET
-            release_status = COALESCE($4, release_status),
+            release_status = COALESCE($3, release_status),
             progress_total = CASE
-                WHEN (progress_total IS NULL OR progress_total = $3)
-                    AND COALESCE(current_progress, 0) <= $2 THEN $2
+                WHEN COALESCE(current_progress, 0) <= $2 THEN $2
                 ELSE progress_total END
          WHERE external_source = 'trakt' AND external_id = $1 AND type = 'series'",
     )
     .bind(external_id)
     .bind(work.total.map(i64::from))
-    .bind(previous)
     .bind(release)
     .execute(db)
     .await?;
@@ -189,7 +188,7 @@ pub(crate) async fn link(
     .execute(&mut *db)
     .await?;
     if source == ExternalSource::Trakt && work.kind == Some(WorkKind::Series) {
-        sync_series(db, external_id, work, None).await?;
+        sync_series(db, external_id, work).await?;
     }
     Ok(())
 }

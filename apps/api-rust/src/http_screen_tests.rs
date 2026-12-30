@@ -6,9 +6,13 @@ use super::*;
 use crate::{
     auth::JwtVerifier,
     collection::EntryCreate,
-    collection_service, details_service,
+    collection_service,
+    details_service::{self, CatalogLink},
+    entry_repository::EntryType,
     error::ApiError,
     support_tests::{FakeTrakt, new_work_id},
+    work::DetailSource,
+    works_repository,
 };
 
 fn verifier() -> JwtVerifier {
@@ -403,4 +407,161 @@ async fn restarting_a_seen_movie_leaves_it_pending() {
     assert_eq!(status, StatusCode::OK, "{entry}");
     assert_eq!(entry["status"], "plan_to_watch");
     assert_eq!(progress(&entry), (Some(0.0), Some(1.0)));
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn adding_the_same_title_twice_at_once_creates_one_entry() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    for round in 0..8 {
+        let title = format!("A la vez {round}");
+        let plain = [
+            ("title", title.as_str()),
+            ("type", "movie"),
+            ("status", "plan_to_watch"),
+        ];
+        let dated = [plain[0], plain[1], plain[2], ("year", "2021")];
+        // Con año y sin él son claves distintas en el índice.
+        let (one, other) = tokio::join!(
+            api.create(&user.token, &plain),
+            api.create(&user.token, &dated)
+        );
+        let mut both = [one.0, other.0];
+        both.sort();
+        assert_eq!(both, [StatusCode::CREATED, StatusCode::CONFLICT], "{title}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_work_is_not_repeated_through_a_restart_or_a_padded_id() {
+    let api = Api::start().await;
+    let (trakt, id, user) = (FakeTrakt::start().await, new_work_id(), api.session().await);
+    trakt.movie(&id, "Fargo", 2010);
+    trakt.show(&id, "Fargo", "ended", &[(5, 5)]);
+    let kind = |kind, id| from_catalog(kind, "Fargo", "plan_to_watch", id);
+    add(&api, &user, &trakt, &kind("movie", &id)).await.unwrap();
+    let padded = format!("00{id}");
+    let again = add(&api, &user, &trakt, &kind("movie", &padded)).await;
+    assert!(matches!(again, Err(ApiError::Conflict(_))), "{again:?}");
+
+    let series = add(&api, &user, &trakt, &kind("series", &id))
+        .await
+        .unwrap();
+    let reset = format!("{}/progress/reset", path_of(&series));
+    let (status, body) = api
+        .post(&reset, &user.token, json!({"new_type": "movie"}))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let series = api.get(&path_of(&series), &user.token).await.1;
+    assert_eq!(
+        (&series["type"], &series["external_id"]),
+        (&json!("series"), &json!(id))
+    );
+    assert!(events(&api, &series).await.is_empty());
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn the_catalog_sets_the_total_of_a_linked_series() {
+    let api = Api::start().await;
+    let (trakt, id, user) = (FakeTrakt::start().await, new_work_id(), api.session().await);
+    trakt.show(&id, "A mano", "ended", &[(12, 12), (12, 12)]);
+    let fields = [
+        ("title", "A mano"),
+        ("type", "series"),
+        ("status", "watching"),
+        ("progress_total", "10"),
+    ];
+    let (_, entry) = api.create(&user.token, &fields).await;
+    let link = CatalogLink::parse(json!({"external_id": id}));
+    let entry_id = Uuid::parse_str(entry["id"].as_str().unwrap()).unwrap();
+    let linked = details_service::link(
+        &api.db,
+        &verifier(),
+        &user.token,
+        &trakt.catalog(),
+        link.map(|link| (entry_id, link)),
+    )
+    .await
+    .unwrap();
+    let linked = serde_json::to_value(linked).unwrap();
+    assert_eq!(progress(&linked), (Some(0.0), Some(24.0)));
+
+    let put = async |body| api.put(&path_of(&entry), &user.token, body).await;
+    let (status, body) = put(json!({"progress_total": 10})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, body) = put(json!({"progress_total": 24, "notes": "igual"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let reset = format!("{}/progress/reset", path_of(&entry));
+    let (_, body) = api
+        .post(&reset, &user.token, json!({"new_progress_total": 10}))
+        .await;
+    assert_eq!(progress(&body), (Some(0.0), Some(24.0)));
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_late_or_broken_answer_does_not_undo_what_the_catalog_already_said() {
+    let api = Api::start().await;
+    let (trakt, id, user) = (FakeTrakt::start().await, new_work_id(), api.session().await);
+    trakt.show(&id, "Serie", "returning series", &[(24, 24)]);
+    let fields = from_catalog("series", "Serie", "watching", &id);
+    let entry = add(&api, &user, &trakt, &fields).await.unwrap();
+    let stored = async || {
+        works_repository::find(&api.db, DetailSource::Trakt, EntryType::Series, &id)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let old = stored().await;
+    trakt.show(&id, "Serie", "returning series", &[(24, 25)]);
+    refreshed(&api, &user, &trakt, &id, &entry).await;
+    // La consulta que empezó antes termina después.
+    works_repository::save(
+        &api.db,
+        DetailSource::Trakt,
+        EntryType::Series,
+        &id,
+        &old.work,
+        old.fetched_at,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stored().await.work.total, Some(25));
+
+    trakt.set(&format!("/shows/{id}/seasons"), json!({"error": "x"}));
+    refreshed(&api, &user, &trakt, &id, &entry).await;
+    let entry = api.get(&path_of(&entry), &user.token).await.1;
+    assert_eq!(progress(&entry), (Some(0.0), Some(25.0)));
+    assert_eq!(
+        entry["seasons"],
+        json!([{"number": 1, "episodes": 25, "aired": 24}])
+    );
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_unseen_movie_can_be_dropped_without_inventing_a_viewing() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let fields = [
+        ("title", "Stalker"),
+        ("type", "movie"),
+        ("status", "plan_to_watch"),
+    ];
+    let (_, entry) = api.create(&user.token, &fields).await;
+    let (status, body) = api
+        .post(
+            &format!("{}/progress", path_of(&entry)),
+            &user.token,
+            json!({"new_value": 0, "status": "dropped"}),
+        )
+        .await;
+    assert_eq!(
+        (status, &body["status"]),
+        (StatusCode::OK, &json!("dropped"))
+    );
+    assert!(events(&api, &entry).await.is_empty());
 }

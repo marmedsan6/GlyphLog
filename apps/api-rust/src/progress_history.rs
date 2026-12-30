@@ -9,7 +9,8 @@ use uuid::Uuid;
 
 use crate::{
     auth::{self, JwtVerifier},
-    entry_repository::{self, Entry, EntryType},
+    collection_service::DUPLICATE,
+    entry_repository::{self, Entry, EntryType, ExternalRef, ExternalSource},
     error::ApiError,
     progress::{ProgressUnit, parse_nonnegative_float},
     progress_history_cursor::parse_cursor,
@@ -175,9 +176,37 @@ pub(crate) async fn reset(
         Some(Decimal::ONE)
     } else if entry.r#type == EntryType::Movie && data.new_progress_total.is_none() {
         None
+    } else if let Some(total) = entry.catalog_total().filter(|_| entry_type == entry.r#type) {
+        Some(total)
     } else {
         reset_total(data.new_progress_total, entry.progress_total, unit)?
     };
+    // Con otro tipo puede pasar a ser una obra que ya está en la biblioteca.
+    if entry_type != entry.r#type {
+        // El vínculo que conserva `reset_entry`: entre series y películas, ninguno.
+        let external = entry
+            .external_source
+            .as_deref()
+            .and_then(ExternalSource::parse)
+            .filter(|source| {
+                *source == ExternalSource::for_type(entry_type) && *source != ExternalSource::Trakt
+            })
+            .zip(entry.external_id.clone())
+            .map(|(source, id)| ExternalRef { source, id });
+        if entry_repository::has_duplicate(
+            &mut tx,
+            user_id,
+            Some(entry_id),
+            entry_type,
+            &entry.title,
+            entry.year,
+            external.as_ref(),
+        )
+        .await?
+        {
+            return Err(ApiError::Conflict(DUPLICATE));
+        }
+    }
     let note = match data.reason.as_deref().filter(|value| !value.is_empty()) {
         Some(reason) => format!("Reinicio del seguimiento: {reason}"),
         None => "Reinicio del seguimiento".to_owned(),

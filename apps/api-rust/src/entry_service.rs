@@ -192,13 +192,6 @@ pub(crate) async fn record_owned(
         .validate(unit, entry.r#type, total)
         .map_err(ApiError::Invalid)?;
     check_aired(&entry, entry.r#type, Some(new_value), Utc::now()).map_err(ApiError::Invalid)?;
-    // Repetir «vista» no es verla otra vez.
-    if entry.r#type == EntryType::Movie
-        && entry.current_progress == Some(new_value)
-        && update.note.is_none()
-    {
-        return Ok(entry);
-    }
     refresh_locked(tx, &mut entry, release, Some(new_value), total).await?;
     let new_status = status_after_progress(
         &entry,
@@ -208,6 +201,20 @@ pub(crate) async fn record_owned(
         update.status,
         update.wants_completion(total),
     );
+    if entry.r#type == EntryType::Movie
+        && entry.current_progress == Some(new_value)
+        && update.note.is_none()
+    {
+        // Repetir «vista» no es verla otra vez, pero sin verla se puede abandonar.
+        if new_status == entry.status {
+            return Ok(entry);
+        }
+        entry_repository::update_progress(&mut *tx, entry_id, user_id, new_value, new_status)
+            .await?;
+        return entry_repository::find_owned(&mut *tx, entry_id, user_id)
+            .await?
+            .ok_or(ApiError::NotFound);
+    }
 
     entry_repository::record_progress(
         &mut *tx,

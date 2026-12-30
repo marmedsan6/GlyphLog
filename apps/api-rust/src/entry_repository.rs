@@ -208,6 +208,19 @@ pub(crate) struct Entry {
     pub(crate) seasons: Option<Json<Vec<WorkSeason>>>,
 }
 
+impl Entry {
+    /// Total de una serie vinculada, si el catálogo da sus temporadas.
+    pub(crate) fn catalog_total(&self) -> Option<Decimal> {
+        let seasons = self.seasons.as_ref()?;
+        Some(
+            seasons
+                .iter()
+                .map(|season| Decimal::from(season.episodes))
+                .sum(),
+        )
+    }
+}
+
 pub(crate) async fn enrich_owned(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -446,8 +459,19 @@ fn filter_owned(query: &mut QueryBuilder<'_, Postgres>, user_id: Uuid, params: &
     }
 }
 
+/// Dos altas a la vez del mismo título, una con año y otra sin él, no chocan en los índices.
+/// Quien va a escribir espera aquí a que la persona termine su otra escritura.
+async fn lock_duplicates(db: &mut PgConnection, user_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 9))")
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Si la persona ya tiene la obra. Con dos entradas vinculadas al catálogo decide su id; si a
-/// alguna le falta, el título y el año, y un año sin rellenar cuenta como el mismo.
+/// alguna le falta, el título y el año, y un año sin rellenar cuenta como el mismo. Se llama
+/// en la transacción que escribe: así nadie se cuela entre la comprobación y la escritura.
 pub(crate) async fn has_duplicate(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -457,6 +481,7 @@ pub(crate) async fn has_duplicate(
     year: Option<i32>,
     external: Option<&ExternalRef>,
 ) -> sqlx::Result<bool> {
+    lock_duplicates(db, user_id).await?;
     sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM entries
@@ -552,6 +577,7 @@ pub(crate) async fn import_exists(
     kind: EntryType,
     year: Option<i32>,
 ) -> Result<bool, sqlx::Error> {
+    lock_duplicates(db, user_id).await?;
     sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 AND type = $3
