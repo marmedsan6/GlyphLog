@@ -38,7 +38,7 @@ pub(crate) fn insert(error: &sqlx::Error, id: Uuid, user: Uuid, entry: &EntryCre
             or_none(entry.cover_image.as_deref().map(python_repr)),
             repr_enum(entry.progress_unit),
             repr_float(entry.progress_total),
-            "0".into(),
+            repr_float(Some(entry.current_progress.unwrap_or_default())),
         ]
         .join(", ")
     })

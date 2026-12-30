@@ -240,3 +240,52 @@ async fn movies_and_series_are_told_apart_by_type_and_year() {
         ]
     );
 }
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_import_keeps_how_far_each_work_was() {
+    let db = database().await;
+    let user = new_user(&db).await;
+    let row = |title: &str, kind: &str, current: Value, total: Value| {
+        json!({"title": title, "type": kind, "status": "watching", "confidence": 1,
+               "current_progress": current, "progress_total": total})
+    };
+    let entries = execute_request(json!({"entries": [
+        row("A medias", "anime", json!(17), json!(24)),
+        row("De más", "series", json!(30), json!(24)),
+        row("Horas", "game", json!(42.5), json!(20)),
+        row("Película", "movie", json!(1), json!(1)),
+        row("Sin total", "manga", json!(110.5), Value::Null),
+    ]}))
+    .unwrap();
+
+    let response = execute(
+        &mut db.acquire().await.unwrap(),
+        &catalog().await,
+        user,
+        entries,
+    )
+    .await;
+
+    let errors: Vec<_> = response.errors.iter().map(|error| &error.error).collect();
+    assert!(errors.is_empty(), "{errors:?}");
+    let rows: Vec<(String, f64)> = sqlx::query_as(
+        "SELECT title, current_progress::float8 FROM entries WHERE user_id = $1 ORDER BY title",
+    )
+    .bind(user)
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let rows: Vec<_> = rows.iter().map(|(title, n)| (title.as_str(), *n)).collect();
+    assert_eq!(
+        rows,
+        [
+            ("A medias", 17.0),
+            ("De más", 24.0),
+            ("Horas", 42.5),
+            // Pasa a pendiente, así que no consta como vista.
+            ("Película", 0.0),
+            ("Sin total", 110.0),
+        ]
+    );
+}

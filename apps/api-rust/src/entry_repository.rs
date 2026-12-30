@@ -25,7 +25,18 @@ pub(crate) enum EntryStatus {
     PlanToWatch,
 }
 
-#[derive(utoipa::ToSchema, Serialize, sqlx::Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(
+    utoipa::ToSchema,
+    serde::Deserialize,
+    Serialize,
+    sqlx::Type,
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "entry_type", rename_all = "snake_case")]
 pub(crate) enum EntryType {
@@ -524,8 +535,8 @@ pub(crate) async fn insert_entry_with_id(
             (id, user_id, title, type, status, rating, year, notes, cover_image,
                 progress_unit, progress_total, current_progress, season, external_source,
                 external_id)
-         VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11::text::numeric, $15,
-            $12, $13, $14)",
+         VALUES ($1, $2, $3, $4, $5, $6::text::numeric, $7, $8, $9, $10, $11::text::numeric,
+            $15::text::numeric, $12, $13, $14)",
     )
     .bind(id)
     .bind(user_id)
@@ -549,10 +560,11 @@ pub(crate) async fn insert_entry_with_id(
             .as_ref()
             .map(|external| external.id.as_str()),
     )
-    // Una película vista ya nace con su visionado; lo demás empieza en cero.
-    .bind(i32::from(
-        data.entry_type == EntryType::Movie && data.status == EntryStatus::Completed,
-    ))
+    // Una película vista ya nace con su visionado; lo demás, con lo que traiga la importación.
+    .bind(float_to_numeric(match data.entry_type {
+        EntryType::Movie => f64::from(u8::from(data.status == EntryStatus::Completed)),
+        _ => data.current_progress.unwrap_or_default(),
+    }))
     .execute(db)
     .await?;
     Ok(())
