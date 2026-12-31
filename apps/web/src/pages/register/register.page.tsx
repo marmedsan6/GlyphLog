@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { registerUser } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
+import { LegalLinks } from '@/components/shared/legal-page'
 import { RecoveryCode } from '@/components/shared/recovery-code'
 import { env } from '@/lib/env'
 import { newPasswordError } from '@/utils/new-password'
@@ -158,10 +159,11 @@ export function RegisterPage() {
               Inicia sesión
             </Link>
           </p>
-          <p className="mt-2 text-center">
-            <Link to="/privacy" className="text-xs text-muted-foreground underline hover:no-underline">
-              Privacidad
-            </Link>
+          <p className="mt-4 text-center text-xs text-muted-foreground">
+            Al crear la cuenta, con correo o con Google, aceptas las condiciones de uso.
+          </p>
+          <p className="mt-2 flex justify-center gap-3">
+            <LegalLinks className="text-xs text-muted-foreground underline hover:no-underline" />
           </p>
         </CardContent>
         </Card>

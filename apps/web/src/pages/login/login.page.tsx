@@ -9,6 +9,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { loginUser, loginWithGoogle } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
+import { LegalLinks } from '@/components/shared/legal-page'
 import { env } from '@/lib/env'
 import { takeReturnTo } from '@/lib/return-to'
 
@@ -150,6 +151,10 @@ export function LoginPage() {
                 <div className="h-px flex-1 bg-border" />
               </div>
               <GoogleLoginButton disabled={isLoading} />
+              {/* La primera vez que alguien entra con Google se crea su cuenta. */}
+              <p className="mt-2 text-center text-xs text-muted-foreground">
+                Si aún no tienes cuenta, se creará y aceptarás las condiciones de uso.
+              </p>
             </>
           )}
           <div className="mt-4 space-y-2 text-center text-sm">
@@ -164,10 +169,8 @@ export function LoginPage() {
                 Tengo un código de recuperación
               </Link>
             </p>
-            <p>
-              <Link to="/privacy" className="text-xs text-muted-foreground underline hover:no-underline">
-                Privacidad
-              </Link>
+            <p className="flex justify-center gap-3">
+              <LegalLinks className="text-xs text-muted-foreground underline hover:no-underline" />
             </p>
           </div>
         </CardContent>
