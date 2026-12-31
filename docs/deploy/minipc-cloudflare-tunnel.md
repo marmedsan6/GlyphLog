@@ -130,14 +130,51 @@ Estado verificado en pod02 (dic 2026):
   las imágenes, con la API arrancada, con
   `sudo docker exec -i glyphlog-api tar -C /app/uploads -xzf - < glyphlog-uploads-FECHA.tar.gz`.
 
+### Avisos de caída y de copia fallida
+
+[healthchecks.io](https://healthchecks.io) manda un correo cuando un check recibe
+un fallo o deja de recibir pings. Vive fuera de casa, así que también avisa si
+pod02 se apaga o se queda sin red.
+
+| Check | Variable | Horario en healthchecks.io | Gracia |
+| --- | --- | --- | --- |
+| Web | `HC_WEB_URL` | periodo de 5 minutos | 10 minutos |
+| Copia | `HC_BACKUP_URL` | cron `0 3 * * *`, UTC | 2 horas |
+
+1. Crea los dos checks y guarda sus URL de ping en
+   `~/.config/glyphlog/avisos.env` (permisos `600`, sin comillas):
+
+   ```text
+   HC_WEB_URL=https://hc-ping.com/…
+   HC_BACKUP_URL=https://hc-ping.com/…
+   ```
+
+2. Instala los dos scripts:
+
+   ```bash
+   sudo install -m 755 scripts/minipc/glyphlog-{backup,vigia}.sh /usr/local/bin/
+   ```
+
+3. Añade al crontab del usuario, junto a la línea de la copia:
+
+   ```text
+   */5 * * * * /usr/local/bin/glyphlog-vigia.sh >> ~/backups/vigia.log 2>&1
+   ```
+
+El vigía comprueba la web, la API y la base de datos. La copia solo cuenta como
+buena si también ha llegado a Google Drive. Sin `avisos.env` no se avisa de nada.
+La copia nocturna borra además las copias puntuales de antes de cada
+actualización con más de 60 días. Los scripts se prueban sin tocar nada real con
+`bash scripts/minipc/test-glyphlog-avisos.sh`.
+
 Recomendaciones opcionales (capa extra):
 
 - **Cloudflare Access** (Zero Trust) delante de `/mcp` y `/api/v1/auth/*`:
   exige login (OTP por email o SSO) antes de llegar al túnel.
 - Mantener el sistema actualizado (`unattended-upgrades`) y reconstruir las
   imágenes periódicamente (`docker compose pull && up -d --build`).
-- Vigilar el túnel: alertas de "tunnel health" en el panel de Cloudflare
-  (Configure alerts) y `systemctl status cloudflared`.
+- Alertas de "tunnel health" en el panel de Cloudflare (Configure alerts), además
+  del vigía.
 
 ## Rollback
 
