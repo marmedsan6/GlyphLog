@@ -175,6 +175,7 @@ function SendChanges({ status }: { status: SimklStatus }) {
   const save = useSendChangesToSimkl()
   const reconnect = useConnectSimkl()
   const error = save.error ?? reconnect.error
+  const isSlow = useIsSlow(save.isPending)
 
   return (
     <Card>
@@ -207,6 +208,12 @@ function SendChanges({ status }: { status: SimklStatus }) {
             </p>
           </div>
         </div>
+        {isSlow && (
+          <p role="status" className="rounded-md border p-4">
+            Está tardando. Si Simkl está renovando la conexión, puede llegar a 20 segundos, y cerrar
+            sesión mientras tanto también esperará.
+          </p>
+        )}
         {status.unsent > 0 && (
           <p className="rounded-md border p-4">
             {status.unsent === 1
@@ -237,6 +244,22 @@ function SendChanges({ status }: { status: SimklStatus }) {
       </CardContent>
     </Card>
   )
+}
+
+// Guardar suele ser inmediato: el aviso solo aparece si de verdad se hace esperar.
+function useIsSlow(isPending: boolean) {
+  const [isSlow, setIsSlow] = useState(false)
+
+  useEffect(() => {
+    if (!isPending) return
+    const timer = setTimeout(() => setIsSlow(true), 2000)
+    return () => {
+      clearTimeout(timer)
+      setIsSlow(false)
+    }
+  }, [isPending])
+
+  return isSlow
 }
 
 function DisconnectButton() {
