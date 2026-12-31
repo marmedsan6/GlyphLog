@@ -124,6 +124,46 @@ async fn conversations_are_private_ordered_by_activity_and_paginated() {
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_long_conversation_says_when_its_oldest_messages_are_missing() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let detail = async |id: Uuid| api.get(&conversation_path(id), &user.token).await.1;
+
+    let empty = conversation(&api.db, user.id, "Vacía", &[]).await;
+    assert_eq!(detail(empty).await["truncated"], false);
+
+    // Todos con la misma fecha: el corte se decide por el id.
+    let many = conversation(&api.db, user.id, "Muchos mensajes", &[]).await;
+    sqlx::query(
+        "INSERT INTO chat_messages (id, conversation_id, role, content, created_at)
+         SELECT gen_random_uuid(), $1, 'user', 'mensaje ' || g, '2026-01-01T00:00:00Z'
+         FROM generate_series(1, 500) g",
+    )
+    .bind(many)
+    .execute(&api.db)
+    .await
+    .unwrap();
+    let whole = detail(many).await;
+    assert_eq!(whole["messages"].as_array().unwrap().len(), 500);
+    assert_eq!(whole["truncated"], false);
+    conversation_repository::add_message(&api.db, many, "user", "el 501", None)
+        .await
+        .unwrap();
+    let cut = detail(many).await;
+    assert_eq!(cut["messages"].as_array().unwrap().len(), 500);
+    assert_eq!(cut["messages"][499]["content"], "el 501");
+    assert_eq!(cut["truncated"], true);
+
+    // Pocos mensajes, pero más de 2 MB entre todos.
+    let long = "x".repeat(1_500_000);
+    let heavy = conversation(&api.db, user.id, "Mensajes enormes", &[&long, &long]).await;
+    let cut = detail(heavy).await;
+    assert_eq!(cut["messages"].as_array().unwrap().len(), 1);
+    assert_eq!(cut["truncated"], true);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
 async fn ai_requests_are_validated_before_reaching_any_model() {
     let _guard = SPEND.lock().await;
     let api = Api::start().await;

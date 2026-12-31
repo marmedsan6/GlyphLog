@@ -1016,6 +1016,8 @@ export interface components {
         };
         ConversationResponse: components["schemas"]["ConversationListItem"] & {
             messages: components["schemas"]["ChatMessageResponse"][];
+            /** @description La conversación es larga y faltan sus mensajes más antiguos. */
+            truncated: boolean;
         };
         CoverUpload: {
             /**

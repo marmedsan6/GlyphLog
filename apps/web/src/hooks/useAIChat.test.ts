@@ -125,6 +125,21 @@ describe('useAIChat', () => {
     expect(result.current.messages).toHaveLength(502)
   })
 
+  it('el aviso de recorte va con los mensajes en pantalla, no con la última lectura', () => {
+    const saved: AIChatMessage[] = [{ id: 'm1', role: 'user', content: 'hola' }]
+    const { result, rerender } = renderHook(
+      ({ id, truncated }) => useAIChat(id, saved, truncated),
+      { initialProps: { id: 'entera', truncated: false } }
+    )
+
+    // Al crecer, la API ya recorta esta conversación, pero en pantalla sigue entera.
+    rerender({ id: 'entera', truncated: true })
+    expect(result.current.truncated).toBe(false)
+
+    rerender({ id: 'larga', truncated: true })
+    expect(result.current.truncated).toBe(true)
+  })
+
   it('envía el conversation_id al servicio cuando la conversación es persistente', async () => {
     mockStreamChat.mockImplementation(async function* () {
       yield { type: 'done' }

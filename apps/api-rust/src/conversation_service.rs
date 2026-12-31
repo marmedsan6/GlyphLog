@@ -41,6 +41,8 @@ pub(crate) struct Detail {
     #[serde(flatten)]
     conversation: Conversation,
     messages: Vec<Message>,
+    /// La conversación es larga y faltan sus mensajes más antiguos.
+    truncated: bool,
 }
 
 pub(crate) async fn find(db: &PgPool, user: Uuid, id: Uuid) -> Result<Conversation, ApiError> {
@@ -85,6 +87,10 @@ pub(crate) async fn list(db: &PgPool, user: Uuid, page: i64, limit: i64) -> Resu
 pub(crate) async fn detail(db: &PgPool, user: Uuid, id: Uuid) -> Result<Detail, ApiError> {
     let conversation = find(db, user, id).await?;
     let mut messages = conversation_repository::messages(db, id).await?;
+    let truncated = match messages.first() {
+        Some(first) => conversation_repository::has_older(db, id, first).await?,
+        None => false,
+    };
     for message in &mut messages {
         if let Some(metadata) = &mut message.metadata {
             keep_catalog_urls(metadata);
@@ -93,6 +99,7 @@ pub(crate) async fn detail(db: &PgPool, user: Uuid, id: Uuid) -> Result<Detail, 
     Ok(Detail {
         conversation,
         messages,
+        truncated,
     })
 }
 

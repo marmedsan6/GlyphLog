@@ -33,8 +33,9 @@ function makeConversations() {
   }
 }
 
-function makeDetail() {
+function makeDetail(truncated = false) {
   return {
+    truncated,
     id: 'conv-1',
     title: 'Recomendaciones de anime',
     created_at: '2026-08-01T10:00:00Z',
@@ -108,6 +109,28 @@ describe('ChatPage', () => {
     })
     expect(screen.getByText('Te recomiendo Frieren')).toBeDefined()
     expect(mockGetConversation).toHaveBeenCalledWith('conv-1')
+  })
+
+  it('avisa al abrir una conversación recortada y deja de avisar al empezar otra', async () => {
+    mockGetConversation.mockResolvedValue(makeDetail(true) as never)
+    renderPage()
+
+    fireEvent.click(await screen.findByText('Recomendaciones de anime'))
+    expect(await screen.findByText(/solo ves los mensajes más recientes/)).toBeDefined()
+
+    fireEvent.click(screen.getByRole('button', { name: /nueva conversación/i }))
+    await waitFor(() =>
+      expect(screen.queryByText(/solo ves los mensajes más recientes/)).toBeNull()
+    )
+  })
+
+  it('no avisa si la conversación se abre entera', async () => {
+    mockGetConversation.mockResolvedValue(makeDetail() as never)
+    renderPage()
+
+    fireEvent.click(await screen.findByText('Recomendaciones de anime'))
+    await screen.findByText('Te recomiendo Frieren')
+    expect(screen.queryByText(/solo ves los mensajes más recientes/)).toBeNull()
   })
 
   it('en móvil la lista se abre con el botón del encabezado y se cierra al elegir una conversación', async () => {

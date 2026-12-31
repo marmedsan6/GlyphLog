@@ -5505,7 +5505,8 @@
           {
             "type": "object",
             "required": [
-              "messages"
+              "messages",
+              "truncated"
             ],
             "properties": {
               "messages": {
@@ -5513,6 +5514,10 @@
                 "items": {
                   "$ref": "#/components/schemas/ChatMessageResponse"
                 }
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "La conversación es larga y faltan sus mensajes más antiguos."
               }
             }
           }
