@@ -43,4 +43,20 @@ describe('RegisterPage', () => {
     await user.click(enter)
     expect(await screen.findByText('Portada')).toBeInTheDocument()
   })
+
+  it('avisa de que crear la cuenta acepta las condiciones y las enlaza', () => {
+    render(
+      <MemoryRouter>
+        <RegisterPage />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByText(/aceptas las condiciones de uso/i)).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Condiciones de uso' })).toHaveAttribute(
+      'href',
+      '/terms'
+    )
+    expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacy')
+  })
 })

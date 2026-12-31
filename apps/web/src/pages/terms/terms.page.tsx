@@ -1,0 +1,105 @@
+import { Link } from 'react-router-dom'
+import { LegalContact, LegalPage, LegalSection } from '@/components/shared/legal-page'
+
+const LINK = 'text-foreground underline hover:no-underline'
+
+export function TermsPage() {
+  return (
+    <LegalPage title="Condiciones de uso" updated="31 de diciembre de 2026">
+      <p>
+        Al crear una cuenta en GlyphLog aceptas estas condiciones. Se aplican a la web, a la
+        extensión GlyphLog Companion y al acceso desde asistentes o la línea de comandos.
+      </p>
+
+      <LegalSection title="Qué es GlyphLog">
+        <p>
+          Un registro personal de anime, manga, videojuegos, series y películas. Es gratuito y lo
+          mantiene una sola persona, como proyecto personal. No aloja ni ofrece las obras.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Tu cuenta">
+        <ul>
+          <li>Debes tener al menos 14 años.</li>
+          <li>
+            Guarda bien tu contraseña y tu código de recuperación. GlyphLog no envía correos para
+            restablecer la contraseña.
+          </li>
+          <li>
+            Si crees que alguien ha entrado en tu cuenta, cambia la contraseña y revoca los
+            dispositivos que no reconozcas.
+          </li>
+          <li>Puedes borrar la cuenta cuando quieras en Perfil → Tus datos.</li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="Uso permitido">
+        <p>Usa GlyphLog para llevar tu propia biblioteca. No está permitido:</p>
+        <ul>
+          <li>Entrar en cuentas ajenas o intentar saltarse la seguridad o los límites.</li>
+          <li>Sobrecargar el servicio o extraer sus datos de forma masiva.</li>
+          <li>Subir contenido ilegal o que vulnere los derechos de otras personas.</li>
+        </ul>
+        <p>
+          Si alguien incumple estas reglas, podemos retirar el contenido o cerrar la cuenta. Salvo
+          urgencia o impedimento legal, avisaremos antes por correo y podrás responder.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Tu contenido">
+        <p>
+          Lo que escribes y subes sigue siendo tuyo. Nos permites guardarlo, copiarlo y mostrarlo
+          solo para que GlyphLog funcione. Las imágenes que subes se pueden ver sin iniciar sesión si
+          alguien tiene su dirección.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="GlyphAI y servicios de terceros">
+        <ul>
+          <li>
+            GlyphAI puede equivocarse. Revisa lo que propone antes de guardarlo. Tiene límites de uso
+            y puede pausarse para controlar el gasto.
+          </li>
+          <li>
+            Los datos y las imágenes de las obras vienen de catálogos como AniList, IGDB y Trakt.
+            Pertenecen a sus titulares y pueden contener errores.
+          </li>
+          <li>
+            Los servicios que conectes, como Simkl o tu asistente de IA, tienen sus propias
+            condiciones.
+          </li>
+        </ul>
+      </LegalSection>
+
+      <LegalSection title="Disponibilidad y responsabilidad">
+        <p>
+          Cuidamos el servicio y hacemos copias de seguridad, pero no podemos garantizar que funcione
+          siempre ni que nunca se pierda un dato. Descarga tus datos de vez en cuando. GlyphLog puede
+          cambiar o cerrar; si cierra, lo anunciaremos en la web con tiempo para descargarlos, siempre
+          que sea posible.
+        </p>
+        <p>
+          En la medida en que la ley lo permita, no respondemos de los daños causados por
+          interrupciones, errores de los catálogos o servicios de terceros. Nada de esto limita los
+          derechos que la ley te da como consumidor ni la responsabilidad que no se puede excluir.
+        </p>
+      </LegalSection>
+
+      <LegalSection title="Privacidad, cambios y contacto">
+        <p>
+          La{' '}
+          <Link to="/privacy" className={LINK}>
+            política de privacidad
+          </Link>{' '}
+          explica cómo tratamos tus datos. Si cambiamos estas condiciones, publicaremos aquí la nueva
+          versión con su fecha. Si no estás de acuerdo, puedes dejar de usar GlyphLog y borrar tu
+          cuenta.
+        </p>
+        <p>
+          Se aplica la ley española, sin quitarte la protección ni los tribunales que te correspondan
+          como consumidor. Para cualquier duda, escribe a <LegalContact />.
+        </p>
+      </LegalSection>
+    </LegalPage>
+  )
+}

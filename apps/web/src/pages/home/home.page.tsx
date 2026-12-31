@@ -1,4 +1,4 @@
-import { Link } from 'react-router-dom'
+import { LegalLinks } from '@/components/shared/legal-page'
 import { useAuth } from '@/hooks/useAuth'
 import { ContinuingSection } from './continuing-section'
 import { ForYouInvite } from './for-you-invite'
@@ -44,9 +44,9 @@ function HomeAttribution() {
         </a>
         , pero no está avalada ni certificada por Trakt
       </p>
-      <Link to="/privacy" className="underline underline-offset-2 hover:text-foreground">
-        Privacidad
-      </Link>
+      <nav aria-label="Enlaces legales" className="flex gap-3">
+        <LegalLinks className="underline underline-offset-2 hover:text-foreground" />
+      </nav>
     </div>
   )
 }

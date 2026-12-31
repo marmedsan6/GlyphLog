@@ -82,6 +82,10 @@ describe('HomePage sin sesión', () => {
       screen.getByText('Datos de anime y manga de AniList. Datos de juegos de IGDB.')
     ).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacy')
+    expect(screen.getByRole('link', { name: 'Condiciones de uso' })).toHaveAttribute(
+      'href',
+      '/terms'
+    )
     expect(mockGet.mock.calls.some(([url]) => url.startsWith('/home'))).toBe(false)
     expect(
       screen.queryByRole('navigation', { name: 'Navegación principal' })

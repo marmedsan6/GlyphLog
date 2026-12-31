@@ -3,17 +3,33 @@
 # 60 en Google Drive, cifradas con rclone.
 # pipefail: si pg_dump o tar fallan, el script falla aunque gzip termine bien.
 # Se instala en /usr/local/bin y lo lanza el cron de las 3:00 (ver el documento de despliegue).
+# Avisa a healthchecks.io si hay HC_BACKUP_URL en ~/.config/glyphlog/avisos.env.
 set -euo pipefail
 umask 077
 DEST=${GLYPHLOG_BACKUP_DEST:-$HOME/backups}
 # Remoto cifrado de rclone que guarda la segunda copia (ver el documento de despliegue).
 REMOTE=${GLYPHLOG_BACKUP_REMOTE:-glyphlog-drive}
 LOCAL_OK=
+DRIVE_OK=
+LIMPIEZA_MAL=
+# Se lee la línea en vez de cargar el fichero: un error en él no puede impedir la copia.
+AVISOS=${GLYPHLOG_AVISOS_ENV:-$HOME/.config/glyphlog/avisos.env}
+HC_BACKUP_URL=
+if [ -f "$AVISOS" ] && [ -r "$AVISOS" ]; then
+  HC_BACKUP_URL=$(sed -n 's/^HC_BACKUP_URL=//p' "$AVISOS" | tail -n 1)
+fi
 mkdir -p "$DEST"
 FILE="$DEST/glyphlog-$(date +%F).sql.gz"
 UPLOADS="$DEST/glyphlog-uploads-$(date +%F).tar.gz"
 TMP="$FILE.partial"
 TMP_UPLOADS="$UPLOADS.partial"
+
+# Un aviso que no sale no cambia el resultado de la copia. La URL no se escribe en el log.
+avisar() {
+  [ -n "$HC_BACKUP_URL" ] || return 0
+  curl -fsS -m 15 --retry 3 -o /dev/null "$HC_BACKUP_URL${1:-}" > /dev/null 2>&1 ||
+    echo "$(date -Is) backup AVISO: no se pudo avisar a healthchecks.io"
+}
 
 on_exit() {
   status=$?
@@ -23,6 +39,9 @@ on_exit() {
   elif [ "$status" -ne 0 ]; then
     echo "$(date -Is) backup ERROR (código $status): la copia de hoy no está completa; no se borran copias antiguas"
   fi
+  # Sin la copia en Drive, o con copias caducadas sin borrar, también es un fallo aunque el
+  # script termine con 0.
+  if [ "$status" -eq 0 ] && [ -n "$DRIVE_OK" ] && [ -z "$LIMPIEZA_MAL" ]; then avisar; else avisar /fail; fi
 }
 trap on_exit EXIT
 
@@ -42,6 +61,18 @@ mv "$TMP_UPLOADS" "$UPLOADS"
 
 # La limpieza solo se ejecuta si las dos copias de hoy son válidas.
 find "$DEST" -maxdepth 1 \( -name "glyphlog-*.sql.gz" -o -name "glyphlog-uploads-*.tar.gz" \) -mtime +14 -delete
+# Las copias puntuales de antes de cada actualización llevan los mismos datos de usuarios:
+# la política de privacidad promete borrarlas a los 60 días.
+find "$DEST" -mindepth 1 -maxdepth 1 -type d -name 'pre-*' -mtime +60 -exec rm -rf {} + || {
+  LIMPIEZA_MAL=1
+  echo "$(date -Is) backup AVISO: no se pudieron borrar copias antiguas de $DEST"
+}
+if [ -d "$HOME/glyphlog-backups" ]; then
+  find "$HOME/glyphlog-backups" -maxdepth 1 -type f \( -name '*.dump' -o -name '*.tgz' \) -mtime +60 -delete || {
+    LIMPIEZA_MAL=1
+    echo "$(date -Is) backup AVISO: no se pudieron borrar copias antiguas de $HOME/glyphlog-backups"
+  }
+fi
 echo "$(date -Is) backup OK: $FILE ($(du -h "$FILE" | cut -f1)) e imágenes $UPLOADS ($(du -h "$UPLOADS" | cut -f1))"
 LOCAL_OK=1
 
@@ -54,3 +85,4 @@ rclone copy "$DEST" "$REMOTE:" --max-depth 1 \
   --include "/glyphlog-*.sql.gz" --include "/glyphlog-uploads-*.tar.gz"
 rclone delete "$REMOTE:" --min-age 60d
 echo "$(date -Is) backup OK en Google Drive"
+DRIVE_OK=1

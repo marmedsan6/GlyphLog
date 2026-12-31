@@ -62,4 +62,14 @@ describe('LoginPage', () => {
 
     expect(screen.queryByText(/olvidaste tu contraseña/i)).not.toBeInTheDocument()
   })
+
+  it('enlaza la privacidad y las condiciones', () => {
+    renderLogin()
+
+    expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacy')
+    expect(screen.getByRole('link', { name: 'Condiciones de uso' })).toHaveAttribute(
+      'href',
+      '/terms'
+    )
+  })
 })
