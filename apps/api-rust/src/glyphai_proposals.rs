@@ -123,6 +123,10 @@ pub(crate) async fn decide(
 ) -> Result<Proposal, ApiError> {
     const MISSING: ApiError = ApiError::Missing("Propuesta no encontrada");
     let mut tx = db.begin().await?;
+    // Al guardar se escribe en la colección con el mensaje todavía bloqueado.
+    if save && !crate::session_repository::hold_user(&mut tx, user).await? {
+        return Err(MISSING);
+    }
     let (message, mut metadata) =
         conversation_repository::lock_proposal(&mut tx, user, conversation, id)
             .await?

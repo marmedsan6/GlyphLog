@@ -206,12 +206,12 @@ pub(crate) async fn touch_device(
     device_id: Uuid,
     used_at: DateTime<Utc>,
     expires_at: DateTime<Utc>,
-) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE device_tokens SET last_used_at = $2, expires_at = $3, updated_at = now() WHERE id = $1")
+) -> Result<bool, sqlx::Error> {
+    let touched = sqlx::query("UPDATE device_tokens SET last_used_at = $2, expires_at = $3, updated_at = now() WHERE id = $1 AND is_revoked IS FALSE")
         .bind(device_id)
         .bind(used_at)
         .bind(expires_at)
         .execute(db)
         .await?;
-    Ok(())
+    Ok(touched.rows_affected() == 1)
 }

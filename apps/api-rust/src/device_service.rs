@@ -65,7 +65,7 @@ pub(crate) async fn pair(
     // El repositorio toma prestada la conexión. El servicio decide cuándo confirmar.
     // https://aprenderust.dev/referencias-y-prestamos
     let mut tx = pool.begin().await?;
-    let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let user = auth::authenticate_jwt_holding(&mut tx, jwt, token).await?;
     if device_repository::active_count(&mut tx, user).await? >= MAX_ACTIVE_DEVICES {
         return Err(ApiError::Conflict(DEVICE_LIMIT));
     }
@@ -99,7 +99,7 @@ pub(crate) async fn create_assistant(
     request: Result<AssistantTokenRequest, ApiError>,
 ) -> Result<ActivationResponse, ApiError> {
     let mut tx = pool.begin().await?;
-    let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let user = auth::authenticate_jwt_holding(&mut tx, jwt, token).await?;
     let request = request?;
     if device_repository::active_count(&mut tx, user).await? >= MAX_ACTIVE_DEVICES {
         return Err(ApiError::Conflict(DEVICE_LIMIT));

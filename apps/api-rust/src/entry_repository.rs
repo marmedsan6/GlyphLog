@@ -12,6 +12,7 @@ use uuid::Uuid;
 use crate::{
     collection::{EntryCreate, EntryUpdate, ListQuery, SortField, SortOrder, StatusCounts},
     progress::ProgressUnit,
+    session_repository,
     work::{SeasonProgress, WorkSeason, serialize_seasons},
 };
 
@@ -516,6 +517,9 @@ fn filter_owned(query: &mut QueryBuilder<'_, Postgres>, user_id: Uuid, params: &
 /// Dos altas a la vez del mismo título, una con año y otra sin él, no chocan en los índices.
 /// Quien va a escribir espera aquí a que la persona termine su otra escritura.
 async fn lock_duplicates(db: &mut PgConnection, user_id: Uuid) -> sqlx::Result<()> {
+    // El INSERT pedirá este bloqueo por la clave foránea. Si espera con el de duplicados,
+    // el catálogo puede estar esperando a su vez con la entrada que necesita la cascada.
+    session_repository::hold_user(db, user_id).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 9))")
         .bind(user_id)
         .execute(db)
@@ -922,6 +926,11 @@ pub(crate) async fn lock_owned(
     entry_id: Uuid,
     user_id: Uuid,
 ) -> Result<Option<Entry>, sqlx::Error> {
+    // La cascada toma users antes que entries. El historial también necesita users
+    // por su clave foránea y el catálogo puede esperar al alta de otra entrada.
+    if !session_repository::hold_user(db, user_id).await? {
+        return Ok(None);
+    }
     // El bloqueo evita que dos solicitudes registren el mismo valor previo simultáneamente.
     sqlx::query_as(&format!("{OWNED_ENTRY} FOR UPDATE OF e"))
         .bind(entry_id)
@@ -1020,6 +1029,129 @@ pub(crate) fn serialize_timestamp<S: Serializer>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{account_data_repository, auth_repository, support_tests};
+    use std::time::Duration;
+
+    fn anime(title: &str) -> EntryCreate {
+        EntryCreate::parse(
+            [
+                ("title".into(), title.into()),
+                ("type".into(), "anime".into()),
+                ("status".into(), "watching".into()),
+            ]
+            .into(),
+        )
+        .unwrap()
+    }
+
+    async fn pid(db: &mut PgConnection) -> i32 {
+        sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(db)
+            .await
+            .unwrap()
+    }
+
+    async fn wait_until_blocked(db: &PgPool, pid: i32) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !sqlx::query_scalar::<_, bool>("SELECT cardinality(pg_blocking_pids($1)) > 0")
+                .bind(pid)
+                .fetch_one(db)
+                .await
+                .unwrap()
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("La escritura no llegó a esperar el bloqueo");
+    }
+
+    #[tokio::test]
+    #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+    async fn deleting_an_account_during_import_and_catalog_enrichment_does_not_deadlock() {
+        let db = support_tests::database().await;
+        let user = support_tests::new_user(&db).await;
+        let mut catalog = db.acquire().await.unwrap();
+        let id = insert_entry(&mut catalog, user, anime("Frieren"))
+            .await
+            .unwrap();
+        let mut update = EntryUpdate::parse(serde_json::json!({})).unwrap();
+        update.external_ref = Some(Some(ExternalRef {
+            source: ExternalSource::AniList,
+            id: support_tests::new_work_id(),
+        }));
+        let mut deletion = db.begin().await.unwrap();
+        auth_repository::lock_user(&mut deletion, user)
+            .await
+            .unwrap();
+        let mut import = db.begin().await.unwrap();
+        let importer = pid(&mut import).await;
+        let worker = pid(&mut catalog).await;
+
+        // Antes, el alta esperaba a users con el bloqueo de duplicados, el catálogo
+        // esperaba a duplicados con la entrada y la cascada necesitaba esa entrada.
+        tokio::join!(
+            async {
+                import_exists(&mut import, user, "otra", EntryType::Anime, None)
+                    .await
+                    .unwrap();
+                insert_entry(&mut import, user, anime("Otra"))
+                    .await
+                    .unwrap();
+                import.commit().await.unwrap();
+            },
+            async {
+                wait_until_blocked(&db, importer).await;
+                enrich_owned(
+                    &mut catalog,
+                    user,
+                    id,
+                    ("Frieren", EntryType::Anime),
+                    update,
+                )
+                .await
+                .unwrap();
+            },
+            async {
+                wait_until_blocked(&db, worker).await;
+                account_data_repository::delete(&mut deletion, user)
+                    .await
+                    .unwrap();
+                // La cascada ya ha tomado sus bloqueos. Revertir permite que el alta termine.
+                deletion.rollback().await.unwrap();
+            }
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+    async fn deleting_an_account_during_progress_does_not_deadlock() {
+        use crate::{entry_service, error::ApiError, progress::ProgressUpdate};
+
+        let db = support_tests::database().await;
+        let user = support_tests::new_user(&db).await;
+        let id = insert_entry(&mut db.acquire().await.unwrap(), user, anime("Frieren"))
+            .await
+            .unwrap();
+        let mut deletion = db.begin().await.unwrap();
+        auth_repository::lock_user(&mut deletion, user)
+            .await
+            .unwrap();
+        let mut progress = db.begin().await.unwrap();
+        let writer = pid(&mut progress).await;
+        let update = ProgressUpdate::parse(serde_json::json!({"new_value": 1})).unwrap();
+        let (result, ()) = tokio::join!(
+            entry_service::record_owned(&mut progress, user, "web", id, &update, None),
+            async {
+                wait_until_blocked(&db, writer).await;
+                account_data_repository::delete(&mut deletion, user)
+                    .await
+                    .unwrap();
+                deletion.commit().await.unwrap();
+            }
+        );
+        assert!(matches!(result, Err(ApiError::NotFound)));
+    }
 
     fn entry(season: Option<&str>, external: Option<(&str, &str)>) -> Entry {
         let now = Utc::now();

@@ -351,6 +351,117 @@ async fn recuperar_tiene_el_mismo_limite_de_intentos_que_entrar() {
     }
 }
 
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn el_acceso_se_frena_por_cuenta_exista_o_no_el_correo() {
+    let api = Api::with(AccountConfig {
+        rate_limit_login_account: "2/minute".into(),
+        ..unlimited()
+    })
+    .await;
+    let (email, _) = api.sign_up().await;
+    // Un acierto borra los fallos anteriores.
+    for (password, expected) in [
+        ("mala", StatusCode::UNAUTHORIZED),
+        (PASSWORD, StatusCode::OK),
+        ("mala", StatusCode::UNAUTHORIZED),
+        ("mala", StatusCode::UNAUTHORIZED),
+        (PASSWORD, StatusCode::TOO_MANY_REQUESTS),
+    ] {
+        assert_eq!(api.login_status(&email, password).await, expected);
+    }
+    // Las mayúsculas no dan intentos nuevos.
+    let shouted = email.to_uppercase();
+    assert_eq!(
+        api.login_status(&shouted, PASSWORD).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    let unknown = format!("{}@example.com", Uuid::new_v4());
+    for expected in [
+        StatusCode::UNAUTHORIZED,
+        StatusCode::UNAUTHORIZED,
+        StatusCode::TOO_MANY_REQUESTS,
+    ] {
+        assert_eq!(api.login_status(&unknown, "mala").await, expected);
+    }
+}
+
+/// Espera a que la API se quede esperando a la transacción `pid`.
+async fn wait_until_waiting_for(db: &sqlx::PgPool, pid: i32) {
+    for _ in 0..200 {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(pid)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if blocked {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("La petición no llegó a esperar");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn lo_revocado_mientras_la_peticion_espera_ya_no_vale() {
+    let api = Api::start().await;
+    let (email, browser) = api.sign_up().await;
+    let (status, device) = api
+        .post(
+            "/api/v1/devices/assistant",
+            &browser.token,
+            json!({"device_name": "Asistente"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{device}");
+    let device = device["device_token"].as_str().unwrap();
+    let user: Uuid = sqlx::query_scalar("SELECT id FROM users WHERE email = $1")
+        .bind(&email)
+        .fetch_one(&api.db)
+        .await
+        .unwrap();
+
+    for (table, column, method, path, token) in [
+        (
+            "device_tokens",
+            "is_revoked = true",
+            Method::GET,
+            "/api/v1/entries/",
+            device,
+        ),
+        (
+            "auth_sessions",
+            "revoked_at = now()",
+            Method::POST,
+            "/api/v1/devices/pair",
+            browser.token.as_str(),
+        ),
+    ] {
+        // Lo mismo que hacen la recuperación y el cierre: bloquear la cuenta y revocar.
+        let mut revocation = api.db.begin().await.unwrap();
+        crate::auth_repository::lock_user(&mut revocation, user)
+            .await
+            .unwrap();
+        sqlx::query(&format!("UPDATE {table} SET {column} WHERE user_id = $1"))
+            .bind(user)
+            .execute(&mut *revocation)
+            .await
+            .unwrap();
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *revocation)
+            .await
+            .unwrap();
+        let request = api.request(method, path, token);
+        let response = tokio::spawn(async move { request.send().await.unwrap().status() });
+        wait_until_waiting_for(&api.db, pid).await;
+        revocation.commit().await.unwrap();
+        assert_eq!(response.await.unwrap(), StatusCode::UNAUTHORIZED, "{path}");
+    }
+}
+
 fn png() -> Vec<u8> {
     let mut bytes = Cursor::new(Vec::new());
     RgbImage::from_pixel(4, 4, image::Rgb([90; 3]))

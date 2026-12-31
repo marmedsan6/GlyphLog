@@ -11,7 +11,7 @@ use crate::{
     auth_repository::{self, Account},
     error::ApiError,
     google_auth::{GoogleVerifier, INVALID_GOOGLE_TOKEN},
-    rate_limit::RateLimiter,
+    rate_limit::{AccountLimiter, RateLimiter},
     recovery_service,
 };
 
@@ -25,6 +25,7 @@ pub(crate) struct AccountService {
     expiry_minutes: i64,
     google: GoogleVerifier,
     pub(crate) limiter: RateLimiter,
+    login_attempts: AccountLimiter,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -72,6 +73,7 @@ impl AccountService {
             expiry_minutes: config.access_token_expire_minutes,
             google: GoogleVerifier::new(config.google_client_id, config.google_jwks_url),
             limiter: RateLimiter::new(&config.rate_limit_register, &config.rate_limit_login),
+            login_attempts: AccountLimiter::new(&config.rate_limit_login_account),
         }
     }
 
@@ -108,14 +110,19 @@ impl AccountService {
         pool: &PgPool,
         credentials: Credentials,
     ) -> Result<Account, ApiError> {
+        // Antes de mirar la base: el freno es el mismo exista o no el correo.
+        self.login_attempts.attempt(&credentials.email)?;
         let user = auth_repository::account_by_email(pool, &credentials.email).await?;
         let hash = user.as_ref().and_then(|user| user.hashed_password.clone());
         let has_password = hash.is_some();
         // Mismo trabajo de bcrypt para una cuenta inexistente o sin contraseña.
         let hash = hash.unwrap_or_else(|| DUMMY_HASH.to_owned());
         let verified = verify_password(credentials.password, hash).await?;
-        user.filter(|_| has_password && verified)
-            .ok_or(WRONG_CREDENTIALS)
+        let user = user
+            .filter(|_| has_password && verified)
+            .ok_or(WRONG_CREDENTIALS)?;
+        self.login_attempts.succeeded(&credentials.email)?;
+        Ok(user)
     }
 
     pub(crate) async fn google(&self, pool: &PgPool, token: &str) -> Result<Account, ApiError> {
