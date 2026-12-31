@@ -110,8 +110,13 @@ ejecutar glyphlog-backup.sh
 chmod u+w "$TMP/home/glyphlog-backups"
 comprueba 'limpieza: si no puede borrar, avisa del fallo' aviso_fallo copia
 
-preparar; ejecutar glyphlog-backup.sh GLYPHLOG_AVISOS_ENV="$TMP/home/.config"
+preparar; chmod 000 "$TMP/home/.config/glyphlog/avisos.env"; ejecutar glyphlog-backup.sh
 comprueba 'copia: avisos.env ilegible no la impide' salio 0
+comprueba 'copia: avisos.env ilegible no avisa' sin_avisos
+chmod 600 "$TMP/home/.config/glyphlog/avisos.env"
+
+preparar; ejecutar glyphlog-backup.sh GLYPHLOG_AVISOS_ENV="$TMP/home/.config"
+comprueba 'copia: avisos.env que es un directorio no la impide' salio 0
 
 echo
 [ "$FALLOS" -eq 0 ] && echo 'Todo bien.' || echo "$FALLOS comprobaciones fallan."

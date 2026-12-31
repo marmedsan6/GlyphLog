@@ -1854,3 +1854,19 @@ Los contadores se pierden al reiniciar la API.
 **Alternativas.** Bloquear la cuenta en la base de datos (convierte el abuso en permanente) y
 un mapa exacto por correo (la memoria crece con los correos inventados, o hay que desalojar y
 el atacante puede borrar el contador que le interesa).
+
+## ADR-038
+
+### Avisos de caída y de copia con healthchecks.io
+
+**Fecha:** 2026-12-31 · **Estado:** aceptada
+
+**Problema.** Nada avisaba si la web caía, y un fallo de la copia solo quedaba en un log.
+
+**Decisión.** pod02 manda pings a healthchecks.io: el vigía cada 5 minutos y la copia al
+terminar. El servicio avisa por correo cuando recibe un fallo o cuando dejan de llegar. Las
+URL de ping viven en `~/.config/glyphlog/avisos.env`, fuera del repositorio.
+
+**Alternativas.** Un vigilante en pod02 (no puede avisar de que pod02 está apagado) y un
+workflow programado de GitHub Actions (no requiere otra cuenta, pero no ve el resultado de
+la copia).

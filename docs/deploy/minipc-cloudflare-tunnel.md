@@ -155,9 +155,11 @@ pod02 se apaga o se queda sin red.
    sudo install -m 755 scripts/minipc/glyphlog-{backup,vigia}.sh /usr/local/bin/
    ```
 
-3. Añade al crontab del usuario, junto a la línea de la copia:
+3. Edita el crontab del usuario con `crontab -e` (la hora del servidor es UTC) y
+   deja estas dos líneas. La de la copia ya existe; la del vigía es nueva:
 
    ```text
+   0 3 * * * /usr/local/bin/glyphlog-backup.sh >> ~/backups/backup.log 2>&1
    */5 * * * * /usr/local/bin/glyphlog-vigia.sh >> ~/backups/vigia.log 2>&1
    ```
 
