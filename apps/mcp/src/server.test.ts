@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createServer } from "./server.js";
 
+const ID = "7f9c2f4e-8a1b-4c3d-9e6f-1a2b3c4d5e6f";
+
 interface Call {
   url: string;
   init?: { method?: string; headers?: Record<string, string>; body?: unknown };
@@ -115,13 +117,13 @@ describe("servidor MCP de GlyphLog", () => {
   it("tools/call update_progress envía new_value al endpoint de progreso", async () => {
     const { fetchImpl, calls } = fakeFetch(() => ({
       status: 200,
-      body: { id: "e1", current_progress: 12 },
+      body: { id: ID, current_progress: 12 },
     }));
     const client = await setup(fetchImpl);
     const result = await client.callTool({
       name: "update_progress",
       arguments: {
-        id: "e1",
+        id: ID,
         new_value: 12,
         note: "cap 12",
         mark_completed: true,
@@ -129,7 +131,7 @@ describe("servidor MCP de GlyphLog", () => {
     });
     expect(asResult(result).isError).toBeFalsy();
     expect(calls[0].url).toBe(
-      "http://api.test:8001/api/v1/entries/e1/progress",
+      `http://api.test:8001/api/v1/entries/${ID}/progress`,
     );
     expect(JSON.parse(calls[0].init?.body as string)).toEqual({
       new_value: 12,
@@ -181,7 +183,7 @@ describe("servidor MCP de GlyphLog", () => {
     const client = await setup(fetchImpl);
     const result = await client.callTool({
       name: "update_progress",
-      arguments: { id: "e1" },
+      arguments: { id: ID },
     });
     expect(asResult(result).isError).toBe(true);
     expect(calls).toHaveLength(0);
@@ -227,17 +229,35 @@ describe("servidor MCP de GlyphLog", () => {
   it("un tipo o una unidad desconocidos no rompen la salida", async () => {
     const { fetchImpl } = fakeFetch(() => ({
       status: 200,
-      body: { id: "e1", type: "kdrama", progress_unit: "temporadas" },
+      body: { id: ID, type: "kdrama", progress_unit: "temporadas" },
     }));
     const client = await setup(fetchImpl);
     const result = await client.callTool({
       name: "get_entry",
-      arguments: { id: "e1" },
+      arguments: { id: ID },
     });
     expect(asResult(result).isError).toBeFalsy();
     expect(JSON.parse(textOf(result))).toMatchObject({
       type: "kdrama",
       progress_unit: "temporadas",
     });
+  });
+
+  it("un id que no es un UUID no llega a la API", async () => {
+    const { fetchImpl, calls } = fakeFetch(() => ({ status: 200, body: {} }));
+    const client = await setup(fetchImpl);
+    for (const [name, extra] of [
+      ["get_entry", {}],
+      ["update_entry", { title: "x" }],
+      ["delete_entry", {}],
+      ["update_progress", { new_value: 1 }],
+    ] as const) {
+      const result = await client.callTool({
+        name,
+        arguments: { id: "../users/me/export", ...extra },
+      });
+      expect(asResult(result).isError).toBe(true);
+    }
+    expect(calls).toHaveLength(0);
   });
 });

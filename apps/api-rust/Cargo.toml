@@ -8,7 +8,8 @@ publish = false
 base64 = "0.22"
 ring = "0.17"
 aws-config = "1"
-aws-sdk-bedrockruntime = "1"
+# Sin las features por defecto: `rustls` añade el cliente antiguo con rustls 0.21.
+aws-sdk-bedrockruntime = { version = "1", default-features = false, features = ["default-https-client", "rt-tokio"] }
 axum = { version = "0.8", features = ["multipart"] }
 bcrypt = "0.17"
 chrono = { version = "0.4", features = ["serde"] }
@@ -17,6 +18,7 @@ futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 hex = "0.4"
 html-escape = "0.2"
+http-body = "1"
 idna = "1"
 ipnet = "2"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -27,7 +29,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 roxmltree = "0.21"
 rust_decimal = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 serde_urlencoded = "0.7"
 sha2 = "0.10"
 sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "postgres", "macros", "migrate", "uuid", "chrono", "json", "rust_decimal"] }

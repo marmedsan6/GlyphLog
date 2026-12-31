@@ -27,6 +27,9 @@ services:
     container_name: glyphlog-postgres
     env_file: .env.production
     <<: *logging
+    # La máquina es compartida. Con 1.000 clientes la base no pasó de 230 MiB.
+    mem_limit: 1g
+    memswap_limit: 1g
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -61,6 +64,15 @@ services:
     build:
       context: ./apps/api-rust
     container_name: glyphlog-api
+    # La máquina es compartida: decodificar imágenes no puede llevarse toda la memoria.
+    # Medido el 30/12/2026 con dos avatares de 4096×4096 a la vez: pico de 356 MiB.
+    mem_limit: 768m
+    # Sin intercambio: pasarse reinicia la API en vez de arrastrar a toda la máquina.
+    memswap_limit: 768m
+    # Con un proveedor lento cada petición en espera tiene abiertas su conexión y las de
+    # salida: con los 1024 ficheros por defecto la API deja de aceptar peticiones.
+    ulimits:
+      nofile: { soft: 65536, hard: 65536 }
     env_file: .env.production
     environment:
       GLYPHLOG_RUST_BIND: 0.0.0.0:8000
@@ -81,6 +93,8 @@ services:
       context: .
       dockerfile: apps/mcp/Dockerfile
     container_name: glyphlog-mcp
+    mem_limit: 512m
+    memswap_limit: 512m
     environment:
       GLYPHLOG_API_URL: http://api:8000
       # El túnel entra por nginx; el contenedor escucha en todas las interfaces

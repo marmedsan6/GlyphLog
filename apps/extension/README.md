@@ -32,6 +32,10 @@ El zip sigue como fallback.
 El token de dispositivo es independiente del JWT, se puede revocar y caduca a
 los 90 días de inactividad.
 
+**Desvincular** en los ajustes del popup borra el token de la extensión y lo revoca en
+GlyphLog. Si el servidor no responde, la extensión se desvincula igualmente y avisa de que
+hay que revocar el dispositivo desde **Perfil → Dispositivos**.
+
 ## Desarrollo (load unpacked desde el repo)
 
 1. `pnpm --filter glyphlog-companion-extension build`

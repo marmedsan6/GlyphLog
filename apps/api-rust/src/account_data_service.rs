@@ -1,4 +1,4 @@
-//! Descargar los datos y borrar la cuenta (RF-7 y RF-9 de SPEC-app-movil.md).
+//! Borrar la cuenta (RF-9 de SPEC-app-movil.md).
 
 use std::sync::Arc;
 
@@ -8,24 +8,11 @@ use uuid::Uuid;
 use crate::{
     account_data_repository::{self, Leftovers},
     auth::{self, JwtVerifier},
-    auth_repository, avatar, cover,
+    auth_repository, avatar, catalog_queue, cover,
     error::ApiError,
+    external_search::ExternalSearchService,
     simkl_service::Simkl,
 };
-
-const USER_MISSING: ApiError = ApiError::Missing("Usuario no encontrado");
-
-pub(crate) async fn export(
-    pool: &PgPool,
-    jwt: &JwtVerifier,
-    token: &str,
-) -> Result<String, ApiError> {
-    let mut db = pool.acquire().await?;
-    let user = auth::authenticate_jwt(&mut db, jwt, token).await?;
-    account_data_repository::export(&mut db, user)
-        .await?
-        .ok_or(USER_MISSING)
-}
 
 /// Borra la cuenta y todo lo que cuelga de ella.
 ///
@@ -38,6 +25,7 @@ pub(crate) async fn delete(
     token: &str,
     confirmed: Result<(), ApiError>,
     simkl: Option<Arc<Simkl>>,
+    catalog: &ExternalSearchService,
 ) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
     let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
@@ -51,6 +39,7 @@ pub(crate) async fn delete(
     let in_use = account_data_repository::covers_in_use(&mut tx, &left.covers).await?;
     left.covers.retain(|cover| !in_use.contains(cover));
     tx.commit().await?;
+    catalog_queue::forget(catalog, user);
 
     // En su propia tarea: si el navegador corta la conexión, la limpieza termina igual.
     tokio::spawn(clean_up(user, left, simkl))
@@ -62,11 +51,11 @@ async fn clean_up(user: Uuid, left: Leftovers, simkl: Option<Arc<Simkl>>) {
     if let Some(avatar) = left.avatar
         && avatar::remove(&avatar).await.is_err()
     {
-        eprintln!("Avatar sin borrar de una cuenta eliminada: {avatar}");
+        eprintln!("Avatar sin borrar de una cuenta eliminada: {avatar:?}");
     }
     for url in left.covers {
         if cover::remove(&url).await.is_err() {
-            eprintln!("Portada sin borrar de una cuenta eliminada: {url}");
+            eprintln!("Portada sin borrar de una cuenta eliminada: {url:?}");
         }
     }
     if let Some(simkl) = simkl {

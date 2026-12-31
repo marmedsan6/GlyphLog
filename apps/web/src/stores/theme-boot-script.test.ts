@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import indexHtml from '../../index.html?raw'
+import nginxConf from '../../nginx.minipc.conf?raw'
 import { COLOR_THEMES } from './theme.store'
 
 // Ejecuta el script inline de index.html, el que evita el parpadeo antes de que cargue React.
@@ -16,6 +17,14 @@ describe('index.html boot script', () => {
   afterEach(() => {
     root.classList.remove('dark')
     delete root.dataset.theme
+  })
+
+  // La CSP de producción no admite scripts en línea salvo este, por su huella.
+  it('is the inline script the production CSP allows', async () => {
+    const script = /<script>([\s\S]*?)<\/script>/.exec(indexHtml)?.[1]
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(script))
+    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)))
+    expect(nginxConf).toContain(`'sha256-${hash}'`)
   })
 
   it.each(COLOR_THEMES)('applies the stored color theme %s', (colorTheme) => {

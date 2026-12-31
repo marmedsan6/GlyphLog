@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ExternalLink, Plus, Check, ThumbsUp, ThumbsDown, Minus } from 'lucide-react'
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 import { addSuggestionToCollection } from '@/services/youtube-discovery.service'
+import { getApiErrorMessage } from '@/utils/api-errors'
 import { useToast } from '@/hooks/use-toast'
 
 interface YoutubeSuggestionCardProps {
@@ -35,7 +36,7 @@ export function YoutubeSuggestionCard({ suggestion }: YoutubeSuggestionCardProps
     onError: (error) => {
       toast({
         title: 'Error',
-        description: error instanceof Error ? error.message : 'No se pudo añadir a la lista',
+        description: getApiErrorMessage(error, 'No se pudo añadir a la lista'),
         variant: 'destructive',
       })
     },

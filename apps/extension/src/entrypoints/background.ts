@@ -10,6 +10,13 @@ import {
   type APIRequestMessage,
 } from '~/background-request';
 import { DEFAULT_API_BASE_URL } from '~/config';
+import { REVOKE_PENDING_KEY, unpair, type UnpairStorage } from '~/unpair';
+
+const unpairStorage: UnpairStorage = {
+  get: (keys) => new Promise((resolve) => chrome.storage.local.get(keys, resolve)),
+  set: (data) => new Promise((resolve) => chrome.storage.local.set(data, resolve)),
+  remove: (keys) => new Promise((resolve) => chrome.storage.local.remove(keys, resolve)),
+};
 
 export default defineBackground((): void => {
   chrome.runtime.onInstalled.addListener(() => {
@@ -28,7 +35,9 @@ export default defineBackground((): void => {
     }
 
     if (message?.type === 'GLYPHLOG_CLEAR_TOKEN') {
-      chrome.storage.local.remove(['device_token', 'device_name'], () => {
+      // La web acaba de revocarlo: el aviso de que faltaba ya no vale.
+      const keys = ['device_token', 'device_name', REVOKE_PENDING_KEY];
+      chrome.storage.local.remove(keys, () => {
         sendResponse({ ok: true });
       });
       return true;
@@ -50,6 +59,17 @@ export default defineBackground((): void => {
       chrome.storage.local.get(['device_token'], (result) => {
         sendResponse({ device_token: result.device_token || null });
       });
+      return true; // async response
+    }
+
+    if (message.type === 'UNPAIR') {
+      unpair(unpairStorage, DEFAULT_API_BASE_URL).then(
+        (revoked) => sendResponse({ revoked }),
+        (error: unknown) => {
+          console.error('[Background] UNPAIR error:', error);
+          sendResponse({ revoked: false });
+        }
+      );
       return true; // async response
     }
 

@@ -1,6 +1,9 @@
 //! Acceso a entradas e historial en el esquema de PostgreSQL creado por Alembic.
 
+use std::sync::LazyLock;
+
 use chrono::{DateTime, SecondsFormat, Timelike, Utc};
+use futures_util::stream::BoxStream;
 use rust_decimal::Decimal;
 use serde::{Serialize, Serializer};
 use sqlx::{Encode, PgConnection, PgPool, Postgres, QueryBuilder, Type, types::Json};
@@ -232,16 +235,47 @@ impl Entry {
     }
 }
 
+/// ¿Alguna entrada del usuario usa ya esa portada?
+pub(crate) async fn owns_cover(
+    db: &mut PgConnection,
+    user_id: Uuid,
+    url: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM entries WHERE user_id = $1 AND cover_image = $2)",
+    )
+    .bind(user_id)
+    .bind(url)
+    .fetch_one(db)
+    .await
+}
+
 pub(crate) async fn enrich_owned(
     db: &mut PgConnection,
     user_id: Uuid,
     entry_id: Uuid,
+    searched: (&str, EntryType),
     mut update: EntryUpdate,
 ) -> Result<(), sqlx::Error> {
     use sqlx::Connection;
     let mut tx = db.begin().await?;
-    if let Some(entry) = lock_owned(&mut tx, entry_id, user_id).await? {
-        // El catálogo se consultó sin bloqueo: la entrada pudo cambiar mientras tanto.
+    // El catálogo se consultó sin bloqueo y la entrada pudo cambiar mientras tanto. Con otro
+    // título o tipo, lo encontrado es de otra obra.
+    if let Some(entry) = lock_owned(&mut tx, entry_id, user_id).await?
+        && (entry.title.as_str(), entry.r#type) == searched
+    {
+        // Lo que ya tiene valor no se pisa: puede haberlo puesto la persona, y sustituir su
+        // portada dejaría el archivo publicado sin ninguna entrada que lo cite.
+        if entry.cover_image.is_some() {
+            update.cover_image = None;
+        }
+        if entry
+            .genres
+            .as_ref()
+            .is_some_and(|genres| !genres.is_empty())
+        {
+            update.genres = None;
+        }
         update.keep_unknown_catalog_fields(
             entry.r#type,
             entry.season.is_some(),
@@ -349,13 +383,22 @@ pub(crate) struct ChatEntry {
     pub(crate) notes: Option<String>,
 }
 
-pub(crate) async fn chat_entries(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<ChatEntry>> {
+/// Las `limit` que caben en el contexto, en el orden en que se ofrecen al modelo.
+pub(crate) async fn chat_entries(
+    db: &PgPool,
+    user: Uuid,
+    limit: usize,
+) -> sqlx::Result<Vec<ChatEntry>> {
     sqlx::query_as(
         "SELECT title, type, status, NULLIF(genres::jsonb, 'null'::jsonb) AS genres, rating,
                 year, current_progress, progress_total, notes
-         FROM entries WHERE user_id = $1 ORDER BY created_at DESC",
+         FROM entries WHERE user_id = $1
+         ORDER BY (status = 'completed' AND rating IS NOT NULL) DESC, COALESCE(rating, 0) DESC,
+                  created_at DESC
+         LIMIT $2",
     )
     .bind(user)
+    .bind(i64::try_from(limit).unwrap_or(i64::MAX))
     .fetch_all(db)
     .await
 }
@@ -514,6 +557,39 @@ pub(crate) async fn has_duplicate(
     .await
 }
 
+/// Entradas por cuenta si no se configura otra cosa. La memoria de la API está medida con
+/// este máximo y todos los campos al límite: subirlo obliga a volver a medir.
+const DEFAULT_MAX_ENTRIES: i64 = 5_000;
+
+pub(crate) fn max_entries() -> i64 {
+    static MAX: LazyLock<i64> = LazyLock::new(|| {
+        std::env::var("GLYPHLOG_MAX_ENTRIES")
+            .ok()
+            .and_then(|value| value.trim().parse().ok())
+            .filter(|max| *max > 0)
+            .unwrap_or(DEFAULT_MAX_ENTRIES)
+    });
+    *MAX
+}
+
+pub(crate) fn collection_full() -> String {
+    format!(
+        "Has llegado al máximo de {} entradas por cuenta. Borra alguna para añadir otra.",
+        max_entries()
+    )
+}
+
+/// Si cabe otra entrada. Va en la transacción que la crea y después de `has_duplicate` o
+/// `import_exists`, que hacen esperar a las demás altas de la cuenta: así dos a la vez no
+/// pasan las dos por el último hueco.
+pub(crate) async fn has_room(db: &mut PgConnection, user_id: Uuid) -> sqlx::Result<bool> {
+    let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM entries WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(db)
+        .await?;
+    Ok(entries < max_entries())
+}
+
 pub(crate) async fn insert_entry(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -570,14 +646,14 @@ pub(crate) async fn insert_entry_with_id(
     Ok(())
 }
 
-pub(crate) async fn import_titles(
+/// Fila a fila: la colección entera no llega a estar en memoria.
+pub(crate) fn import_titles(
     pool: &PgPool,
     user_id: Uuid,
-) -> Result<Vec<(String, EntryType, Option<i32>)>, sqlx::Error> {
+) -> BoxStream<'_, sqlx::Result<(String, EntryType, Option<i32>)>> {
     sqlx::query_as("SELECT title, type, year FROM entries WHERE user_id = $1")
         .bind(user_id)
-        .fetch_all(pool)
-        .await
+        .fetch(pool)
 }
 
 /// Lo importado no trae la obra del catálogo: es la misma si coinciden título, tipo y año, y

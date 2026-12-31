@@ -149,6 +149,7 @@ impl Simkl {
             key: LessSafeKey::new(UnboundKey::new(&aead::AES_256_GCM, &bytes).ok()?),
             anilist: AniListClient {
                 url: setting("ANILIST_BASE_URL", "https://graphql.anilist.co"),
+                limited_until: Default::default(),
             },
             catalog,
             lookups: Lookups::default(),

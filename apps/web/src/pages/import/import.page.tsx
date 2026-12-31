@@ -105,7 +105,13 @@ export function ImportPage() {
         onSuccess: (data) => {
           toast({
             title: 'Importación completada',
-            description: `${data.created} creadas, ${data.skipped} omitidas, ${data.errors.length} errores`,
+            // Con la colección llena fallan todas por lo mismo: sin el motivo, solo se ven números.
+            description: [
+              `${data.created} creadas, ${data.skipped} omitidas, ${data.errors.length} errores`,
+              data.errors[0]?.error,
+            ]
+              .filter(Boolean)
+              .join('. '),
           })
           navigate('/collection')
         },

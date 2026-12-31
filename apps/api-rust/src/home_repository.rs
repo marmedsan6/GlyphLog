@@ -62,7 +62,8 @@ pub(crate) struct PaceEvent {
 // convierte en NULL de SQL para que se lea como `None`, como en `entry_repository`.
 const ENTRIES: &str = "
     SELECT e.id, e.title, e.type AS kind, e.status, e.rating::float8 AS rating,
-        NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres, e.cover_image, e.season, e.year, e.current_progress,
+        NULLIF(CASE WHEN $2 THEN e.genres::jsonb END, 'null'::jsonb) AS genres,
+        CASE WHEN NOT $2 THEN e.cover_image END AS cover_image, e.season, e.year, e.current_progress,
         e.progress_total, e.progress_unit, e.external_source, e.external_id, e.created_at,
         e.updated_at,
         (SELECT max(p.recorded_at) FROM progress_events p WHERE p.entry_id = e.id)
@@ -72,24 +73,41 @@ const ENTRIES: &str = "
          AND w.source = 'trakt_show' AND w.external_id = e.external_id) AS seasons
     FROM entries e WHERE e.user_id = $1 ORDER BY e.title";
 
+/// «Para ti» usa los géneros y la portada personal, las portadas. Son lo que más ocupa: cada
+/// ruta pide solo lo suyo.
+#[derive(Clone, Copy)]
+pub(crate) enum Shown {
+    Home,
+    ForYou,
+}
+
 pub(crate) async fn entries(
     db: &mut PgConnection,
     owner: Uuid,
+    shown: Shown,
 ) -> Result<Vec<LibraryEntry>, sqlx::Error> {
-    sqlx::query_as(ENTRIES).bind(owner).fetch_all(db).await
+    sqlx::query_as(ENTRIES)
+        .bind(owner)
+        .bind(matches!(shown, Shown::ForYou))
+        .fetch_all(db)
+        .await
 }
 
-/// Eventos del propietario registrados desde `since`; el servicio decide cuáles cuentan.
+/// Avances del propietario desde `since`, sumados por día de Madrid y unidad. El historial de
+/// una entrada no tiene tope: evento a evento no cabría en memoria.
 pub(crate) async fn events_since(
     db: &mut PgConnection,
     owner: Uuid,
     since: DateTime<Utc>,
 ) -> Result<Vec<PaceEvent>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT p.previous_value, p.current_value, p.unit, p.event_type::text AS event_type,
-                p.recorded_at
+        "SELECT NULL::numeric AS previous_value,
+                sum(p.current_value - COALESCE(p.previous_value, 0)) AS current_value,
+                p.unit, 'update' AS event_type, min(p.recorded_at) AS recorded_at
          FROM progress_events p JOIN entries e ON e.id = p.entry_id
-         WHERE e.user_id = $1 AND p.recorded_at >= $2",
+         WHERE e.user_id = $1 AND p.recorded_at >= $2 AND p.event_type = 'update'
+           AND p.current_value > COALESCE(p.previous_value, 0)
+         GROUP BY (p.recorded_at AT TIME ZONE 'Europe/Madrid')::date, p.unit",
     )
     .bind(owner)
     .bind(since)
@@ -135,7 +153,7 @@ impl LibraryEntry {
 mod tests {
     #[test]
     fn entries_query_reads_json_null_genres_as_sql_null() {
-        assert!(super::ENTRIES.contains("NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres"));
+        assert!(super::ENTRIES.contains("'null'::jsonb) AS genres"));
         assert!(super::ENTRIES.contains("WHERE e.user_id = $1"));
     }
 }

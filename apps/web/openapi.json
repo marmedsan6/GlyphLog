@@ -63,6 +63,16 @@
               }
             }
           },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Datos no válidos",
             "content": {
@@ -1413,6 +1423,16 @@
               }
             }
           },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -1540,6 +1560,45 @@
           },
           "409": {
             "description": "Conflicto con el estado actual",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/devices/unpair": {
+      "post": {
+        "tags": [
+          "devices"
+        ],
+        "summary": "Lo llama el propio dispositivo al desvincularse, con su token: no conoce su id ni tiene la\nsesión web. Un 401 significa que ese token ya no valía.",
+        "operationId": "unpair_device",
+        "responses": {
+          "204": {
+            "description": "Dispositivo revocado"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
             "content": {
               "application/json": {
                 "schema": {
@@ -2115,6 +2174,16 @@
               }
             }
           },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -2546,6 +2615,16 @@
           },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -2994,6 +3073,16 @@
               }
             }
           },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "500": {
             "description": "Error interno",
             "content": {
@@ -3150,6 +3239,16 @@
           },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -3323,8 +3422,28 @@
               }
             }
           },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -3394,6 +3513,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -4316,6 +4445,16 @@
               }
             }
           },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Datos no válidos",
             "content": {
@@ -4403,6 +4542,16 @@
           },
           "422": {
             "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
             "content": {
               "application/json": {
                 "schema": {
@@ -4511,6 +4660,16 @@
           },
           "500": {
             "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Servicio no disponible",
             "content": {
               "application/json": {
                 "schema": {
@@ -5368,7 +5527,7 @@
           "cover_image": {
             "type": "string",
             "format": "binary",
-            "description": "JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB."
+            "description": "JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB."
           }
         }
       },
@@ -6024,7 +6183,7 @@
               "cover_image": {
                 "type": "string",
                 "format": "binary",
-                "description": "JPG, PNG o WebP de hasta 5 MiB. El formulario admite hasta 12 MiB."
+                "description": "JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. El formulario admite hasta 12 MiB."
               }
             }
           }

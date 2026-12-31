@@ -12,13 +12,14 @@ use uuid::Uuid;
 
 use crate::{
     auth::{self, JwtVerifier},
+    collection_turn::{self, Turn},
     discover_cache::Unavailable,
     discover_clients::{AnimeItem, NextEpisode},
     discover_service::{DiscoverService, iso_utc},
     entry_repository::{EntryStatus, EntryType},
     error::ApiError,
     for_you::{self, Recommendations},
-    home_repository::{self, LibraryEntry, PaceEvent},
+    home_repository::{self, LibraryEntry, PaceEvent, Shown},
     progress::ProgressUnit,
     season::madrid_date,
     title_match::{catalog_titles, normalize_title},
@@ -117,35 +118,65 @@ pub(crate) struct ForYouResponse {
     stale: bool,
 }
 
-/// `GET /home/me`: dos lecturas del usuario y la caché de temporada que ya haya.
+/// `GET /home/me`: dos lecturas del usuario y la caché de temporada que ya haya. Devuelve
+/// también el turno, que quien responde guarda hasta enviar la respuesta.
 pub(crate) async fn me(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
     discover: &DiscoverService,
-) -> Result<HomeMe, ApiError> {
+) -> Result<(HomeMe, Turn), ApiError> {
     let now = Utc::now();
+    let owner = owner(pool, jwt, token).await?;
+    let turn = collection_turn::read().await?;
     let mut tx = pool.begin().await?;
-    let owner = auth::authenticate(&mut tx, jwt, token).await?.id;
-    let library = home_repository::entries(&mut tx, owner).await?;
+    let library = home_repository::entries(&mut tx, owner, Shown::Home).await?;
     let events = home_repository::events_since(&mut tx, owner, pace_since(now)).await?;
     // Solo lecturas: se cierra sin confirmar, como las demás rutas de consulta.
     tx.rollback().await?;
-    Ok(build_me(&library, &events, discover, now))
+    Ok((build_me(&library, &events, discover, now), turn))
 }
 
-/// `GET /home/for-you`. La conexión se libera antes de esperar a AniList.
+/// `GET /home/for-you`. Ni la conexión ni el turno se retienen mientras se espera a AniList.
 pub(crate) async fn for_you(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
     discover: &DiscoverService,
-) -> Result<ForYouResponse, ApiError> {
+) -> Result<(ForYouResponse, Turn), ApiError> {
+    let owner = owner(pool, jwt, token).await?;
+    let (mut library, mut turn) = for_you_library(pool, owner).await?;
+    let stale = discover
+        .peek_current_season()
+        .is_none_or(|cached| cached.stale);
+    if stale && for_you::has_enough_data(&library) {
+        drop((library, turn));
+        discover
+            .current_season()
+            .await
+            .map_err(|Unavailable| ApiError::Unavailable(FOR_YOU_UNAVAILABLE))?;
+        (library, turn) = for_you_library(pool, owner).await?;
+    }
+    let response = build_for_you(&library, discover, Utc::now()).await?;
+    Ok((response, turn))
+}
+
+/// La sesión se comprueba antes de hacer cola.
+async fn owner(pool: &PgPool, jwt: &JwtVerifier, token: &str) -> Result<Uuid, ApiError> {
     let mut tx = pool.begin().await?;
     let owner = auth::authenticate(&mut tx, jwt, token).await?.id;
-    let library = home_repository::entries(&mut tx, owner).await?;
     tx.rollback().await?;
-    build_for_you(&library, discover, Utc::now()).await
+    Ok(owner)
+}
+
+async fn for_you_library(
+    pool: &PgPool,
+    owner: Uuid,
+) -> Result<(Vec<LibraryEntry>, Turn), ApiError> {
+    let turn = collection_turn::read().await?;
+    let mut db = pool.acquire().await?;
+    let library = home_repository::entries(&mut db, owner, Shown::ForYou).await?;
+    Ok((library, turn))
 }
 
 /// Respuesta de `/home/me` a partir de las filas del usuario y de la caché de temporada.

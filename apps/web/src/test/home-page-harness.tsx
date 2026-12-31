@@ -2,7 +2,7 @@ import { vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { AxiosError, type AxiosResponse } from 'axios'
+import { AxiosError, type AxiosResponse, type AxiosRequestConfig } from 'axios'
 import { HomeFrame } from '@/pages/home/home-frame'
 import { HomePage } from '@/pages/home/home.page'
 import { apiClient } from '@/lib/api-client'
@@ -71,8 +71,8 @@ export function setupHomeApi(): void {
   for (const key of Object.keys(routes)) delete routes[key]
   Object.assign(routes, defaultRoutes())
   mockGet.mockReset()
-  mockGet.mockImplementation(async (url: string, config?: { params?: Record<string, string> }) => {
-    const param = Object.values(config?.params ?? {})[0]
+  mockGet.mockImplementation(async (url: string, config?: AxiosRequestConfig) => {
+    const param = Object.values((config?.params ?? {}) as Record<string, string>)[0]
     const path = url.replace(/^\/(discover\/)?/, '')
     const respond = routes[param ? `${path}?${param}` : path]
     if (!respond) throw httpError(404, `Sin respuesta simulada para ${url}`)

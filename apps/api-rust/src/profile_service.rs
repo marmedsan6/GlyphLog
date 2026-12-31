@@ -11,7 +11,9 @@ use crate::{
     auth::{self, JwtVerifier},
     avatar,
     error::ApiError,
+    image_upload::{self, Purpose},
     profile_repository::{self, Profile},
+    rate_limit::{RateLimiter, Route},
 };
 
 const USER_MISSING: ApiError = ApiError::Missing("Usuario no encontrado");
@@ -40,15 +42,15 @@ pub(crate) struct AvatarResponse {
 
 #[derive(utoipa::ToSchema)]
 #[schema(as = UserProfileUpdate)]
-pub(crate) struct Changes<'a> {
+pub(crate) struct Changes {
     #[schema(min_length = 3, max_length = 20, pattern = "^[a-zA-Z0-9_]+$")]
     username: Option<String>,
     #[schema(max_length = 500)]
-    bio: Option<Option<&'a str>>,
+    bio: Option<Option<String>>,
 }
 
-impl<'a> Changes<'a> {
-    fn parse(body: &'a Value) -> Result<Self, ApiError> {
+impl Changes {
+    pub(crate) fn parse(body: &Value) -> Result<Self, ApiError> {
         let fields = body_object(body)?;
         let username = optional_string(fields.get("username")).and_then(|value| {
             value
@@ -70,9 +72,12 @@ impl<'a> Changes<'a> {
             if value.is_some_and(|text| text.chars().count() > 500) {
                 return Err("String should have at most 500 characters");
             }
-            Ok(fields
-                .contains_key("bio")
-                .then(|| value.map(trim_python).filter(|text| !text.is_empty())))
+            Ok(fields.contains_key("bio").then(|| {
+                value
+                    .map(trim_python)
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned)
+            }))
         });
         match (username, bio) {
             (Ok(username), Ok(bio)) => Ok(Self { username, bio }),
@@ -141,11 +146,11 @@ pub(crate) async fn update(
     pool: &PgPool,
     jwt: &JwtVerifier,
     token: &str,
-    body: Value,
+    changes: Result<Changes, ApiError>,
 ) -> Result<ProfileResponse, ApiError> {
     let mut tx = pool.begin().await?;
     let id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
-    let changes = Changes::parse(&body)?;
+    let changes = changes?;
     let current = profile_repository::find(&mut tx, id, true)
         .await?
         .ok_or(USER_MISSING)?;
@@ -153,7 +158,10 @@ pub(crate) async fn update(
         .username
         .as_deref()
         .filter(|name| Some(*name) != current.username.as_deref());
-    let bio = changes.bio.unwrap_or(current.bio.as_deref());
+    let bio = changes
+        .bio
+        .as_ref()
+        .map_or(current.bio.as_deref(), Option::as_deref);
     if let Some(name) = username
         && profile_repository::username_taken(&mut tx, name).await?
     {
@@ -171,16 +179,23 @@ pub(crate) async fn update(
 pub(crate) async fn upload_avatar(
     pool: &PgPool,
     jwt: &JwtVerifier,
+    uploads: &RateLimiter,
     token: &str,
     file: Result<Option<Bytes>, ApiError>,
 ) -> Result<AvatarResponse, ApiError> {
-    let mut tx = pool.begin().await?;
-    let id = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    // La conexión vuelve al pool antes de procesar la imagen: codificar tarda segundos.
+    let id = {
+        let mut db = pool.acquire().await?;
+        auth::authenticate_jwt(&mut db, jwt, token).await?
+    };
+    uploads.check_user(Route::AvatarUpload, id)?;
     let content = file?.ok_or_else(|| ApiError::Invalid("Field required".into()))?;
+    let image = image_upload::encode(content, avatar::MAX_SIZE, Purpose::Avatar).await?;
+    let mut tx = pool.begin().await?;
+    // La sesión o la cuenta pueden haberse cerrado mientras se codificaba.
+    auth::authenticate_jwt(&mut tx, jwt, token).await?;
     let profile = avatar_profile(&mut tx, id).await?;
-    // El borrado precede a la validación para conservar el estado que deja FastAPI
-    // si una sustitución falla: la BD sigue apuntando al nombre anterior.
-    let filename = avatar::save(id, content).await?;
+    let filename = avatar::store(id, image).await?;
     let result = if profile.avatar_filename.as_deref() == Some(filename.as_str()) {
         profile
     } else {

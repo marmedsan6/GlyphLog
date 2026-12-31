@@ -4,6 +4,7 @@
 
 mod account_data_repository;
 mod account_data_service;
+mod account_export;
 mod account_input;
 mod account_service;
 mod ai_quota;
@@ -12,9 +13,11 @@ mod auth_repository;
 mod avatar;
 mod catalog_clients;
 mod catalog_image;
+mod catalog_queue;
 mod chat_bedrock;
 mod collection;
 mod collection_service;
+mod collection_turn;
 mod conversation_repository;
 mod conversation_service;
 mod cover;
@@ -41,9 +44,12 @@ mod google_auth;
 mod home_repository;
 mod home_service;
 mod http;
+mod image_upload;
 mod import_db_error;
 mod import_input;
 mod import_service;
+#[cfg(test)]
+mod limits_tests;
 mod llm;
 mod openapi;
 mod profile_repository;

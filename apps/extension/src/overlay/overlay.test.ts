@@ -44,6 +44,21 @@ describe('OverlayComponent', () => {
     backgroundApiMock.searchExternal.mockResolvedValue(noExternalMeta);
   });
 
+  it('escapa el título de la página al confirmar el progreso', async () => {
+    backgroundApiMock.searchEntries.mockResolvedValue({ entries: [{ id: 'entry-1', type: 'anime' }] });
+    backgroundApiMock.updateProgress.mockResolvedValue({ id: 'entry-1' });
+    const { host, overlay } = createOverlay();
+
+    await overlay.show({ ...animeData, title: 'Obra <img src=x onerror=alert(1)>' });
+    (host.shadowRoot?.querySelector('#gl-confirm') as HTMLButtonElement).click();
+    await flushPromises();
+
+    expect(host.shadowRoot?.textContent).toContain('Progreso actualizado');
+    expect(host.shadowRoot?.textContent).toContain('<img src=x onerror=alert(1)>');
+    expect(host.shadowRoot?.querySelector('img')).toBeNull();
+    host.remove();
+  });
+
   it('crea la entrada y actualiza el progreso inicial', async () => {
     backgroundApiMock.createEntry.mockResolvedValue({ id: 'entry-1' });
     backgroundApiMock.updateProgress.mockResolvedValue({ id: 'entry-1' });

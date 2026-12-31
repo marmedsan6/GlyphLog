@@ -4,7 +4,13 @@ use std::fs;
 
 use super::*;
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nportada de prueba";
+fn picture(format: image::ImageFormat) -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(4, 4, image::Rgb([90; 3]))
+        .write_to(&mut bytes, format)
+        .unwrap();
+    bytes.into_inner()
+}
 
 async fn count(db: &PgPool, sql: &str, id: Uuid) -> i64 {
     sqlx::query_scalar(sql)
@@ -600,6 +606,52 @@ async fn type_and_unit_are_locked_by_history_until_a_reset_that_keeps_it() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_uploaded_cover_path_is_only_accepted_from_its_owner() {
+    let api = Api::start().await;
+    let owner = api.session().await;
+    let intruder = api.session().await;
+    let fields = [("title", "Gris"), ("type", "game"), ("status", "watching")];
+    let (status, entry) = api
+        .upload(
+            "/api/v1/entries/",
+            &owner.token,
+            &fields,
+            "cover_image",
+            &picture(image::ImageFormat::Png),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let cover = entry["cover_image"].as_str().unwrap();
+    let path = path_of(entry["id"].as_str().unwrap());
+
+    let mut copy = fields.to_vec();
+    copy.push(("cover_image_url", cover));
+    let (status, body) = api.create(&intruder.token, &copy).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let other = path_of(&api.game(&intruder.token, "Celeste").await);
+    let (status, body) = api
+        .put(&other, &intruder.token, json!({"cover_image": cover}))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    // La web repite la ruta tras subirla, y su dueño puede usarla en otra entrada.
+    let (status, body) = api
+        .put(&path, &owner.token, json!({"cover_image": cover}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let second = [
+        ("title", "Gris 2"),
+        ("type", "game"),
+        ("status", "watching"),
+        ("cover_image_url", cover),
+    ];
+    let (status, body) = api.create(&owner.token, &second).await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    fs::remove_file(stored(&entry["cover_image"])).unwrap();
+}
+
 /// Las portadas se escriben en `uploads/covers` del directorio de las pruebas.
 fn stored(url: &Value) -> String {
     url.as_str().unwrap().trim_start_matches('/').to_owned()
@@ -612,7 +664,8 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
     let user = api.session().await;
     let intruder = api.session().await;
     let fields = [("title", "Gris"), ("type", "game"), ("status", "watching")];
-    let mut too_big = PNG.to_vec();
+    let png = picture(image::ImageFormat::Png);
+    let mut too_big = png.clone();
     too_big.resize(5 * 1024 * 1024 + 1, 0);
 
     // El nombre y el tipo declarados dicen PNG; manda el contenido.
@@ -631,15 +684,22 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
     assert_eq!(count(&api.db, ENTRIES_OF, user.id).await, 0);
 
     let (status, entry) = api
-        .upload("/api/v1/entries/", &user.token, &fields, "cover_image", PNG)
+        .upload(
+            "/api/v1/entries/",
+            &user.token,
+            &fields,
+            "cover_image",
+            &png,
+        )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{entry}");
     let first = stored(&entry["cover_image"]);
-    assert!(first.starts_with("uploads/covers/") && first.ends_with(".png"));
-    assert_eq!(fs::read(&first).unwrap(), PNG);
+    assert!(first.starts_with("uploads/covers/") && first.ends_with(".webp"));
+    // Lo publicado no es el archivo recibido, sino la imagen vuelta a codificar.
+    assert!(image::load_from_memory(&fs::read(&first).unwrap()).is_ok());
 
     let cover = format!("{}/cover", path_of(entry["id"].as_str().unwrap()));
-    let webp = b"RIFF\x00\x00\x00\x00WEBPprueba";
+    let webp = &picture(image::ImageFormat::WebP);
     let (status, _) = api
         .upload(&cover, &intruder.token, &[], "cover_image", webp)
         .await;
@@ -661,8 +721,8 @@ async fn covers_are_checked_by_content_and_size_and_only_by_the_owner() {
         .await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     let second = stored(&updated["cover_image"]);
-    assert!(second.ends_with(".webp"));
-    assert_eq!(fs::read(&second).unwrap(), webp);
+    assert_ne!(first, second);
+    assert_ne!(&fs::read(&second).unwrap(), webp);
 
     assert!(!fs::exists(first).unwrap());
     fs::remove_file(second).unwrap();
@@ -1032,7 +1092,8 @@ async fn enrichment_matches_the_work_and_does_not_touch_activity() {
             .await
             .unwrap();
         let mut db = api.db.acquire().await.unwrap();
-        entry_repository::enrich_owned(&mut db, user.id, id, update)
+        let searched = ("Serie", entry_repository::EntryType::Anime);
+        entry_repository::enrich_owned(&mut db, user.id, id, searched, update)
             .await
             .unwrap();
     };
@@ -1060,4 +1121,163 @@ async fn enrichment_matches_the_work_and_does_not_touch_activity() {
         )
         .await;
     assert_eq!(unknown["status"], "watching");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn la_portada_por_texto_solo_admite_las_direcciones_que_escribe_la_app() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let id = api.game(&user.token, "Portadas").await;
+    let path = path_of(&id);
+    for cover in [
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "portada.jpg",
+        "https://example.com/x.png\" data-x=\"1",
+        "/uploads/covers/../x\nFALSA-LINEA",
+    ] {
+        let (status, body) = api
+            .put(&path, &user.token, json!({"cover_image": cover}))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{cover} {body}");
+    }
+    let (status, body) = api
+        .create(
+            &user.token,
+            &[
+                ("title", "Mala"),
+                ("type", "game"),
+                ("status", "watching"),
+                ("cover_image_url", "javascript:alert(1)"),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    // Lo que escriben los catálogos, Simkl y la extensión.
+    for cover in [
+        "https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/bx1.jpg",
+        "https://images.igdb.com/igdb/image/upload/t_cover_big/co1.jpg",
+        "http://example.com/c.jpg",
+        "/api/v1/external/images/shows/1/0123456789abcdef/poster.webp",
+    ] {
+        let (status, body) = api
+            .put(&path, &user.token, json!({"cover_image": cover}))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{cover} {body}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn las_entradas_fuera_de_rango_dan_422_y_no_500() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let id = api.game(&user.token, "Rango").await;
+    let path = path_of(&id);
+    for url in [
+        "/api/v1/entries/?page=99999999999999999999&limit=100",
+        "/api/v1/ai/conversations?page=99999999999999999999",
+        "/api/v1/entries/?search=%00",
+    ] {
+        let (status, body) = api.get(url, &user.token).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{url} {body}");
+    }
+    let (status, body) = api
+        .create(
+            &user.token,
+            &[
+                ("title", "nu\0lo"),
+                ("type", "game"),
+                ("status", "watching"),
+            ],
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+
+    let many: Vec<_> = (0..31).map(|i| format!("genero {i}")).collect();
+    for genres in [json!(many), json!(["g".repeat(51)]), json!(["a\0b"])] {
+        let (status, body) = api.put(&path, &user.token, json!({"genres": genres})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    let (status, body) = api
+        .put(&path, &user.token, json!({"genres": &many[..30]}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn creations_over_the_catalog_limit_wait_their_turn() {
+    use axum::routing::post;
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+        time::Duration,
+    };
+
+    // AniList falso que no contesta hasta que se abre la puerta.
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let app = Router::new().route(
+        "/",
+        post({
+            let (gate, calls) = (gate.clone(), calls.clone());
+            move |Json(body): Json<Value>| {
+                let (gate, calls) = (gate.clone(), calls.clone());
+                async move {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    gate.acquire().await.unwrap().forget();
+                    Json(json!({"data": {"Page": {"media": [{
+                        "title": {"english": body["variables"]["search"]},
+                        "genres": ["Drama"],
+                    }]}}}))
+                }
+            }
+        }),
+    );
+    let catalog = Arc::new(catalog_at(serve(app).await));
+    let api = Api::start().await;
+    let user = api.session().await;
+    let jwt = JwtVerifier::new(KEY, Algorithm::HS256);
+    let uploads = crate::rate_limit::RateLimiter::new("20/minute", "20/minute");
+    let limit = crate::rate_limit::RateLimiter::new("1/minute", "1/minute");
+    for title in ["Primera", "Segunda", "Tercera"] {
+        let fields = [("title", title), ("type", "anime"), ("status", "watching")]
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .into_iter()
+            .collect();
+        collection_service::create_entry(
+            &api.db,
+            &jwt,
+            &uploads,
+            &limit,
+            &user.token,
+            crate::collection::EntryCreate::parse(fields).map(|data| (data, None)),
+            catalog.clone(),
+        )
+        .await
+        .unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    // La primera va directa; las otras dos comparten una sola tarea en segundo plano.
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    gate.add_permits(3);
+    let completed = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM entries WHERE user_id = $1 AND genres IS NOT NULL",
+        )
+        .bind(user.id)
+        .fetch_one(&api.db)
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while completed().await.unwrap() < 3 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("las tres se acaban completando");
 }

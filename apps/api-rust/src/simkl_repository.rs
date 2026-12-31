@@ -1,5 +1,7 @@
 use crate::{
-    entry_repository::{EntryType, ExternalRef, ExternalSource, has_duplicate},
+    entry_repository::{
+        EntryType, ExternalRef, ExternalSource, collection_full, has_duplicate, has_room,
+    },
     error::ApiError,
     simkl_service::*,
     works_repository,
@@ -304,6 +306,10 @@ pub(crate) async fn create(
     // Una escrita a mano con el mismo título no choca en el índice de obras.
     if has_duplicate(db, user, None, i.r#type, &i.title, i.year, Some(&work)).await? {
         return Ok(None);
+    }
+    // La importación es una sola transacción: si no cabe todo, no se guarda nada.
+    if !has_room(db, user).await? {
+        return Err(ApiError::Invalid(collection_full()));
     }
     let created = sqlx::query_scalar(
         "INSERT INTO entries(id, user_id, title, type, status, current_progress, progress_unit, rating, year, cover_image, genres, season, release_status, progress_total, external_id, external_source)

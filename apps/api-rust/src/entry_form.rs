@@ -3,16 +3,19 @@
 use std::collections::HashMap;
 
 use axum::{
-    body::Bytes,
+    body::{Bytes, to_bytes},
     extract::{FromRequest, Multipart, Request},
     http::header,
 };
 
-use crate::error::ApiError;
+use crate::{cover, error::ApiError};
 
 pub(crate) const MAX_BODY_SIZE: usize = 12 * 1024 * 1024;
 const MAX_FORM_PARTS: usize = 1000;
 const MAX_TEXT_PART_BYTES: usize = 1024 * 1024;
+/// Sin archivo, un alta no pasa de unos 60 KB ni con las notas al máximo y escapadas. El
+/// diccionario de un formulario de claves diminutas ocupa muchas veces lo que pesa.
+const MAX_URLENCODED_BYTES: usize = 256 * 1024;
 const BAD_FORM: ApiError = ApiError::BadRequest("There was an error parsing the body");
 
 #[derive(Default)]
@@ -47,7 +50,7 @@ impl EntryForm {
             .trim();
 
         if content_type.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
-            let bytes = Bytes::from_request(request, &())
+            let bytes = to_bytes(request.into_body(), MAX_URLENCODED_BYTES)
                 .await
                 .map_err(|_| BAD_FORM)?;
             let mut fields: HashMap<String, String> =
@@ -72,21 +75,21 @@ impl EntryForm {
         while let Some(mut field) = multipart.next_field().await.map_err(|_| BAD_FORM)? {
             let name = field.name().ok_or(BAD_FORM)?.to_owned();
             let file = field.file_name().is_some();
-            if retain_bytes.is_some() {
-                if file {
-                    files += 1;
-                    if files > MAX_FORM_PARTS {
-                        return Err(ApiError::BadRequest(
-                            "Too many files. Maximum number of files is 1000.",
-                        ));
-                    }
-                } else {
-                    fields += 1;
-                    if fields > MAX_FORM_PARTS {
-                        return Err(ApiError::BadRequest(
-                            "Too many fields. Maximum number of fields is 1000.",
-                        ));
-                    }
+            if file {
+                files += 1;
+                if files > MAX_FORM_PARTS {
+                    return Err(ApiError::BadRequest(
+                        "Too many files. Maximum number of files is 1000.",
+                    ));
+                }
+            } else {
+                fields += 1;
+                if fields > MAX_FORM_PARTS {
+                    return Err(ApiError::BadRequest(
+                        "Too many fields. Maximum number of fields is 1000.",
+                    ));
+                }
+                if retain_bytes.is_some() {
                     // FastAPI descarta los campos extra tras aplicar los límites del parser.
                     let mut size = 0;
                     while let Some(chunk) = field.chunk().await.map_err(|_| BAD_FORM)? {
@@ -104,19 +107,15 @@ impl EntryForm {
                 }
             }
             if name == file_field && file {
-                let bytes = if let Some(limit) = retain_bytes {
-                    // Basta conservar la firma y un byte más que el máximo. Se consume el
-                    // multipart completo para detectar fallos de sintaxis antes del JWT.
-                    let mut retained = Vec::new();
-                    while let Some(chunk) = field.chunk().await.map_err(|_| BAD_FORM)? {
-                        let keep = (limit - retained.len()).min(chunk.len());
-                        retained.extend_from_slice(&chunk[..keep]);
-                    }
-                    Bytes::from(retained)
-                } else {
-                    field.bytes().await.map_err(|_| BAD_FORM)?
-                };
-                form.file = Some(FileField::File(bytes));
+                // Basta conservar la firma y un byte más que el máximo. Se consume el
+                // multipart completo para detectar fallos de sintaxis antes del JWT.
+                let limit = retain_bytes.unwrap_or(cover::MAX_FILE_SIZE + 1);
+                let mut retained = Vec::new();
+                while let Some(chunk) = field.chunk().await.map_err(|_| BAD_FORM)? {
+                    let keep = (limit - retained.len()).min(chunk.len());
+                    retained.extend_from_slice(&chunk[..keep]);
+                }
+                form.file = Some(FileField::File(Bytes::from(retained)));
             } else if name == file_field {
                 form.file = (!field.text().await.map_err(|_| BAD_FORM)?.is_empty())
                     .then_some(FileField::Text);

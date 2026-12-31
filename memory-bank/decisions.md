@@ -1351,6 +1351,57 @@ la pausa. Si el proveedor rechaza la llamada sin ejecutar el modelo (permisos, v
 o saturación), se libera: una clave caducada no debe pausar la IA sin haber gastado. Borrar la cuenta desvincula el gasto sin devolverlo. Comparamos USD y EUR 1:1
 y mantenemos disponibles el historial, las propuestas y la conexión por MCP.
 
+El tope mensual permitía gastar el mes entero en un día. La misma reserva, bajo el mismo
+bloqueo, comprueba ahora una ventana móvil de 24 horas: 2 USD para toda la aplicación y 1 USD
+por usuario. Al superarla se responde 429, no la pausa mensual. Dos cuentas todavía pueden
+dejar GlyphAI sin servicio un día para todos. El análisis de YouTube tiene además un cupo de
+5 por usuario en 24 horas, porque gasta la cuota diaria de la API de YouTube.
+
+La importación guarda las entradas, responde y las completa con el catálogo en segundo plano:
+una consulta cada vez y al menos 3 s entre ellas, con un turno común a todas las cuentas,
+porque AniList admite pocas peticiones por minuto para toda la aplicación: 30 mientras está
+degradada y 90 en condiciones normales (`docs.anilist.co/guide/rate-limiting`, consultado el
+30/12/2026). Si responde 429, la entrada vuelve a la cola y no se le pregunta hasta que pase el
+`Retry-After`. Cada cuenta tiene una sola tarea y hasta 1000 entradas pendientes; lo que pase de
+ahí se guarda sin completar. Las altas sueltas que superan 30 por minuto usan la misma cola.
+Completar nunca pisa una portada o unos géneros ya puestos, ni toca una entrada cuyo título o
+tipo hayan cambiado. La cola vive en memoria: un reinicio deja sin completar lo pendiente. Si
+hiciera falta recuperarlo, habría que guardarla en la base.
+
+La API tiene 768 MiB, así que la memoria de las peticiones también tiene tope. Cada ruta lee
+como mucho 128 KiB salvo que pida más; un JSON no puede traer más de 100.000 valores, porque
+interpretado ocupa hasta cien veces su tamaño; y las rutas con cuerpos grandes comprueban la
+sesión antes de leerlos y comparten un presupuesto de 48 MiB en vuelo (`admission.rs`). Quien no
+cabe espera su turno y, a los 30 s, recibe un 503. Se descartó limitar solo el número de
+peticiones por minuto: no impide que lleguen todas a la vez. Toda ruta con sesión que lee un
+cuerpo pasa por ahí, y las rutas sin sesión admiten como mucho 16 KiB. La imagen fija los
+parámetros de glibc (`MALLOC_*`) para que la memoria liberada vuelva al sistema.
+
+Lo guardado también tiene tope, porque leerlo entero cuesta memoria:
+
+- **5.000 entradas por cuenta** (`GLYPHLOG_MAX_ENTRIES`), comprobadas en la transacción que
+  crea la entrada, tras el bloqueo que ya serializa las altas de una cuenta.
+- **Un turno común para las lecturas grandes** (`collection_turn.rs`): dos a la vez entre
+  portada, chat, recomendaciones, ficha y conversación. Se retiene hasta enviar la respuesta.
+  Simkl tiene el suyo, porque espera a otros servicios, y la descarga de datos otro de dos.
+- **La descarga de datos se escribe sobre la marcha** (`account_export.rs`), sin tope de
+  tamaño. PostgreSQL manda fila a fila y la API junta trozos de 64 KiB, así que ninguno de los
+  dos tiene el documento entero en memoria. Una transacción `REPEATABLE READ` hace que las
+  consultas vean un mismo instante. El precio es que el 200 sale antes de saber si todo irá
+  bien: si algo falla a medias la conexión se corta, y el archivo solo está entero si acaba en
+  `"complete":true`, que la web comprueba. Se descartó partir la descarga en varios archivos:
+  obliga a juntarlos y cada parte sería de un instante distinto.
+- **Avatares y portadas se decodifican y se recodifican a WebP** (`image_upload.rs`), con el
+  mismo tope de 4096 píxeles por lado y dos a la vez entre ambos. Así lo publicado es una
+  imagen y no lleva metadatos. Las portadas se reducen a 1600 píxeles, como ya hacía la web:
+  con transparencia, codificar una de 4096×4096 ocupaba 679 MiB.
+- **Los historiales sin tope se resumen o se cortan en la consulta:** el ritmo llega sumado
+  por día, el chat lee 200 entradas y una conversación enseña sus mensajes recientes (500 o
+  2 MB).
+
+El turno es global y por orden de llegada: una cuenta que pida su portada sin parar retrasa
+la de los demás, sin llegar a tumbar la API.
+
 ## ADR-026
 
 ### Tiempo de juego desde la API oficial de IGDB

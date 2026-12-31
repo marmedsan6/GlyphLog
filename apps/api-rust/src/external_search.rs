@@ -14,6 +14,7 @@ use serde_json::{Map, Value};
 use crate::{
     catalog_clients::{AniListClient, IgdbClient, SearchResult},
     catalog_image::{CatalogImages, ImageSigner},
+    catalog_queue,
     collection::EntryUpdate,
     entry_repository::{EntryType, ReleaseLookup, ReleaseStatus},
     import_input::python_trim,
@@ -24,6 +25,8 @@ use crate::{
 
 const HOUR: Duration = Duration::from_secs(3600);
 const MINUTE: Duration = Duration::from_secs(60);
+/// Plazo total de cada catálogo en una búsqueda, reintentos incluidos: alguien está esperando.
+const SEARCH_DEADLINE: Duration = Duration::from_secs(6);
 
 pub(crate) struct ExternalSearchService {
     anilist: AniListClient,
@@ -35,6 +38,12 @@ pub(crate) struct ExternalSearchService {
     steam: SteamClient,
     trakt: TraktClient,
     pub(crate) images: CatalogImages,
+    /// Turno de las consultas que nadie está esperando. Es uno para todos porque la cuota
+    /// del catálogo la comparten todas las cuentas. Guarda cuándo acabó la anterior.
+    background_turn: tokio::sync::Mutex<Option<tokio::time::Instant>>,
+    background_pause: Duration,
+    /// Entradas pendientes de completar, por cuenta.
+    pub(crate) queues: catalog_queue::Queues,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -76,6 +85,8 @@ pub(crate) struct CatalogSettings {
     pub(crate) trakt_image_url: String,
     /// Firma las direcciones de las imágenes guardadas.
     pub(crate) image_secret: String,
+    /// Espera mínima entre dos consultas de segundo plano.
+    pub(crate) background_pause: Duration,
 }
 
 impl ExternalSearchService {
@@ -93,6 +104,9 @@ impl ExternalSearchService {
             trakt_client_id: setting("TRAKT_CLIENT_ID", ""),
             trakt_image_url: setting("TRAKT_IMAGE_BASE_URL", "https://media.trakt.tv"),
             image_secret: setting("SECRET_KEY", ""),
+            // AniList, degradada, admite 30 peticiones por minuto (90 en condiciones
+            // normales): a una cada tres segundos quedan 10 para quien está buscando.
+            background_pause: Duration::from_secs(3),
         })
     }
 
@@ -101,6 +115,7 @@ impl ExternalSearchService {
         Self {
             anilist: AniListClient {
                 url: settings.anilist_url,
+                limited_until: Default::default(),
             },
             igdb: IgdbClient::new(
                 &settings.igdb_base_url,
@@ -120,6 +135,9 @@ impl ExternalSearchService {
             },
             trakt: TraktClient::new(settings.trakt_url, settings.trakt_client_id, signer.clone()),
             images: CatalogImages::new(settings.trakt_image_url, signer),
+            background_turn: tokio::sync::Mutex::default(),
+            background_pause: settings.background_pause,
+            queues: catalog_queue::Queues::default(),
         }
     }
 
@@ -136,6 +154,7 @@ impl ExternalSearchService {
         }
         let mut results = Vec::new();
         let mut failed = false;
+        let mut limited = false;
         match http_client(redirect::Policy::none()) {
             Some(client) => {
                 let anilist = async {
@@ -164,7 +183,18 @@ impl ExternalSearchService {
                         _ => Some(Vec::new()),
                     }
                 };
-                let (anime_manga, games, screen) = tokio::join!(anilist, igdb, trakt);
+                // Un catálogo que no llega a tiempo cuenta como fallido y no retrasa a los demás.
+                let (anime_manga, games, screen) = tokio::join!(
+                    tokio::time::timeout(SEARCH_DEADLINE, anilist),
+                    tokio::time::timeout(SEARCH_DEADLINE, igdb),
+                    tokio::time::timeout(SEARCH_DEADLINE, trakt),
+                );
+                let (anime_manga, games, screen) = (
+                    anime_manga.ok().flatten(),
+                    games.ok().flatten(),
+                    screen.ok().flatten(),
+                );
+                limited = anime_manga.is_none() && self.anilist.limit_wait().is_some();
                 for (provider, response) in
                     [("AniList", anime_manga), ("IGDB", games), ("Trakt", screen)]
                 {
@@ -179,7 +209,9 @@ impl ExternalSearchService {
             None => failed = true,
         }
         results.sort_by_cached_key(|result| result.title.to_lowercase());
-        if failed {
+        if limited {
+            // La pausa de AniList ya evita insistir, y el fallo no debe durar más que ella.
+        } else if failed {
             self.failures.insert(key, ());
         } else {
             self.search_cache.insert(key, results.clone());
@@ -326,6 +358,33 @@ impl ExternalSearchService {
             || update.external_ref.is_some()
             || update.release.is_some();
         changes_something.then_some(update)
+    }
+
+    /// `enrichment` en serie y espaciado, para completar muchas entradas sin prisa. El
+    /// `Mutex` de Tokio atiende por orden de llegada: varias importaciones se alternan.
+    /// `Err` es la pausa que pide AniList: la obra no se ha podido consultar.
+    pub(crate) async fn background_enrichment(
+        &self,
+        title: &str,
+        kind: EntryType,
+        include_cover: bool,
+        stored: StoredCatalogFields,
+    ) -> Result<Option<EntryUpdate>, Duration> {
+        let anilist = matches!(kind, EntryType::Anime | EntryType::Manga);
+        let limit = || self.anilist.limit_wait().filter(|_| anilist);
+        let mut last = self.background_turn.lock().await;
+        if let Some(last) = *last {
+            tokio::time::sleep_until(last + self.background_pause).await;
+        }
+        if let Some(wait) = limit() {
+            return Err(wait);
+        }
+        let update = self.enrichment(title, kind, include_cover, stored).await;
+        *last = Some(tokio::time::Instant::now());
+        match limit() {
+            Some(wait) if update.is_none() => Err(wait),
+            _ => Ok(update),
+        }
     }
 
     /// En series y películas el título no basta: hay varias «Dune». Se compara también el año

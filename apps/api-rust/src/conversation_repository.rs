@@ -53,12 +53,29 @@ pub(crate) async fn find(db: &PgPool, user: Uuid, id: Uuid) -> sqlx::Result<Opti
     .await
 }
 
+/// Lo que se devuelve al abrir una conversación: con más, el texto se corta por lo antiguo.
+const MAX_SHOWN_MESSAGES: i64 = 500;
+const MAX_SHOWN_BYTES: i64 = 2_000_000;
+
+/// Los mensajes más recientes, en orden. El último va siempre, aunque pase él solo del tope.
 pub(crate) async fn messages(db: &PgPool, id: Uuid) -> sqlx::Result<Vec<Message>> {
     sqlx::query_as(
         "SELECT id, role, content, metadata, created_at FROM chat_messages
-         WHERE conversation_id = $1 ORDER BY created_at",
+         WHERE id IN (
+            SELECT id FROM (
+                SELECT id, row_number() OVER recent AS position,
+                    sum(octet_length(content) + COALESCE(octet_length(metadata::text), 0))
+                        OVER recent AS size
+                FROM chat_messages WHERE conversation_id = $1
+                WINDOW recent AS (ORDER BY created_at DESC, id DESC)
+            ) latest
+            WHERE position = 1 OR (position <= $2 AND size <= $3)
+         )
+         ORDER BY created_at",
     )
     .bind(id)
+    .bind(MAX_SHOWN_MESSAGES)
+    .bind(MAX_SHOWN_BYTES)
     .fetch_all(db)
     .await
 }

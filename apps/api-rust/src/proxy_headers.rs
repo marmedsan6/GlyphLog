@@ -3,7 +3,7 @@
 use std::{
     borrow::Cow,
     collections::HashSet,
-    net::{IpAddr, SocketAddr},
+    net::{IpAddr, Ipv6Addr, SocketAddr},
     sync::Arc,
 };
 
@@ -22,6 +22,26 @@ pub(crate) struct ClientHost(String);
 impl From<IpAddr> for ClientHost {
     fn from(ip: IpAddr) -> Self {
         Self(ip.to_string())
+    }
+}
+
+impl ClientHost {
+    /// Clave para los límites que van por cuenta y no por dirección.
+    pub(crate) fn account(user: uuid::Uuid) -> Self {
+        Self(user.to_string())
+    }
+
+    /// Con qué se cuentan los intentos de un cliente. Una conexión IPv6 dispone como mínimo
+    /// de una red /64 entera, así que contar por dirección le daría intentos sin fin.
+    pub(crate) fn rate_key(&self) -> Self {
+        match self.0.parse::<IpAddr>().map(|ip| ip.to_canonical()) {
+            Ok(IpAddr::V6(ip)) => {
+                let network = u128::from(ip) & (u128::MAX << 64);
+                Self(format!("{}/64", Ipv6Addr::from(network)))
+            }
+            Ok(ip) => ip.into(),
+            Err(_) => self.clone(),
+        }
     }
 }
 

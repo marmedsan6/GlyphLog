@@ -77,6 +77,7 @@ async fn fixture_with(catalog: ExternalSearchService) -> (Simkl, PgPool, Uuid, S
     let service = Simkl {
         anilist: AniListClient {
             url: format!("{base}/anilist"),
+            limited_until: Default::default(),
         },
         catalog: Arc::new(catalog),
         lookups: Lookups::default(),
