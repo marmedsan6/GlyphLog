@@ -69,6 +69,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         rate_limit_register: env::var("RATE_LIMIT_REGISTER")
             .unwrap_or(defaults.rate_limit_register),
         rate_limit_login: env::var("RATE_LIMIT_LOGIN").unwrap_or(defaults.rate_limit_login),
+        rate_limit_login_account: env::var("RATE_LIMIT_LOGIN_ACCOUNT")
+            .unwrap_or(defaults.rate_limit_login_account),
         google_client_id: env::var("GOOGLE_CLIENT_ID").unwrap_or_default(),
         google_jwks_url: env::var("GOOGLE_JWKS_URL").unwrap_or(defaults.google_jwks_url),
         // En producción la cookie va con `Secure`; en desarrollo sobre http, no.

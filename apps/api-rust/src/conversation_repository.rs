@@ -71,12 +71,27 @@ pub(crate) async fn messages(db: &PgPool, id: Uuid) -> sqlx::Result<Vec<Message>
             ) latest
             WHERE position = 1 OR (position <= $2 AND size <= $3)
          )
-         ORDER BY created_at",
+         ORDER BY created_at, id",
     )
     .bind(id)
     .bind(MAX_SHOWN_MESSAGES)
     .bind(MAX_SHOWN_BYTES)
     .fetch_all(db)
+    .await
+}
+
+/// Si la conversación guarda algún mensaje anterior a `first`, el primero que se muestra.
+pub(crate) async fn has_older(db: &PgPool, id: Uuid, first: &Message) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM chat_messages
+            WHERE conversation_id = $1 AND (created_at, id) < ($2, $3)
+         )",
+    )
+    .bind(id)
+    .bind(first.created_at)
+    .bind(first.id)
+    .fetch_one(db)
     .await
 }
 

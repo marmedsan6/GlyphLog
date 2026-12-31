@@ -35,6 +35,8 @@ export interface AIChatMessage {
 
 export interface UseAIChatReturn {
   messages: AIChatMessage[]
+  /** Faltan en `messages` los más antiguos de la conversación guardada. */
+  truncated: boolean
   input: string
   setInput: (value: string) => void
   isStreaming: boolean
@@ -62,9 +64,13 @@ const EMPTY_MESSAGES: AIChatMessage[] = []
 
 export function useAIChat(
   initialConversationId?: string | null,
-  initialMessages: AIChatMessage[] = EMPTY_MESSAGES
+  initialMessages: AIChatMessage[] = EMPTY_MESSAGES,
+  initialTruncated = false
 ): UseAIChatReturn {
   const [messages, setMessages] = useState<AIChatMessage[]>(initialMessages)
+  // Se guarda junto a los mensajes: si la conversación se vuelve a pedir, los de pantalla
+  // no cambian y el aviso tampoco debe hacerlo.
+  const [truncated, setTruncated] = useState(initialTruncated)
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
   const [isGeneratingRecommendations, setIsGeneratingRecommendations] = useState(false)
@@ -94,11 +100,13 @@ export function useAIChat(
       conversationIdRef.current = initialConversationId ?? null
       setConversationId(initialConversationId ?? null)
       setMessages(initialMessages)
+      setTruncated(initialTruncated)
       setFailure(null)
     } else if (initialMessages.length > 0 && messagesRef.current.length === 0) {
       setMessages(initialMessages)
+      setTruncated(initialTruncated)
     }
-  }, [initialConversationId, initialMessages])
+  }, [initialConversationId, initialMessages, initialTruncated])
 
   const sendMessage = useCallback(
     async (textOverride?: string) => {
@@ -302,6 +310,7 @@ export function useAIChat(
 
   const reset = useCallback(() => {
     setMessages([])
+    setTruncated(false)
     setInput('')
     setFailure(null)
     conversationIdRef.current = null
@@ -314,6 +323,7 @@ export function useAIChat(
 
   return {
     messages,
+    truncated,
     input,
     setInput,
     isStreaming,

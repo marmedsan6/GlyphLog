@@ -3,6 +3,7 @@ use crate::{
         EntryType, ExternalRef, ExternalSource, collection_full, has_duplicate, has_room,
     },
     error::ApiError,
+    session_repository,
     simkl_service::*,
     works_repository,
 };
@@ -169,6 +170,8 @@ pub(crate) async fn readonly(pool: &PgPool, user: Uuid, grant: Uuid) -> Result<(
 
 pub(crate) async fn configure(pool: &PgPool, user: Uuid, enable: bool) -> Result<()> {
     let mut tx = pool.begin().await?;
+    // La cascada puede borrar entradas antes que la conexión. Las marcas referencian ambas.
+    session_repository::hold_user(&mut tx, user).await?;
     let old: bool = sqlx::query_scalar(
         "SELECT send_changes
           FROM simkl_connections
@@ -252,6 +255,10 @@ pub(crate) async fn lock_preview(
     db: &mut PgConnection,
     user: Uuid,
 ) -> Result<Option<(Value, bool)>> {
+    // La importación bloquea la conexión y las entradas antes de insertar avances o altas.
+    if !session_repository::hold_user(db, user).await? {
+        return Ok(None);
+    }
     Ok(sqlx::query_as(
         "SELECT preview, send_changes
           FROM simkl_connections
@@ -463,6 +470,7 @@ pub(crate) async fn checkpoint(
     batch: &[(Uuid, &str, SimklState, bool)],
 ) -> Result<()> {
     let mut tx = pool.begin().await?;
+    session_repository::hold_user(&mut tx, user).await?;
     if locked_tokens(&mut tx, user, grant, true).await?.is_some() {
         for &(id, external, state, unsent) in batch {
             mark(&mut tx, user, id, external, state, unsent).await?;

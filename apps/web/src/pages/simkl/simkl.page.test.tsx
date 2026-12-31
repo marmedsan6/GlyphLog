@@ -218,6 +218,17 @@ describe('ajustes', () => {
     expect(service.setSendChanges.mock.calls[0][0]).toBe(true)
   })
 
+  it('si activar el envío se hace esperar, lo explica', async () => {
+    service.status.mockResolvedValue(connected)
+    service.setSendChanges.mockReturnValue(new Promise(() => {}))
+    const user = userEvent.setup()
+    renderPage()
+
+    await user.click(await screen.findByRole('checkbox', { name: /Enviar a Simkl/ }))
+    expect(screen.queryByText(/Está tardando/)).not.toBeInTheDocument()
+    expect(await screen.findByText(/Está tardando/, {}, { timeout: 3000 })).toBeInTheDocument()
+  })
+
   it('con permiso de solo lectura no deja activar el envío', async () => {
     service.status.mockResolvedValue({ ...connected, can_write: false })
     renderPage()

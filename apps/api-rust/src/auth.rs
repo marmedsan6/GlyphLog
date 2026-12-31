@@ -125,6 +125,21 @@ pub(crate) async fn authenticate_jwt(
     Ok(authenticate_session(db, jwt, token).await?.user_id)
 }
 
+/// Para emitir credenciales que sobreviven a la sesión. Retiene la cuenta (`FOR KEY SHARE`) y
+/// solo entonces mira la sesión: un cierre o una recuperación que se confirme mientras se
+/// espera también vale para esta petición.
+pub(crate) async fn authenticate_jwt_holding(
+    db: &mut PgConnection,
+    jwt: &JwtVerifier,
+    token: &str,
+) -> Result<Uuid, ApiError> {
+    let user = jwt.verify(token)?.user_id;
+    if !crate::session_repository::hold_user(db, user).await? {
+        return Err(ApiError::Unauthorized("Usuario no encontrado"));
+    }
+    authenticate_jwt(db, jwt, token).await
+}
+
 /// Un JWT vale hasta que caduca, así que por sí solo seguiría sirviendo una hora
 /// después de cerrar la sesión. Por eso se mira también que la sesión siga abierta.
 pub(crate) async fn authenticate_session(
@@ -146,8 +161,14 @@ async fn authenticate_device(
     token: &str,
 ) -> Result<AuthenticatedUser, ApiError> {
     let device = verified_device(db, token).await?;
+    // La escritura de la colección puede necesitar users después de renovar el dispositivo.
+    if !crate::session_repository::hold_user(db, device.user_id).await? {
+        return Err(ApiError::Unauthorized("Usuario no encontrado"));
+    }
     let now = Utc::now();
-    auth_repository::touch_device(db, device.id, now, now + TimeDelta::days(90)).await?;
+    if !auth_repository::touch_device(db, device.id, now, now + TimeDelta::days(90)).await? {
+        return Err(ApiError::Unauthorized("Device token inválido o revocado"));
+    }
     Ok(AuthenticatedUser {
         id: device.user_id,
         source: device_source(&device.scope),

@@ -46,7 +46,11 @@ export function ChatPage() {
     [conversationDetail]
   )
 
-  const chat = useAIChat(isNewConversation ? null : selectedId, initialMessages)
+  const chat = useAIChat(
+    isNewConversation ? null : selectedId,
+    initialMessages,
+    conversationDetail?.truncated
+  )
   const scrollRef = useRef<HTMLDivElement>(null)
 
   // Cuando useAIChat crea una conversación nueva internamente (primer mensaje
@@ -156,6 +160,14 @@ export function ChatPage() {
                     : 'online'}
             </span>
           </header>
+
+          {/* Fuera de la lista: al abrir, el scroll baja al final y arriba no se vería. */}
+          {chat.truncated && (
+            <p className="border-b border-border px-4 py-2 text-xs text-muted-foreground">
+              Conversación larga: solo ves los mensajes más recientes. Los anteriores siguen
+              guardados.
+            </p>
+          )}
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-4">
             {showWelcome ? (

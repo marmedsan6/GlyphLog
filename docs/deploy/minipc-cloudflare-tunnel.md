@@ -110,13 +110,21 @@ Estado verificado en pod02 (dic 2026):
   instalado en `/usr/local/bin`, deja en `~/backups/` la base
   (`glyphlog-YYYY-MM-DD.sql.gz`) y las imágenes subidas
   (`glyphlog-uploads-YYYY-MM-DD.tar.gz`), con retención de 14 días.
-- **Segunda copia fuera de la máquina**: el PC CachyOS trae esos ficheros por
-  SSH a `~/backups/pod02-glyphlog/` una vez al día, mientras haya sesión abierta
-  (si no la había, al entrar), y los conserva 60 días. Es él quien entra en
-  pod02; el servidor no tiene credenciales del PC. Se monta una vez: copia
-  [`instalar-segunda-copia.sh`](../../scripts/minipc/instalar-segunda-copia.sh)
-  a `~/backups/` de pod02 y, en ese PC,
-  `ssh mariobox@100.111.70.19 cat backups/instalar-segunda-copia.sh | bash`.
+- **Segunda copia fuera de la máquina**: el mismo script sube los ficheros a
+  Google Drive (cuenta de las copias) con `rclone` (`sudo apt install rclone`),
+  cifrados, y los conserva allí 60 días. Si el remoto no existe o la subida
+  falla, queda anotado en `~/backups/backup.log`. Se monta una vez:
+  1. En [Google Cloud Console](https://console.cloud.google.com), con esa cuenta:
+     activa la API de Google Drive, configura la pantalla de consentimiento como
+     externa, **publícala** (en pruebas, el permiso caduca a la semana) y crea un
+     cliente OAuth de tipo «App de escritorio».
+  2. En pod02, `rclone config`: un remoto `glyphlog-gdrive` de tipo `drive`, con
+     ese cliente y el ámbito `drive.file` (solo ve lo que él mismo sube), y otro
+     `glyphlog-drive` de tipo `crypt` sobre `glyphlog-gdrive:GlyphLog-copias`,
+     con `filename_encryption = off` y una contraseña guardada **también fuera de
+     pod02**: sin ella las copias no se pueden leer.
+- **Recuperar desde Drive** en otra máquina: monta los dos remotos con el mismo
+  cliente OAuth y la misma contraseña, y `rclone copy glyphlog-drive: restaurar/`.
 - **Restaurar**: la base, con la API parada y en una base vacía, con
   `zcat glyphlog-FECHA.sql.gz | sudo docker exec -i glyphlog-postgres psql -U glyphlog -d BASE_VACIA -v ON_ERROR_STOP=1`;
   las imágenes, con la API arrancada, con

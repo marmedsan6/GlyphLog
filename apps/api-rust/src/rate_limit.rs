@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    hash::{BuildHasher, RandomState},
     sync::{LazyLock, Mutex},
     time::{Duration, Instant},
 };
@@ -44,6 +45,14 @@ impl Limit {
 struct Window {
     started: Instant,
     hits: u64,
+}
+
+#[derive(Clone, Copy)]
+struct AccountWindow {
+    started: Instant,
+    hits: u64,
+    owner: u64,
+    shared: bool,
 }
 
 struct Windows {
@@ -125,6 +134,88 @@ impl RateLimiter {
     }
 }
 
+/// Huecos de cada regla: unos 1,5 MB, se prueben los correos que se prueben.
+const ACCOUNT_SLOTS: usize = 1 << 16;
+
+/// Intentos de contraseña por cuenta, vengan de la IP que vengan.
+///
+/// La tabla es de tamaño fijo y el hueco sale de un hash con clave aleatoria del correo, así
+/// que probar millones de correos ni gasta más memoria ni desaloja el contador de nadie. A
+/// cambio, dos correos pueden compartir hueco (1 entre 65.536): suman sus intentos y el
+/// acierto de uno no borra los del otro.
+pub(crate) struct AccountLimiter {
+    hasher: RandomState,
+    rules: Vec<(Limit, Mutex<Vec<AccountWindow>>)>,
+}
+
+impl AccountLimiter {
+    pub(crate) fn new(limits: &str) -> Self {
+        let empty = AccountWindow {
+            started: Instant::now(),
+            hits: 0,
+            owner: 0,
+            shared: false,
+        };
+        Self {
+            hasher: RandomState::new(),
+            rules: parse_limits("RATE_LIMIT_LOGIN_ACCOUNT", limits)
+                .into_iter()
+                .map(|limit| (limit, Mutex::new(vec![empty; ACCOUNT_SLOTS])))
+                .collect(),
+        }
+    }
+
+    /// Cuenta el intento antes de comprobar la contraseña: contando solo al fallar, una
+    /// tanda en paralelo pasaría entera. Si acierta, `succeeded` borra la cuenta.
+    pub(crate) fn attempt(&self, email: &str) -> Result<(), ApiError> {
+        self.attempt_at(email, Instant::now())
+    }
+
+    pub(crate) fn succeeded(&self, email: &str) -> Result<(), ApiError> {
+        let (slot, owner) = self.slot(email);
+        for (_, windows) in &self.rules {
+            let mut windows = windows.lock().map_err(|_| ApiError::Internal)?;
+            let window = &mut windows[slot];
+            if window.owner == owner && !window.shared {
+                window.hits = 0;
+            } else {
+                // Hueco compartido: solo se devuelve el intento que acaba de acertar.
+                window.hits = window.hits.saturating_sub(1);
+            }
+        }
+        Ok(())
+    }
+
+    fn attempt_at(&self, email: &str, now: Instant) -> Result<(), ApiError> {
+        let (slot, owner) = self.slot(email);
+        for (limit, windows) in &self.rules {
+            let mut windows = windows.lock().map_err(|_| ApiError::Internal)?;
+            let window = &mut windows[slot];
+            if window.hits == 0 || now.duration_since(window.started).as_secs() >= limit.seconds() {
+                *window = AccountWindow {
+                    started: now,
+                    hits: 0,
+                    owner,
+                    shared: false,
+                };
+            }
+            window.shared |= window.owner != owner;
+            if window.hits >= limit.count {
+                let elapsed = now.duration_since(window.started).as_secs();
+                return Err(ApiError::RateLimited(limit.seconds() - elapsed));
+            }
+            window.hits += 1;
+        }
+        Ok(())
+    }
+
+    /// El hueco del correo y la huella que lo distingue de otros que caigan en él.
+    fn slot(&self, email: &str) -> (usize, u64) {
+        let hash = self.hasher.hash_one(email);
+        (hash as usize % ACCOUNT_SLOTS, hash)
+    }
+}
+
 fn parse_limits(name: &str, input: &str) -> Vec<Limit> {
     let limits = input
         .split([',', ';', '|'])
@@ -192,6 +283,55 @@ mod tests {
             limiter.check_at(Route::Login, ip, start + Duration::from_secs(4)),
             Err(ApiError::RateLimited(60))
         ));
+    }
+
+    #[test]
+    fn frena_una_cuenta_solo_durante_la_ventana_y_un_acierto_la_reinicia() {
+        let limiter = AccountLimiter::new("2/15 minutes");
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        assert!(limiter.attempt_at("a@example.com", start).is_ok());
+        assert!(limiter.attempt_at("a@example.com", start).is_ok());
+        assert!(matches!(
+            limiter.attempt_at("a@example.com", at(60)),
+            Err(ApiError::RateLimited(840))
+        ));
+        // Insistir mientras está frenada no alarga la espera.
+        assert!(limiter.attempt_at("a@example.com", at(900)).is_ok());
+        assert!(limiter.attempt_at("a@example.com", at(900)).is_ok());
+        limiter.succeeded("a@example.com").unwrap();
+        assert!(limiter.attempt_at("a@example.com", at(901)).is_ok());
+    }
+
+    #[test]
+    fn probar_muchos_correos_no_libera_la_cuenta_atacada() {
+        let limiter = AccountLimiter::new("2/minute");
+        let now = Instant::now();
+        assert!(limiter.attempt_at("victima@example.com", now).is_ok());
+        assert!(limiter.attempt_at("victima@example.com", now).is_ok());
+        for index in 0..200_000 {
+            let _ = limiter.attempt_at(&format!("{index}@example.com"), now);
+        }
+        assert!(limiter.attempt_at("victima@example.com", now).is_err());
+        assert_eq!(limiter.rules[0].1.lock().unwrap().len(), ACCOUNT_SLOTS);
+    }
+
+    #[test]
+    fn el_acierto_de_otra_cuenta_en_el_mismo_hueco_no_borra_los_fallos() {
+        let limiter = AccountLimiter::new("3/minute");
+        let now = Instant::now();
+        let victim = "victima@example.com";
+        let neighbour = (0..)
+            .map(|index| format!("{index}@example.com"))
+            .find(|email| limiter.slot(email).0 == limiter.slot(victim).0)
+            .unwrap();
+        assert!(limiter.attempt_at(victim, now).is_ok());
+        assert!(limiter.attempt_at(victim, now).is_ok());
+        assert!(limiter.attempt_at(&neighbour, now).is_ok());
+        limiter.succeeded(&neighbour).unwrap();
+        // Quedan los dos fallos de la víctima: solo cabe un intento más.
+        assert!(limiter.attempt_at(victim, now).is_ok());
+        assert!(limiter.attempt_at(victim, now).is_err());
     }
 
     #[test]

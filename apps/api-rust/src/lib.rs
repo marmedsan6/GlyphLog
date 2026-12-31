@@ -94,6 +94,8 @@ pub struct AccountConfig {
     pub access_token_expire_minutes: i64,
     pub rate_limit_register: String,
     pub rate_limit_login: String,
+    /// Intentos de contraseña fallidos por cuenta, vengan de la IP que vengan.
+    pub rate_limit_login_account: String,
     pub google_client_id: String,
     pub google_jwks_url: String,
     /// La cookie de refresco viaja con `Secure`. Se apaga en desarrollo sobre http.
@@ -110,6 +112,7 @@ impl Default for AccountConfig {
             access_token_expire_minutes: 60,
             rate_limit_register: "3/minute".into(),
             rate_limit_login: "5/minute".into(),
+            rate_limit_login_account: "10/15 minutes".into(),
             google_client_id: String::new(),
             google_jwks_url: google_auth::DEFAULT_JWKS_URL.into(),
             refresh_cookie_secure: true,

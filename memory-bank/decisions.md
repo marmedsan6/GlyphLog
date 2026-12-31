@@ -1830,3 +1830,27 @@ entradas se perderían: la 0008 si alguna está vinculada a Trakt y la 0007 en c
 La marcha atrás llega entonces hasta una API que ya lea los tipos nuevos, con el catálogo
 apagado. La bajada de la 0008 borra las obras de Trakt y de Simkl, que son
 caché y se vuelven a descargar.
+
+## ADR-037
+
+### Límite de intentos de acceso por cuenta
+
+**Fecha:** 2026-12-31 · **Estado:** aceptada
+
+**Problema.** El límite de `/auth/login` contaba solo por IP: repartiendo los intentos entre
+varias direcciones se podía probar contraseñas contra una misma cuenta sin freno.
+
+**Decisión.** Además del límite por IP, cada correo admite 10 intentos fallidos en 15 minutos
+(`RATE_LIMIT_LOGIN_ACCOUNT`). El intento se cuenta antes de comprobar la contraseña, para que
+una tanda en paralelo no pase entera, y un acceso correcto borra la cuenta de fallos. Se
+comporta igual exista o no el correo. Los contadores viven en una tabla de tamaño fijo en
+memoria, indexada por un hash con clave aleatoria del correo.
+
+**Contrapartida.** Quien falle a propósito con el correo de otra persona le cierra el acceso
+con contraseña mientras siga insistiendo, ventana a ventana. No es un bloqueo permanente, y
+las sesiones abiertas, el acceso con Google y la recuperación con código siguen funcionando.
+Los contadores se pierden al reiniciar la API.
+
+**Alternativas.** Bloquear la cuenta en la base de datos (convierte el abuso en permanente) y
+un mapa exacto por correo (la memoria crece con los correos inventados, o hay que desalojar y
+el atacante puede borrar el contador que le interesa).
