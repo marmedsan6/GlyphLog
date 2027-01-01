@@ -1,6 +1,6 @@
 # Plan de etapas — GlyphLog
 
-> **Actualizado:** 30 de diciembre de 2026
+> **Actualizado:** 1 de enero de 2027
 > **Qué es:** hoja de ruta por etapas. Recoge lo que ya está en producción y los hitos pendientes con sus criterios de aceptación.
 > El estado del código manda sobre este documento: si uno lo contradice, avisa y se corrige.
 
@@ -19,6 +19,7 @@
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Pendiente (nueva) |
 | 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nueva) |
+| Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Definida, sin empezar |
 
 Fuera de las etapas: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Mario lo pida.
 
@@ -121,6 +122,14 @@ Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir la
 
 **Criterio:** una vía elegida y documentada con su coste real; enlace visible en la web y en Perfil; recorrido completo probado con un pago real pequeño y su reembolso; ninguna función depende de donar.
 
+## Versión 1.1 — Ampliar el chat de GlyphAI
+
+Hoy el chat solo consulta tu colección y propone cambios en ella; no mira ningún catálogo. La versión 1.1 son tres hitos, definidos con sus criterios, costes y riesgos en [PLAN-version-1.1](./PLAN-version-1.1.md):
+
+1. **Listados del catálogo:** anime por temporada, y manga, juegos, series y películas por mes, en tarjetas con imagen y botón de añadir.
+2. **Tu colección y búsqueda por descripción:** «los que vi en invierno de 2025» y «un anime que iba de…».
+3. **Notas de voz:** transcritas en el propio dispositivo con TinyASR. Se puede adelantar.
+
 ---
 
 ## Orden recomendado
@@ -130,6 +139,8 @@ Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir la
 3. **Etapa 8** (Donaciones): en cualquier hueco; no bloquea nada.
 
 Se puede adelantar la 8 si apetece tenerla funcionando ya: toca solo la web y no depende de las demás.
+
+La **versión 1.1** no depende de las etapas 6 y 8. Falta decidir si va antes o después. Conviene pasar antes GlyphAI a Mistral.
 
 ---
 
