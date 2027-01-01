@@ -106,9 +106,10 @@ export function EntryDetailView({ entry: original, saver }: EntryDetailViewProps
             </p>
           </div>
         </div>
-        {wide ? tracking : <NextStepButton entry={entry} saver={saver} onRate={onRate} />}
+        {/* Debajo del título: detrás del seguimiento quedaban fuera de la pantalla en un portátil. */}
         <FavoriteButton entry={entry} variant="full" />
         <AddToList entryId={entry.id} />
+        {wide ? tracking : <NextStepButton entry={entry} saver={saver} onRate={onRate} />}
       </div>
 
       <Tabs label="Secciones de la ficha" tabs={tabs} active={active} onChange={handleTab}>

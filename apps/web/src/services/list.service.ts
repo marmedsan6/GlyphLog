@@ -6,6 +6,7 @@ export type ListContents = components['schemas']['ListContents']
 export type ListPage = components['schemas']['ListPage']
 export type ListFilters = components['schemas']['ListFilters']
 export type ListCreate = components['schemas']['ListCreate']
+export type ListUpdate = components['schemas']['ListUpdate']
 export type ListMembership = components['schemas']['ListMembership']
 
 // Favoritas es una lista más para la API, con este id fijo.
@@ -23,6 +24,11 @@ export async function getList(id: string, page: number, limit: number): Promise<
 
 export async function createList(body: ListCreate): Promise<ListSummary> {
   const response = await apiClient.post<ListSummary>('/lists', body)
+  return response.data
+}
+
+export async function updateList(id: string, body: ListUpdate): Promise<ListSummary> {
+  const response = await apiClient.put<ListSummary>(`/lists/${id}`, body)
   return response.data
 }
 

@@ -13,7 +13,11 @@ import {
   getListGenres,
   getLists,
   previewList,
+  updateList,
   type ListFilters,
+  type ListMembership,
+  type ListSummary,
+  type ListUpdate,
 } from '@/services/list.service'
 
 export const LISTS_QUERY_KEY = 'lists' as const
@@ -73,6 +77,24 @@ export function useCreateList() {
   return useMutation({
     mutationFn: createList,
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: [LISTS_QUERY_KEY] }),
+  })
+}
+
+export function useUpdateList(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: ListUpdate) => updateList(id, body),
+    // Lo que no está en pantalla se corrige ya, para que no enseñe un momento el nombre de antes.
+    // Las obras de la lista se vuelven a pedir, y se espera a que lleguen para salir de la edición.
+    onSuccess: async (saved) => {
+      queryClient.setQueryData<ListSummary[]>([LISTS_QUERY_KEY, 'all'], (lists) =>
+        lists?.map((list) => (list.id === id ? saved : list))
+      )
+      queryClient.setQueriesData<ListMembership[]>({ queryKey: ENTRY_LISTS_QUERY_KEY }, (lists) =>
+        lists?.map((list) => (list.id === id ? { ...list, name: saved.name } : list))
+      )
+      await queryClient.invalidateQueries({ queryKey: [LISTS_QUERY_KEY] })
+    },
   })
 }
 

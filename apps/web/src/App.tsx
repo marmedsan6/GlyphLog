@@ -45,6 +45,9 @@ const ListPage = lazy(async () => ({ default: (await import('@/pages/lists/list.
 const CreateListPage = lazy(async () => ({
   default: (await import('@/pages/lists/create-list.page')).CreateListPage,
 }))
+const EditListPage = lazy(async () => ({
+  default: (await import('@/pages/lists/edit-list.page')).EditListPage,
+}))
 const CreateEntryPage = lazy(() =>
   import('@/pages/create-entry/create-entry.page').then((module) => ({
     default: module.CreateEntryPage,
@@ -125,6 +128,7 @@ const router = createBrowserRouter([
           { path: '/lists', element: <ListsPage /> },
           { path: '/lists/new', element: <CreateListPage /> },
           { path: '/lists/:id', element: <ListPage /> },
+          { path: '/lists/:id/edit', element: <EditListPage /> },
           { path: '/entries/new', element: <CreateEntryPage /> },
           { path: '/entries/:id', element: <EntryDetailPage /> },
           { path: '/import', element: withGlyphAI(<ImportPage />) },

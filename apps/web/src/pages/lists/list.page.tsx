@@ -1,5 +1,17 @@
+import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Trash2 } from 'lucide-react'
+import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { ErrorState } from '@/components/shared/error-state'
 import { CoverGrid, CoverGridSkeleton } from '@/components/shared/library/cover-grid'
@@ -33,12 +45,69 @@ function RemoveButton({ listId, entry }: { listId: string; entry: EntryListItem 
   )
 }
 
+// Mismo diálogo que al eliminar una entrada: si falla, lo dice dentro y se puede repetir.
+function DeleteListButton({ list }: { list: ListSummary }) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(false)
+  const { mutate: removeList, isPending, error, reset } = useDeleteList()
+
+  function handleOpenChange(next: boolean): void {
+    reset()
+    setOpen(next)
+  }
+
+  function handleDelete(): void {
+    removeList(list.id, {
+      onSuccess: () => {
+        toast({ title: 'Lista borrada', description: 'Las obras siguen en tu colección.' })
+        navigate('/lists', { replace: true })
+      },
+    })
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogTrigger asChild>
+        <Button type="button" variant="outline" className="h-11">
+          <Trash2 aria-hidden="true" />
+          Borrar lista
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>¿Borrar lista?</AlertDialogTitle>
+          <AlertDialogDescription className="min-w-0 break-words">
+            Se borrará <span className="font-medium text-foreground">{list.name}</span>. Las obras
+            siguen en tu colección.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        {error && (
+          <div role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
+            {getSaveErrorMessage(error)}
+          </div>
+        )}
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={(event) => {
+              event.preventDefault()
+              handleDelete()
+            }}
+            disabled={isPending}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+          >
+            {isPending ? 'Borrando...' : 'Borrar lista'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
 export function ListPage() {
   const { id = '' } = useParams<{ id: string }>()
-  const navigate = useNavigate()
   const saver = useEntrySaver()
   const query = useList(id)
-  const { mutate: removeList, isPending: isDeleting } = useDeleteList()
 
   const list = query.data?.pages[0]?.list
   // Con páginas por posición, una obra puede repetirse si la lista cambia entre tandas.
@@ -47,21 +116,6 @@ export function ListPage() {
       query.data?.pages.flatMap((page) => page.entries).map((entry) => [entry.id, entry])
     ).values(),
   ].map((entry) => saver.view(entry))
-
-  function handleDelete(): void {
-    removeList(id, {
-      onSuccess: () => {
-        toast({ title: 'Lista borrada', description: 'Las obras siguen en tu colección.' })
-        navigate('/lists', { replace: true })
-      },
-      onError: (error) =>
-        toast({
-          variant: 'destructive',
-          title: 'No se ha podido borrar la lista',
-          description: getSaveErrorMessage(error),
-        }),
-    })
-  }
 
   function renderContent() {
     if (query.isLoading) return <CoverGridSkeleton items={9} />
@@ -113,16 +167,15 @@ export function ListPage() {
             <p className="mt-1 text-sm text-muted-foreground">{describeList(list)}</p>
           </div>
           {list.kind !== 'favorites' && (
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={isDeleting}
-              onClick={handleDelete}
-            >
-              <Trash2 aria-hidden="true" />
-              Borrar lista
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button asChild variant="outline" className="h-11">
+                <Link to={`/lists/${list.id}/edit`}>
+                  <Pencil aria-hidden="true" />
+                  Editar lista
+                </Link>
+              </Button>
+              <DeleteListButton list={list} />
+            </div>
           )}
         </div>
       )}

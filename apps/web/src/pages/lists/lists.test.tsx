@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { Toaster } from '@/components/ui/toaster'
@@ -7,6 +7,7 @@ import * as listService from '@/services/list.service'
 import { createTestQueryClient } from '@/test/create-test-query-client'
 import type { EntryListItem } from '@/types'
 import { CreateListPage } from './create-list.page'
+import { EditListPage } from './edit-list.page'
 import { ListPage } from './list.page'
 import { ListsPage } from './lists.page'
 
@@ -18,6 +19,7 @@ vi.mock('@/services/list.service', async (original) => ({
   getLists: vi.fn(),
   getList: vi.fn(),
   createList: vi.fn(),
+  updateList: vi.fn(),
   deleteList: vi.fn(),
   previewList: vi.fn(),
   getListGenres: vi.fn(),
@@ -80,6 +82,7 @@ function open(path: string): void {
           <Route path="/lists" element={<ListsPage />} />
           <Route path="/lists/new" element={<CreateListPage />} />
           <Route path="/lists/:id" element={<ListPage />} />
+          <Route path="/lists/:id/edit" element={<EditListPage />} />
         </Routes>
         <Toaster />
       </MemoryRouter>
@@ -113,6 +116,7 @@ describe('Mis listas', () => {
     open('/lists/favorites')
     expect(await screen.findByRole('link', { name: /Frieren/ })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Borrar lista' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Editar lista' })).toBeNull()
     expect(screen.queryByRole('button', { name: /^Quitar de la lista/ })).toBeNull()
   })
 
@@ -132,13 +136,29 @@ describe('Mis listas', () => {
     expect(await screen.findByText('Abre una ficha y pulsa «Añadir a lista».')).toBeInTheDocument()
   })
 
-  it('borra la lista y avisa de que las obras siguen', async () => {
+  it('pide confirmación con el nombre antes de borrar, y avisa de que las obras siguen', async () => {
     serveList(manual, [frieren])
-    api.deleteList.mockResolvedValue()
+    api.deleteList.mockRejectedValueOnce(new Error('Sin conexión')).mockResolvedValue()
     open('/lists/m')
     fireEvent.click(await screen.findByRole('button', { name: 'Borrar lista' }))
-    expect(await screen.findByText('Las obras siguen en tu colección.')).toBeInTheDocument()
+    const dialog = await screen.findByRole('alertdialog', { name: '¿Borrar lista?' })
+    expect(dialog).toHaveTextContent(
+      'Se borrará Para el fin de semana. Las obras siguen en tu colección.'
+    )
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    expect(api.deleteList).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Borrar lista' }))
+    const confirm = async () =>
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Borrar lista' })
+    fireEvent.click(await confirm())
+    // Si falla, el diálogo sigue abierto y lo dice.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sin conexión')
+    fireEvent.click(await confirm())
+    expect(await screen.findByText('Lista borrada')).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Mis listas' })).toBeInTheDocument()
+    expect(api.deleteList).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -179,5 +199,65 @@ describe('Nueva lista', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Crear lista' }))
     await screen.findByRole('heading', { name: 'Para el fin de semana' })
     expect(api.createList.mock.calls[0][0]).toEqual({ name: 'Con Laura', kind: 'manual' })
+  })
+})
+
+describe('Editar lista', () => {
+  it('cambia el nombre y los filtros de una que se llena sola, y la enseña ya cambiada', async () => {
+    // «Teatro» ya no está en ninguna obra: el filtro guardado se tiene que seguir viendo.
+    const saved = { ...auto, filters: { type: 'anime', genre: 'Teatro', min_rating: 9 } as const }
+    serveList(saved, [frieren])
+    open('/lists/x')
+    fireEvent.click(await screen.findByRole('link', { name: 'Editar lista' }))
+
+    expect(await screen.findByLabelText('Nombre')).toHaveValue('Mis nueves')
+    expect(screen.queryByText('¿Cómo se llena?')).toBeNull()
+    expect(screen.getByLabelText('Tipo')).toHaveValue('anime')
+    expect(screen.getByLabelText('Género')).toHaveValue('Teatro')
+    expect(screen.getByLabelText('Nota mínima')).toHaveValue('9')
+
+    const edited = { ...saved, name: 'Mis ochos', filters: { ...saved.filters, min_rating: 8 } }
+    api.updateList.mockImplementation(async () => {
+      serveList(edited, [frieren])
+      return edited
+    })
+    fireEvent.change(screen.getByLabelText('Nombre'), { target: { value: 'Mis ochos' } })
+    fireEvent.change(screen.getByLabelText('Nota mínima'), { target: { value: '8' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+
+    expect(await screen.findByRole('heading', { name: 'Mis ochos' })).toBeInTheDocument()
+    expect(
+      screen.getByText('1 obra. Se rellena sola: anime, teatro, nota de 8 o más')
+    ).toBeInTheDocument()
+    expect(api.updateList).toHaveBeenCalledWith('x', {
+      name: 'Mis ochos',
+      filters: { type: 'anime', genre: 'Teatro', min_rating: 8 },
+    })
+  })
+
+  it('de una que llena la persona solo cambia el nombre, y no lo pierde si falla', async () => {
+    serveList(manual, [frieren])
+    api.updateList.mockRejectedValue(new Error('Sin conexión'))
+    open('/lists/m/edit')
+    const name = await screen.findByLabelText('Nombre')
+    expect(screen.queryByLabelText('Tipo')).toBeNull()
+
+    fireEvent.change(name, { target: { value: '  ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findAllByText('Ponle un nombre')).not.toHaveLength(0)
+    expect(api.updateList).not.toHaveBeenCalled()
+
+    fireEvent.change(name, { target: { value: 'Verano' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(await screen.findByText('No se ha podido guardar la lista')).toBeInTheDocument()
+    expect(api.updateList).toHaveBeenCalledWith('m', { name: 'Verano' })
+    expect(screen.getByLabelText('Nombre')).toHaveValue('Verano')
+  })
+
+  it('Favoritas no se edita', async () => {
+    serveList(favorites, [frieren])
+    open('/lists/favorites/edit')
+    expect(await screen.findByRole('heading', { name: 'Favoritas' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Nombre')).toBeNull()
   })
 })
