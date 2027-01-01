@@ -1,4 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { Bot, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -9,7 +10,11 @@ const ChatWidgetPanel = lazy(async () => ({
 
 export function ChatWidget() {
   const [hasOpened, setHasOpened] = useState(false)
-  const [isOpen, setIsOpen] = useState(false)
+  const [openState, setIsOpen] = useState(false)
+  // En la página del chat sobra, y además tapaba el botón de enviar. Se oculta sin
+  // desmontarlo para no perder su conversación al volver.
+  const onChatPage = useLocation().pathname === '/chat'
+  const isOpen = openState && !onChatPage
 
   function toggle() {
     setHasOpened(true)
@@ -29,7 +34,8 @@ export function ChatWidget() {
           import.meta.env.DEV ? 'bottom-20' : 'bottom-6',
           // En móvil no hace falta: GlyphAI ya tiene su sitio en la barra
           // inferior, y el botón flotante tapaba el pie de página.
-          'max-lg:hidden'
+          'max-lg:hidden',
+          onChatPage && 'hidden'
         )}
         aria-label={isOpen ? 'Cerrar chat GlyphAI' : 'Abrir chat GlyphAI'}
         aria-expanded={isOpen}

@@ -23,6 +23,8 @@ const DEFAULT_BEDROCK_MODEL: &str = "us.anthropic.claude-haiku-4-5-20251001-v1:0
 const OPENAI_RETRIES: u32 = 2;
 const OPENAI_MAX_RETRY_AFTER: f64 = 120.0;
 const BEDROCK_RETRIES: u32 = 2;
+/// Espera antes del primer reintento; se dobla en cada uno.
+pub(crate) const SATURATED_WAIT: Duration = Duration::from_millis(500);
 
 /// Rechazos previos a ejecutar el modelo: permisos, validación o saturación. El 408 y el 424
 /// son fallos del propio modelo y pueden facturarse, igual que un 500 o un corte de red.
@@ -42,12 +44,21 @@ pub(crate) fn http_status<E>(error: &SdkError<E, HttpResponse>) -> Option<u16> {
 
 /// Espera y devuelve `true` si Bedrock está saturado y quedan intentos. Como esos rechazos
 /// no se facturan, todos los intentos comparten la misma reserva de gasto.
-pub(crate) async fn retry_saturated(status: Option<u16>, attempt: u32) -> bool {
-    let retry = attempt < BEDROCK_RETRIES && matches!(status, Some(429 | 503));
+pub(crate) async fn retry_saturated(
+    status: Option<u16>,
+    attempt: u32,
+    retries: u32,
+    first_wait: Duration,
+) -> bool {
+    let retry = attempt < retries && saturated(status);
     if retry {
-        tokio::time::sleep(Duration::from_millis(500 << attempt)).await;
+        tokio::time::sleep(first_wait * 2_u32.pow(attempt)).await;
     }
     retry
+}
+
+pub(crate) fn saturated(status: Option<u16>) -> bool {
+    matches!(status, Some(429 | 503))
 }
 
 /// Categorías de fallo sin el cuerpo de respuesta ni las credenciales del proveedor.
@@ -58,6 +69,7 @@ pub enum LlmError {
     Transport,
     Http(StatusCode),
     BedrockTransport,
+    BedrockSaturated,
     BedrockService(String),
     MissingField,
     MissingText,
@@ -72,6 +84,7 @@ impl std::fmt::Display for LlmError {
             Self::Transport => formatter.write_str("Fallo de comunicación con el LLM"),
             Self::Http(status) => write!(formatter, "El LLM respondió HTTP {status}"),
             Self::BedrockTransport => formatter.write_str("Fallo de comunicación con Bedrock"),
+            Self::BedrockSaturated => formatter.write_str("Bedrock está saturado"),
             Self::BedrockService(_) => formatter.write_str("Bedrock rechazó la petición"),
             Self::MissingField => formatter.write_str("Falta un campo de la respuesta del LLM"),
             Self::MissingText => formatter.write_str("La respuesta del LLM no contiene texto"),
@@ -251,7 +264,14 @@ impl JsonLlm {
                         Ok(response) => break response,
                         Err(error) => error,
                     };
-                    if retry_saturated(http_status(&error), attempt).await {
+                    if retry_saturated(
+                        http_status(&error),
+                        attempt,
+                        BEDROCK_RETRIES,
+                        SATURATED_WAIT,
+                    )
+                    .await
+                    {
                         attempt += 1;
                         continue;
                     }

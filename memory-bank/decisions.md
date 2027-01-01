@@ -1965,7 +1965,8 @@ los del catálogo (ADR-040), con `source: "collection"`. La temporada es la de e
 vio una obra no se filtra.
 
 **Contrapartida.** Una obra que el modelo no conozca no aparece. Cada búsqueda son al menos dos llamadas
-al modelo, y la cuenta de AWS rechaza peticiones si llegan muchas en un minuto.
+al modelo, y la cuenta de AWS rechaza peticiones si llegan muchas en un minuto. El chat reintenta cinco
+veces (15,5 s en total; esos rechazos no se cobran) y, si sigue saturada, pide esperar un minuto.
 
 **Alternativas.** Guardar sinopsis y buscar por significado con embeddings (encontraría obras
 desconocidas para el modelo, pero exige descargar y mantener un catálogo que AniList no permite

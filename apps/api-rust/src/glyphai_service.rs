@@ -39,6 +39,8 @@ const LIMIT_TEXT: &str =
 /// Texto del mensaje si el modelo propone cambios sin escribir nada.
 const PROPOSALS_TEXT: &str = "He preparado estos cambios. Revísalos antes de guardarlos.";
 const STREAM_ERROR: &str = "Error interno durante el streaming";
+const SATURATED: &str =
+    "GlyphAI está recibiendo demasiadas peticiones. Espera un minuto y vuelve a intentarlo.";
 
 type ChatClient = Arc<OnceCell<Result<ChatBedrock, LlmError>>>;
 
@@ -154,6 +156,10 @@ async fn stream_chat(
             json!({"error":ai_quota::PAUSED,"code":"glyphai_paused"})
         )),
         Ok(ChatEnd::DailyCap) => frame("error", ai_quota::DAILY_CAPPED),
+        Ok(ChatEnd::Saturated) => {
+            eprintln!("GlyphAI: {}", LlmError::BedrockSaturated);
+            frame("error", SATURATED)
+        }
         Err(error) => {
             eprintln!("GlyphAI: {error}");
             frame("error", STREAM_ERROR)
@@ -248,6 +254,7 @@ enum ChatEnd {
     Done,
     Paused,
     DailyCap,
+    Saturated,
 }
 
 impl Agent<'_> {
@@ -279,12 +286,19 @@ impl Agent<'_> {
                     Err(error) => return Err(format!("Falló la reserva de gasto: {error:?}")),
                 },
             };
-            let mut turn = client
-                .invoke(call)
-                .await
-                .map_err(|error| error.to_string())?;
+            let mut turn = match client.invoke(call).await {
+                Ok(turn) => turn,
+                Err(LlmError::BedrockSaturated) => return Ok(ChatEnd::Saturated),
+                Err(error) => return Err(error.to_string()),
+            };
             let mut first = true;
-            while let Some(text) = turn.next_delta().await.map_err(|error| error.to_string())? {
+            loop {
+                let text = match turn.next_delta().await {
+                    Ok(Some(text)) => text,
+                    Ok(None) => break,
+                    Err(LlmError::BedrockSaturated) => return Ok(ChatEnd::Saturated),
+                    Err(error) => return Err(error.to_string()),
+                };
                 // Cada turno tras una herramienta empieza en un párrafo nuevo: sin esto el
                 // texto de los pasos sale pegado («…primero:Ahora actualizo…»).
                 if first && needs_break(self.collected, &text) {

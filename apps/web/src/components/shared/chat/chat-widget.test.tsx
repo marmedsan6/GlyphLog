@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { Link, MemoryRouter } from 'react-router-dom'
 import { ChatWidget } from './chat-widget'
 import { streamChat } from '@/services/ai.service'
 
@@ -13,7 +14,11 @@ const mockStreamChat = vi.mocked(streamChat)
 function renderWidget() {
   return render(
     <QueryClientProvider client={new QueryClient()}>
-      <ChatWidget />
+      <MemoryRouter>
+        <Link to="/chat">Ir al chat</Link>
+        <Link to="/">Ir a inicio</Link>
+        <ChatWidget />
+      </MemoryRouter>
     </QueryClientProvider>
   )
 }
@@ -89,8 +94,24 @@ describe('ChatWidget', () => {
     fireEvent.change(input, { target: { value: 'hola' } })
     fireEvent.click(screen.getByRole('button', { name: 'Enviar mensaje' }))
 
-    expect(await screen.findByRole('link')).toHaveAttribute('href', '/glyphai/connect')
-    expect(screen.getByText('Respuesta parcial')).toBeVisible()
+    expect(await screen.findByText('Respuesta parcial')).toBeVisible()
+    const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'))
+    expect(links).toContain('/glyphai/connect')
+  })
+
+  it('se oculta en la página del chat y reaparece al salir', async () => {
+    renderWidget()
+    fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
+    const input = await screen.findByLabelText('Mensaje para GlyphAI')
+    fireEvent.change(input, { target: { value: 'a medias' } })
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ir al chat' }))
+    expect(screen.queryByLabelText('Mensaje para GlyphAI')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Abrir chat GlyphAI' })).toHaveClass('hidden')
+
+    fireEvent.click(screen.getByRole('link', { name: 'Ir a inicio' }))
+    expect(screen.getByRole('button', { name: 'Cerrar chat GlyphAI' })).not.toHaveClass('hidden')
+    expect(screen.getByLabelText('Mensaje para GlyphAI')).toHaveValue('a medias')
   })
 
   it('no envía mensajes vacíos', async () => {

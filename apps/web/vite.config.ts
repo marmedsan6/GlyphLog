@@ -52,6 +52,11 @@ export default defineConfig({
   },
   test: {
     environment: 'happy-dom',
+    // Node 26 trae su propio localStorage, que tapa el de happy-dom y rompe las pruebas.
+    // Node 20 no conoce la opción.
+    execArgv: process.allowedNodeEnvironmentFlags.has('--no-experimental-webstorage')
+      ? ['--no-experimental-webstorage']
+      : [],
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],

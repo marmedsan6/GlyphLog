@@ -422,13 +422,15 @@ fn unexpected_response() -> ApiError {
     failure(StatusCode::BAD_GATEWAY, UNEXPECTED)
 }
 
+const SATURATED: &str = "El proveedor de IA (AWS Bedrock) esta saturado o no disponible. Intentalo de nuevo en unos segundos.";
+
 fn map_llm_error(error: LlmError) -> ApiError {
     let detail = match error {
         LlmError::Quota(error) => return error,
+        LlmError::BedrockSaturated => SATURATED.into(),
         LlmError::BedrockService(code) => match code.as_str() {
             "ThrottlingException" | "ProvisionedThroughputExceededException" | "ServiceUnavailable"
-            | "TooManyRequestsException" | "SlowDown" =>
-                "El proveedor de IA (AWS Bedrock) esta saturado o no disponible. Intentalo de nuevo en unos segundos.".into(),
+            | "TooManyRequestsException" | "SlowDown" => SATURATED.into(),
             "AccessDeniedException" | "UnrecognizedClientException" | "ExpiredTokenException"
             | "ValidationException" | "ResourceNotFoundException" | "InsufficientPermissions" | "NoCredential" =>
                 format!("El proveedor de IA (AWS Bedrock) no esta bien configurado ({code}). Revisa las credenciales AWS y que el modelo tenga acceso habilitado."),

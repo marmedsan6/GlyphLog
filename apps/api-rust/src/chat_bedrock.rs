@@ -14,13 +14,21 @@ use serde_json::{Value, json};
 use crate::{
     ai_quota::{RequestBudget, Reservation},
     error::ApiError,
-    llm::{JsonLlm, LlmError, http_status, never_ran, retry_saturated, settings_credentials},
+    llm::{
+        JsonLlm, LlmError, SATURATED_WAIT, http_status, never_ran, retry_saturated, saturated,
+        settings_credentials,
+    },
 };
+
+/// El límite de AWS es por minuto y la respuesta ya se está esperando en pantalla: cinco
+/// reintentos (0,5 + 1 + 2 + 4 + 8 s) dan tiempo a que se libere sin parecer colgado.
+const SATURATED_RETRIES: u32 = 5;
 
 pub(crate) struct ChatBedrock {
     client: Client,
     model: String,
     read_timeout: Duration,
+    saturated_wait: Duration,
 }
 
 impl ChatBedrock {
@@ -53,6 +61,7 @@ impl ChatBedrock {
             client: Client::from_conf(config),
             model: JsonLlm::bedrock_model(),
             read_timeout,
+            saturated_wait: SATURATED_WAIT,
         })
     }
 
@@ -92,14 +101,19 @@ impl ChatBedrock {
                 Ok(response) => break response,
                 Err(error) => error,
             };
-            if retry_saturated(http_status(&error), attempt).await {
+            let status = http_status(&error);
+            if retry_saturated(status, attempt, SATURATED_RETRIES, self.saturated_wait).await {
                 attempt += 1;
                 continue;
             }
             if never_ran(&error) {
                 prepared.reservation.release().await;
             }
-            return Err(LlmError::BedrockTransport);
+            return Err(if saturated(status) {
+                LlmError::BedrockSaturated
+            } else {
+                LlmError::BedrockTransport
+            });
         };
         Ok(Turn {
             response,
@@ -172,7 +186,15 @@ impl Turn {
             let Some(frame) = tokio::time::timeout(self.read_timeout, self.response.body.recv())
                 .await
                 .map_err(|_| LlmError::BedrockTransport)?
-                .map_err(|_| LlmError::BedrockTransport)?
+                .map_err(|error| {
+                    if error.as_service_error().is_some_and(|error| {
+                        error.is_throttling_exception() || error.is_service_unavailable_exception()
+                    }) {
+                        LlmError::BedrockSaturated
+                    } else {
+                        LlmError::BedrockTransport
+                    }
+                })?
             else {
                 return Ok(None);
             };
