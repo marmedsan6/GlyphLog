@@ -26,6 +26,9 @@ const PrivacyPage = lazy(async () => ({
 const TermsPage = lazy(async () => ({
   default: (await import('@/pages/terms/terms.page')).TermsPage,
 }))
+const SupportPage = lazy(async () => ({
+  default: (await import('@/pages/support/support.page')).SupportPage,
+}))
 const NotFoundPage = lazy(async () => ({
   default: (await import('@/pages/not-found/not-found.page')).NotFoundPage,
 }))
@@ -88,6 +91,7 @@ const router = createBrowserRouter([
   { path: '/recover', element: <RecoverPage /> },
   { path: '/privacy', element: <PrivacyPage /> },
   { path: '/terms', element: <TermsPage /> },
+  { path: '/support', element: <SupportPage /> },
   // TEMPORAL: preview de avatares para elegir estilo DiceBear. Eliminar al decidir.
   ...(import.meta.env.DEV
     ? [

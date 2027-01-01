@@ -119,6 +119,8 @@ services:
         # Sin modelo en el servidor: GlyphAI se usa vía MCP con la suscripción
         # de cada usuario. Pon "true" solo si configuras Bedrock en la API.
         VITE_ENABLE_GLYPHAI: ${VITE_ENABLE_GLYPHAI:-false}
+        VITE_SUPPORT_KOFI_URL: ${VITE_SUPPORT_KOFI_URL:-}
+        VITE_SUPPORT_GITHUB_URL: ${VITE_SUPPORT_GITHUB_URL:-}
         VITE_COMPANION_EXTENSION_ID: ${VITE_COMPANION_EXTENSION_ID:-}
         VITE_COMPANION_STORE_URL: ${VITE_COMPANION_STORE_URL:-}
     container_name: glyphlog-web

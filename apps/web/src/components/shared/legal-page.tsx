@@ -8,11 +8,11 @@ const LINK = 'text-foreground underline hover:no-underline'
 
 interface LegalPageProps {
   title: string
-  updated: string
+  updated?: string
   children: ReactNode
 }
 
-// Marco común de las páginas públicas de privacidad y condiciones.
+// Marco común de las páginas públicas de privacidad, condiciones y apoyo.
 export function LegalPage({ title, updated, children }: LegalPageProps) {
   return (
     <div className="min-h-screen bg-background">
@@ -25,7 +25,7 @@ export function LegalPage({ title, updated, children }: LegalPageProps) {
           <h1 className="font-display text-3xl font-extrabold tracking-tight text-foreground">
             {title}
           </h1>
-          <p>Última actualización: {updated}</p>
+          {updated && <p>Última actualización: {updated}</p>}
           <div className="rule-double" />
         </header>
         {children}

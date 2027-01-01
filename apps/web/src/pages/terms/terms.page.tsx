@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom'
 import { LegalContact, LegalPage, LegalSection } from '@/components/shared/legal-page'
+import { getSupportProviders } from '@/lib/support'
 
 const LINK = 'text-foreground underline hover:no-underline'
 
 export function TermsPage() {
   return (
-    <LegalPage title="Condiciones de uso" updated="31 de diciembre de 2026">
+    <LegalPage title="Condiciones de uso" updated="1 de enero de 2027">
       <p>
         Al crear una cuenta en GlyphLog aceptas estas condiciones. Se aplican a la web, a la
         extensión GlyphLog Companion y al acceso desde asistentes o la línea de comandos.
@@ -16,6 +17,9 @@ export function TermsPage() {
           Un registro personal de anime, manga, videojuegos, series y películas. Es gratuito y lo
           mantiene una sola persona, como proyecto personal. No aloja ni ofrece las obras.
         </p>
+        {getSupportProviders().length > 0 && (
+          <p>Donar es voluntario y no da derecho a funciones ni a soporte adicionales.</p>
+        )}
       </LegalSection>
 
       <LegalSection title="Tu cuenta">

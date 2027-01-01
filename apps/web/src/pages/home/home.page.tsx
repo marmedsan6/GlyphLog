@@ -1,4 +1,5 @@
 import { LegalLinks } from '@/components/shared/legal-page'
+import { SupportLink } from '@/components/shared/support-link'
 import { useAuth } from '@/hooks/useAuth'
 import { ContinuingSection } from './continuing-section'
 import { ForYouInvite } from './for-you-invite'
@@ -9,6 +10,8 @@ import { HomeLibraryProvider } from './home-library'
 import { MangaSection } from './manga-section'
 import { SeasonSection } from './season-section'
 import { SeasonStatsSection } from './season-stats-section'
+
+const FOOTER_LINK = 'underline underline-offset-2 hover:text-foreground'
 
 // Portada de descubrimiento. Es pública: sin sesión la enmarca PublicHomeLayout y con
 // sesión AppLayout (ver HomeFrame). Cada sección carga y falla por su cuenta.
@@ -44,8 +47,9 @@ function HomeAttribution() {
         </a>
         , pero no está avalada ni certificada por Trakt
       </p>
-      <nav aria-label="Enlaces legales" className="flex gap-3">
-        <LegalLinks className="underline underline-offset-2 hover:text-foreground" />
+      <nav aria-label="Sobre GlyphLog" className="flex flex-wrap gap-3">
+        <SupportLink className={FOOTER_LINK} />
+        <LegalLinks className={FOOTER_LINK} />
       </nav>
     </div>
   )

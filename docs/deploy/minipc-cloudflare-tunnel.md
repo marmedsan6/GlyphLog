@@ -178,6 +178,32 @@ Recomendaciones opcionales (capa extra):
 - Alertas de "tunnel health" en el panel de Cloudflare (Configure alerts), además
   del vigía.
 
+## 7. Donaciones
+
+La web admite un enlace a Ko-fi y otro a GitHub Sponsors; por ahora solo se usa Ko-fi
+([ADR-043](../../memory-bank/decisions.md#adr-043)). Las dos direcciones se fijan al compilar, así que
+cambiarlas obliga a reconstruir el servicio `web`.
+
+1. Rellena en `.env.production` la dirección de Ko-fi. La de GitHub, vacía, no se enseña:
+
+   ```text
+   VITE_SUPPORT_KOFI_URL=https://ko-fi.com/elgatomista
+   VITE_SUPPORT_GITHUB_URL=
+   ```
+
+2. Reconstruye y levanta solo la web:
+
+   ```bash
+   sudo docker compose --env-file .env.production -f docker-compose.minipc.yml up -d --build web
+   ```
+
+3. Comprueba `/support` en local (`http://127.0.0.1:8880/support`) y por el túnel
+   (`https://glyphlog.qzz.io/support`): tiene que salir la página, con sus enlaces, y el enlace de donar
+   en el pie de la portada.
+
+Con las dos variables vacías no aparece ningún enlace y `/support` no existe: no se puede activar sin
+recompilar. No hay webhooks ni tablas nuevas, así que la base y las migraciones no se tocan.
+
 ## Rollback
 
 Si la VPS de Oracle revive: `docker compose -f docker-compose.prod.yml up -d`

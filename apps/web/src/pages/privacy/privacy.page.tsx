@@ -1,11 +1,13 @@
 import { Link } from 'react-router-dom'
 import { LegalContact, LegalPage, LegalSection } from '@/components/shared/legal-page'
+import { getSupportProviders } from '@/lib/support'
 
 const LINK = 'text-foreground underline hover:no-underline'
 
 // Cada afirmación describe lo que hace el código. Si cambias qué se guarda, a quién se envía
 // o cuánto dura, cambia también esta página y su fecha.
 export function PrivacyPage() {
+  const providers = getSupportProviders()
   return (
     <LegalPage title="Privacidad de GlyphLog" updated="1 de enero de 2027">
       <p>
@@ -16,8 +18,8 @@ export function PrivacyPage() {
 
       <LegalSection title="Quién es responsable">
         <p>
-          La persona que mantiene GlyphLog, un proyecto personal sin ingresos. Para cualquier
-          pregunta o para ejercer tus derechos, escribe a <LegalContact />.
+          La persona que mantiene GlyphLog, un proyecto personal. Para cualquier pregunta o
+          para ejercer tus derechos, escribe a <LegalContact />.
         </p>
       </LegalSection>
 
@@ -130,6 +132,13 @@ export function PrivacyPage() {
             <strong>Tu propio asistente de IA:</strong> su proveedor recibe lo que el asistente
             consulte en GlyphLog.
           </li>
+          {providers.length > 0 && (
+            <li>
+              <strong>Donaciones:</strong> si donas, {providers.map(({ name }) => name).join(' o ')}{' '}
+              y el procesador de pago tratan tus datos según sus propias políticas de privacidad.
+              GlyphLog no guarda tus datos de donación ni los vincula a tu cuenta.
+            </li>
+          )}
         </ul>
         <h3>Catálogos que consulta nuestro servidor</h3>
         <p>
