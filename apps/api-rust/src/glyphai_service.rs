@@ -23,6 +23,7 @@ use crate::{
     glyphai_prompt,
     glyphai_proposals::Proposal,
     glyphai_tools,
+    listing_service::ListingQuery,
     llm::{JsonLlm, LlmError},
     recommendation_service,
     youtube_client::YoutubeClient,
@@ -46,6 +47,7 @@ pub(crate) async fn chat(
     client: ChatClient,
     user: Uuid,
     request: ChatRequest,
+    catalog: Arc<ExternalSearchService>,
 ) -> Result<Body, ApiError> {
     let first = request.messages.first().ok_or(ApiError::Internal)?;
     let title = request
@@ -87,6 +89,7 @@ pub(crate) async fn chat(
         user,
         id,
         ChatStart {
+            catalog,
             system,
             history,
             budget,
@@ -107,6 +110,7 @@ pub(crate) async fn chat(
 }
 
 struct ChatStart {
+    catalog: Arc<ExternalSearchService>,
     system: String,
     history: Vec<Value>,
     budget: RequestBudget,
@@ -130,7 +134,9 @@ async fn stream_chat(
     }
     let mut collected = String::new();
     let mut proposals = Vec::new();
+    let mut listings = Vec::new();
     let turn = Agent {
+        listings: &mut listings,
         db: &db,
         user,
         sender: &sender,
@@ -155,8 +161,8 @@ async fn stream_chat(
             frame("error", STREAM_ERROR)
         }
     };
-    if !proposals.is_empty() {
-        finish_with_proposals(&db, id, collected, &proposals, &sender, terminal).await;
+    if !proposals.is_empty() || !listings.is_empty() {
+        finish_with_cards(&db, id, collected, &proposals, &listings, &sender, terminal).await;
         return;
     }
     if send(&sender, terminal).await.is_ok()
@@ -170,28 +176,40 @@ async fn stream_chat(
 
 /// Guarda el mensaje antes de enseñar las propuestas: si el usuario confirma al momento,
 /// ya tienen que estar en la base de datos.
-async fn finish_with_proposals(
+async fn finish_with_cards(
     db: &PgPool,
     id: Uuid,
     mut collected: String,
     proposals: &[Proposal],
+    listings: &[ListingQuery],
     sender: &mpsc::Sender<Bytes>,
     terminal: Bytes,
 ) {
     let mut frames = Vec::new();
-    if collected.is_empty() {
-        collected.push_str(PROPOSALS_TEXT);
-        frames.push(frame("delta", PROPOSALS_TEXT));
+    if collected.trim().is_empty() {
+        let text = if proposals.is_empty() {
+            "Aquí tienes los resultados del catálogo."
+        } else {
+            PROPOSALS_TEXT
+        };
+        collected.push_str(text);
+        frames.push(frame("delta", text));
     }
-    let data = json!({"proposals": proposals});
-    frames.push(Bytes::from(format!("data: {data}\n\n")));
+    let mut data = json!({});
+    if !proposals.is_empty() {
+        data["proposals"] = json!(proposals);
+        frames.push(Bytes::from(format!("data: {data}\n\n")));
+    }
+    if !listings.is_empty() {
+        let event = json!({"listings":listings});
+        frames.push(Bytes::from(format!("data: {event}\n\n")));
+        data["listings"] = json!(listings);
+    }
     frames.push(terminal);
     if let Err(error) =
         conversation_repository::add_message(db, id, "assistant", &collected, Some(data)).await
     {
-        eprintln!(
-            "GlyphAI: no se pudieron guardar las propuestas de la conversación {id}: {error}"
-        );
+        eprintln!("GlyphAI: no se pudieron guardar las tarjetas de la conversación {id}: {error}");
         frames = vec![frame("error", STREAM_ERROR)];
     }
     for frame in frames {
@@ -207,6 +225,7 @@ struct Agent<'a> {
     sender: &'a mpsc::Sender<Bytes>,
     collected: &'a mut String,
     proposals: &'a mut Vec<Proposal>,
+    listings: &'a mut Vec<ListingQuery>,
 }
 
 enum ChatEnd {
@@ -223,6 +242,7 @@ impl Agent<'_> {
             .as_ref()
             .map_err(ToString::to_string)?;
         let ChatStart {
+            catalog,
             system,
             mut history,
             budget: mut spend,
@@ -265,31 +285,56 @@ impl Agent<'_> {
                 break;
             }
             history.push(json!({"role": "assistant", "content": content}));
+            let catalog = &catalog;
+            let mut remaining = 5 - self.listings.len();
             let mut pending = calls
                 .into_iter()
                 .enumerate()
-                .map(|(index, call)| async move {
-                    (
-                        index,
-                        glyphai_tools::execute(self.db, self.user, call).await,
-                    )
+                .map(|(index, call)| {
+                    let listing = call.name == "list_catalog";
+                    let allowed = remaining > 0;
+                    if listing && allowed {
+                        remaining -= 1
+                    }
+                    async move {
+                        if listing {
+                            let (text, query) = if allowed {
+                                crate::listing_tool::execute(catalog, self.db, self.user, &call)
+                                    .await
+                            } else {
+                                ("Máximo de cinco listados por mensaje.".into(), None)
+                            };
+                            (index, Ok((glyphai_tools::result(&call, text), None)), query)
+                        } else {
+                            (
+                                index,
+                                glyphai_tools::execute(self.db, self.user, call).await,
+                                None,
+                            )
+                        }
+                    }
                 })
                 .collect::<FuturesUnordered<_>>();
             let mut results = Vec::with_capacity(pending.len());
-            while let Some((index, result)) = pending.next().await {
+            while let Some((index, result, query)) = pending.next().await {
                 let (result, proposal) =
                     result.map_err(|error| format!("Falló la herramienta: {error:?}"))?;
                 let text = result["content"]
                     .as_str()
                     .ok_or("Resultado de herramienta sin texto")?;
                 send(self.sender, frame("tool", text)).await?;
-                results.push((index, result, proposal));
+                results.push((index, result, proposal, query));
             }
             // ToolNode emite al terminar cada tool, pero agrega al historial en orden de llamada.
             results.sort_unstable_by_key(|(index, ..)| *index);
             let results = results
                 .into_iter()
-                .map(|(_, result, proposal)| {
+                .map(|(_, result, proposal, query)| {
+                    if let Some(q) = query
+                        && !self.listings.contains(&q)
+                    {
+                        self.listings.push(q)
+                    }
                     if let Some(proposal) = proposal
                         && !self.proposals.iter().any(|other| other.repeats(&proposal))
                     {

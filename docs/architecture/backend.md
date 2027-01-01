@@ -141,6 +141,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/integrations/simkl/import` | Importar lo confirmado en la vista previa | JWT |
 | `POST` | `/recommendations/generate` | Recomendaciones con LLM | JWT |
 | `POST` | `/ai/chat` | Chat GlyphAI (SSE) | JWT |
+| `GET` | `/ai/listings` | Obras populares de un año, mes o temporada, en páginas de 12; no gasta IA (ADR-040) | JWT |
 | `GET` | `/ai/conversations` | Listar conversaciones | JWT |
 | `GET` | `/ai/conversations/{conversation_id}` | Detalle de conversación | JWT |
 | `DELETE` | `/ai/conversations/{conversation_id}` | Eliminar conversación | JWT |

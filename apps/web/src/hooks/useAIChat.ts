@@ -129,7 +129,17 @@ export function useAIChat(
       setIsStreaming(true)
       isStreamingRef.current = true
 
-      let hasProposals = false
+      let hasCards = false
+      const attach = (cards: ChatMessageMetadata) => {
+        hasCards = true
+        setMessages((prev) =>
+          prev.map((message) =>
+            message.id === assistantMessage.id
+              ? { ...message, metadata: { ...message.metadata, ...cards } }
+              : message
+          )
+        )
+      }
       try {
         for await (const event of streamChat(history, conversationIdRef.current)) {
           if (event.type === 'conversation_id') {
@@ -144,14 +154,9 @@ export function useAIChat(
               )
             )
           } else if (event.type === 'proposals') {
-            hasProposals = true
-            setMessages((prev) =>
-              prev.map((message) =>
-                message.id === assistantMessage.id
-                  ? { ...message, metadata: { proposals: event.proposals } }
-                  : message
-              )
-            )
+            attach({ proposals: event.proposals })
+          } else if (event.type === 'listings') {
+            attach({ listings: event.listings })
           } else if (event.type === 'error') {
             setFailure({ message: event.message, paused: isGlyphAiPaused(event) })
             break
@@ -170,8 +175,8 @@ export function useAIChat(
         )
         setIsStreaming(false)
         isStreamingRef.current = false
-        // La conversación en caché no tiene la tarjeta: al volver a ella faltaría.
-        if (hasProposals) {
+        // La conversación en caché no tiene las tarjetas: al volver a ella faltarían.
+        if (hasCards) {
           void queryClient.invalidateQueries({ queryKey: [CONVERSATIONS_QUERY_KEY] })
         }
       }

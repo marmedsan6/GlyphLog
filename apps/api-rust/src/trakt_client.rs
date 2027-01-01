@@ -113,7 +113,13 @@ impl TraktClient {
         Some(join_all(found.map(|(kind, id, item)| self.result(http, kind, id, item))).await)
     }
 
-    async fn result(&self, http: &Client, kind: WorkKind, id: u64, item: &Value) -> SearchResult {
+    pub(crate) async fn result(
+        &self,
+        http: &Client,
+        kind: WorkKind,
+        id: u64,
+        item: &Value,
+    ) -> SearchResult {
         let translation = self.translation(http, kind, id, item).await;
         SearchResult {
             title: title(item, translation.title),
@@ -345,13 +351,9 @@ impl TraktClient {
         path: &str,
         query: &[(&str, &str)],
     ) -> Result<Option<Value>, Unreachable> {
-        let response = http
-            .get(format!("{}{path}", self.base_url))
+        let response = self
+            .request(http, path)
             .query(query)
-            .header("trakt-api-key", &self.client_id)
-            .header("trakt-api-version", "2")
-            .header(header::USER_AGENT, USER_AGENT)
-            .timeout(TIMEOUT)
             .send()
             .await
             .map_err(|_| Unreachable)?;
@@ -361,9 +363,86 @@ impl TraktClient {
             _ => Err(Unreachable),
         }
     }
+
+    fn request(&self, http: &Client, path: &str) -> reqwest::RequestBuilder {
+        http.get(format!("{}{path}", self.base_url))
+            .header("trakt-api-key", &self.client_id)
+            .header("trakt-api-version", "2")
+            .header(header::USER_AGENT, USER_AGENT)
+            .timeout(TIMEOUT)
+    }
+
+    pub(crate) async fn listing(
+        &self,
+        http: &Client,
+        q: &crate::listing_service::ListingQuery,
+        page: usize,
+    ) -> Result<crate::listing_service::Batch, crate::discover_cache::LoadError> {
+        use crate::{
+            discover_cache::LoadError::Failed,
+            listing_service::{BATCH, Batch},
+        };
+        if !self.is_configured() {
+            return Err(Failed);
+        }
+        let series = q.r#type == EntryType::Series;
+        let mut req = if q.month.is_some() {
+            let range = q.range();
+            let kind = if series { "shows/new" } else { "movies" };
+            self.request(
+                http,
+                &format!(
+                    "/calendars/all/{kind}/{}/{}",
+                    range.from,
+                    (range.to - range.from).num_days()
+                ),
+            )
+        } else {
+            let kind = if series { "shows" } else { "movies" };
+            self.request(http, &format!("/{kind}/popular")).query(&[
+                ("years", q.year as usize),
+                ("limit", BATCH),
+                ("page", page),
+            ])
+        }
+        .query(&[("extended", "full")]);
+        if let Some(g) = q.genre_filter() {
+            req = req.query(&[("genres", g)])
+        }
+        let response = req
+            .send()
+            .await
+            .map_err(|_| Failed)?
+            .error_for_status()
+            .map_err(|_| Failed)?;
+        let pages = response
+            .headers()
+            .get("x-pagination-page-count")
+            .and_then(|v| v.to_str().ok()?.parse::<usize>().ok());
+        let rows: Vec<Value> = response.json().await.map_err(|_| Failed)?;
+        let more = q.month.is_none() && pages.map_or(rows.len() == BATCH, |n| page < n);
+        let mut items = Vec::new();
+        for mut row in rows {
+            let item = if q.month.is_some() {
+                row[if series { "show" } else { "movie" }].take()
+            } else {
+                row
+            };
+            if id(&item).is_none() {
+                return Err(Failed);
+            }
+            if !item["genres"]
+                .as_array()
+                .is_some_and(|genres| genres.iter().any(|g| g == "anime" || g == "donghua"))
+            {
+                items.push(item);
+            }
+        }
+        Ok(Batch::Screen(items, more))
+    }
 }
 
-fn id(item: &Value) -> Option<u64> {
+pub(crate) fn id(item: &Value) -> Option<u64> {
     item["ids"]["trakt"].as_u64()
 }
 

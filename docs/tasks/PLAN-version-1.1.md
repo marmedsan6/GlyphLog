@@ -1,6 +1,7 @@
 # Versión 1.1 — Ampliar el chat de GlyphAI
 
-Definido con Mario el 31/12/2026. Base revisada: `main` en `67a58ba`. Nada de esto está implementado.
+Definido con Mario el 31/12/2026. Base revisada: `main` en `67a58ba`.
+Estado el 01/01/2027: hito 1.1.1 hecho; 1.1.3 en curso; 1.1.2, pendiente.
 El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 ## Decisiones de Mario
@@ -11,8 +12,8 @@ El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog
 - No se listan años enteros: se enseñan los más populares y se propone filtrar por mes o género.
 - Se sigue con AniList aunque no haya contestado a la petición de permiso.
 - Voz con TinyASR. El texto se ve y se corrige antes de enviarlo; máximo 60 s; el audio no se guarda.
-- El paso a Mistral no entra en estos hitos: Mario lo quiere para el 1 o el 2 de enero de 2027.
-  Conviene hacerlo antes del hito 1.1.1, para ajustar y probar el chat una sola vez.
+- El chat sigue con Haiku 4.5. El paso a Mistral queda para cuando Haiku deje de estar disponible (decidido el
+  01/01/2027; antes estaba previsto para esos días).
 
 ## Coste estimado
 
@@ -40,6 +41,9 @@ de 15 USD al mes y Haiku salen entre 1.000 y 2.400 listados.
 
 Hecho cuando: los cinco tipos se piden por periodo, salen con imagen, se añaden desde la tarjeta y una petición
 de un año entero devuelve los más populares y ofrece filtrar.
+
+Comprobado el 01/01/2027 con las fuentes y el modelo reales, en una copia aislada: los cinco tipos por mes, temporada
+y año, todos con imagen; añadir desde la tarjeta, «Ver más» y el móvil. El porqué del diseño, en ADR-040.
 
 ## Hito 1.1.2: tu colección y búsqueda por descripción
 

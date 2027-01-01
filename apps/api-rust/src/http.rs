@@ -63,6 +63,7 @@ use crate::{
     glyphai_service, home_service,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
+    listing_service::{ListingPage, ListingQuery},
     llm::{JsonLlm, LlmError},
     openapi,
     profile_service::{self, AvatarResponse, ProfileResponse},
@@ -252,6 +253,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(discover_games))
         .routes(routes!(home_me))
         .routes(routes!(home_for_you))
+        .routes(routes!(listings))
         .routes(routes!(glyphai_chat).layer(DefaultBodyLimit::max(MAX_CHAT_BODY)))
         .routes(routes!(glyphai_list))
         .routes(routes!(glyphai_detail, glyphai_delete))
@@ -2051,11 +2053,55 @@ async fn web_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiErro
 }
 
 #[utoipa::path(
+    get,path="/api/v1/ai/listings",tag="ai",
+    security(("bearer"=[])),
+    params(
+        ("type"=EntryType, Query),
+        ("year"=i32, Query, minimum=1950),
+        ("season"=Option<crate::season::Season>, Query,nullable=false),
+        ("month"=Option<u32>, Query,nullable=false, minimum=1,maximum=12),
+        ("genre"=Option<String>, Query,nullable=false),
+        ("page"=Option<usize>, Query,nullable=false, minimum=1,maximum=50,description="Por defecto, 1")
+    ),
+    responses(
+        (status=200,description="Obras por popularidad",body=ListingPage),
+        (status=401,description="Sesión ausente o inválida",body=ErrorBody),
+        (status=422,description="Filtros no válidos",body=ErrorBody),
+        (status=429,description="Demasiadas consultas",body=ErrorBody),
+        (status=503,description="Catálogo no disponible",body=ErrorBody)
+    )
+)]
+async fn listings(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let mut params =
+        query_params(uri.query()).map_err(|_| ApiError::Invalid("Consulta no válida.".into()))?;
+    let page = params
+        .remove("page")
+        .map(|v| v.parse::<usize>())
+        .transpose()
+        .map_err(|_| ApiError::Invalid("Página no válida.".into()))?
+        .unwrap_or(1);
+    let query = serde_urlencoded::to_string(params).map_err(|_| ApiError::Internal)?;
+    let q: ListingQuery = serde_urlencoded::from_str(&query).map_err(|_| {
+        ApiError::Invalid("Indica un tipo y un año válidos y revisa los filtros.".into())
+    })?;
+    state
+        .catalog_limit
+        .check_user(rate_limit::Route::Listings, user)?;
+    let result = state.catalog.listing(&state.pool, user, &q, page).await?;
+    Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(result)))
+}
+
+#[utoipa::path(
     post, path = "/api/v1/ai/chat", tag = "ai",
     security(("bearer" = [])),
     request_body(content = glyphai_input::ChatRequest, description = "Máximo de 100 000 caracteres entre todos los mensajes."),
     responses(
-        (status = 200, description = "Eventos SSE con el id de conversación, texto, herramientas o propuestas y cierre [DONE] o error", body = String, content_type = "text/event-stream"),
+        (status = 200, description = "Eventos SSE con el id de conversación, texto, herramientas, propuestas o listados y cierre [DONE] o error", body = String, content_type = "text/event-stream"),
         (status = 400, description = "Petición mal formada", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 404, description = "Recurso no encontrado", body = ErrorBody),
@@ -2076,7 +2122,8 @@ async fn glyphai_chat(
     ai_quota::check_budget(&state.pool, user).await?;
     let request = glyphai_input::ChatRequest::parse(&strict_json(&headers, &body)?)?;
     drop((body, permit));
-    let body = glyphai_service::chat(state.pool, state.chat_llm, user, request).await?;
+    let body =
+        glyphai_service::chat(state.pool, state.chat_llm, user, request, state.catalog).await?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),

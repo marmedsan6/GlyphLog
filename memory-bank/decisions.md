@@ -1894,3 +1894,25 @@ quitarla cuando este ya pida una corregida.
 
 **Alternativas.** Aceptar los avisos por ser de navegador o de desarrollo (obliga a volver a
 razonarlos en cada auditoría).
+
+## ADR-040
+
+### Listados del catálogo en el chat: la IA elige la consulta y la web pide las tarjetas
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** «¿Qué animes salen esta temporada?» necesita obras que no están en la colección, con
+imagen y botón de añadir. Si el modelo escribiera la lista, cada tarjeta costaría tokens y podría
+inventarse títulos.
+
+**Decisión.** La herramienta `list_catalog` solo traduce la pregunta a una consulta (tipo, año, mes
+o temporada, género). El mensaje guarda esa consulta en `metadata.listings`, no sus resultados, y la
+web pide las tarjetas a `GET /api/v1/ai/listings`, igual que «Ver más». Las fuentes son AniList
+(anime y manga), IGDB (juegos) y Trakt (series y películas). Cada periodo se guarda 24 horas en
+memoria y sirve hasta 7 días si la fuente falla; lo que ya está en la colección se cruza al responder.
+
+**Contrapartida.** Una conversación antigua enseña el catálogo de hoy, no el del día en que se
+preguntó. La caché se pierde al reiniciar la API. La pantalla hace una petición más por listado.
+
+**Alternativas.** Guardar las tarjetas en el mensaje (se quedan viejas y la marca «En tu lista»
+mentiría) y que el modelo escriba los títulos (más caro y sin garantía de que existan).

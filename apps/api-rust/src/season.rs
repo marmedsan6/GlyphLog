@@ -7,7 +7,9 @@ use serde::Serialize;
 use crate::error::ApiError;
 
 /// Temporada de emisión de AniList.
-#[derive(utoipa::ToSchema, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize)]
+#[derive(
+    utoipa::ToSchema, Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, serde::Deserialize,
+)]
 #[serde(rename_all = "lowercase")]
 #[schema(as = AnimeSeason)]
 pub(crate) enum Season {

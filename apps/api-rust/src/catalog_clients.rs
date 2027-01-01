@@ -254,7 +254,7 @@ fn pause(asked: f64, backoff: f64) -> f64 {
     asked.max(backoff) + jitter * 0.5
 }
 
-fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec<SearchResult>> {
+pub(crate) fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec<SearchResult>> {
     let body = body.as_object()?;
     if body.contains_key("errors") && !body.contains_key("data") {
         return None;
@@ -511,7 +511,7 @@ fn prefer_known_homonyms(games: &mut [Value]) {
     }
 }
 
-fn parse_igdb(item: &Value) -> Option<SearchResult> {
+pub(crate) fn parse_igdb(item: &Value) -> Option<SearchResult> {
     let item = item.as_object()?;
     let title = item.get("name").filter(|value| truthy(value));
     let mut genres = Vec::new();

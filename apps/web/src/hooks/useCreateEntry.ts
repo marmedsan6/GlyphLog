@@ -4,6 +4,7 @@ import type { EntryCreate, EntryResponse } from '@/types'
 import { ENTRIES_QUERY_KEY } from './useEntries'
 import { ENTRY_DETAILS_QUERY_KEY } from './useEntryDetails'
 import { HOME_ME_QUERY_KEY } from './useHome'
+import { LISTING_QUERY_KEY } from './useListing'
 
 export interface CreateEntryCallbacks {
   onSuccess?: (entry: EntryResponse) => void
@@ -26,6 +27,9 @@ export function useCreateEntry({ onSuccess, onError }: CreateEntryCallbacks = {}
       void queryClient.invalidateQueries({ queryKey: HOME_ME_QUERY_KEY })
       // En las fichas, lo relacionado marca lo que ya tienes.
       void queryClient.invalidateQueries({ queryKey: [ENTRY_DETAILS_QUERY_KEY] })
+      // En los listados del chat la tarjeta ya enseña lo recién añadido: basta con que se
+      // vuelvan a pedir la próxima vez que se abran.
+      void queryClient.invalidateQueries({ queryKey: [LISTING_QUERY_KEY], refetchType: 'none' })
       onSuccess?.(entry)
     },
     onError,

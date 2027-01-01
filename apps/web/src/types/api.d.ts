@@ -84,6 +84,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ai/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ai/recommendations": {
         parameters: {
             query?: never;
@@ -1457,6 +1473,29 @@ export interface components {
             name: string;
             url: string;
         };
+        ListingItem: {
+            cover_url: string | null;
+            /** Format: uuid */
+            entry_id: string | null;
+            external_id: string;
+            external_source: components["schemas"]["ExternalSource"];
+            genres: string[];
+            /** Format: double */
+            progress_total: number | null;
+            release_status: null | components["schemas"]["ReleaseStatus"];
+            /** Format: double */
+            score: number | null;
+            season: null | components["schemas"]["AnimeSeason"];
+            title: string;
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year: number | null;
+        };
+        ListingPage: {
+            has_more: boolean;
+            items: components["schemas"]["ListingItem"][];
+            page: number;
+        };
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -1990,7 +2029,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Eventos SSE con el id de conversación, texto, herramientas o propuestas y cierre [DONE] o error */
+            /** @description Eventos SSE con el id de conversación, texto, herramientas, propuestas o listados y cierre [DONE] o error */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -2364,6 +2403,70 @@ export interface operations {
             };
             /** @description Error interno */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    listings: {
+        parameters: {
+            query: {
+                type: components["schemas"]["EntryType"];
+                year: number;
+                season?: components["schemas"]["AnimeSeason"];
+                month?: number;
+                genre?: string;
+                /** @description Por defecto, 1 */
+                page?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Obras por popularidad */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingPage"];
+                };
+            };
+            /** @description Sesión ausente o inválida */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Filtros no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Demasiadas consultas */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Catálogo no disponible */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
