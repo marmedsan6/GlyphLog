@@ -19,6 +19,7 @@ const GENRE_MAX_LENGTH: usize = 100;
 const MAX_LISTS: i64 = 50;
 const COVERS: i64 = 4;
 const DRAFT_COVERS: i64 = 6;
+const ONLY_AUTO_HAS_FILTERS: &str = "Solo llevan filtros las listas que se llenan solas";
 const LIST_MISSING: ApiError = ApiError::Missing("Lista no encontrada");
 
 /// `favorites` o el id de una lista propia.
@@ -59,25 +60,52 @@ pub(crate) struct ListCreate {
 
 impl ListCreate {
     pub(crate) fn parse(body: Value) -> Result<Self, ApiError> {
-        let mut list: Self = serde_json::from_value(body)
-            .map_err(|error| ApiError::Invalid(format!("La lista no es válida: {error}")))?;
-        list.name = list.name.trim().to_owned();
-        if list.name.is_empty() {
-            return Err(ApiError::Invalid("Ponle un nombre a la lista".into()));
-        }
-        if list.name.chars().count() > NAME_MAX_LENGTH {
-            return Err(ApiError::Invalid(format!(
-                "El nombre de la lista no puede pasar de {NAME_MAX_LENGTH} caracteres"
-            )));
-        }
+        let mut list: Self = from_body(body)?;
+        list.name = check_name(&list.name)?;
         if list.kind == NewListKind::Manual && list.filters.is_some() {
-            return Err(ApiError::Invalid(
-                "Solo llevan filtros las listas que se llenan solas".into(),
-            ));
+            return Err(ApiError::Invalid(ONLY_AUTO_HAS_FILTERS.into()));
         }
         list.filters = list.filters.map(check_filters).transpose()?;
         Ok(list)
     }
+}
+
+/// La clase no se cambia: una lista no pasa de llenarse a mano a llenarse sola.
+#[derive(Deserialize, utoipa::ToSchema, Debug)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ListUpdate {
+    #[schema(min_length = 1, max_length = 60, pattern = r"\S")]
+    name: String,
+    /// Solo en las listas `auto`. Sustituyen a los que había; si no llegan, se quedan como están.
+    #[schema(nullable = false)]
+    filters: Option<ListFilters>,
+}
+
+impl ListUpdate {
+    pub(crate) fn parse(body: Value) -> Result<Self, ApiError> {
+        let mut list: Self = from_body(body)?;
+        list.name = check_name(&list.name)?;
+        list.filters = list.filters.map(check_filters).transpose()?;
+        Ok(list)
+    }
+}
+
+fn from_body<T: serde::de::DeserializeOwned>(body: Value) -> Result<T, ApiError> {
+    serde_json::from_value(body)
+        .map_err(|error| ApiError::Invalid(format!("La lista no es válida: {error}")))
+}
+
+fn check_name(name: &str) -> Result<String, ApiError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(ApiError::Invalid("Ponle un nombre a la lista".into()));
+    }
+    if name.chars().count() > NAME_MAX_LENGTH {
+        return Err(ApiError::Invalid(format!(
+            "El nombre de la lista no puede pasar de {NAME_MAX_LENGTH} caracteres"
+        )));
+    }
+    Ok(name.to_owned())
 }
 
 pub(crate) fn check_filters(mut filters: ListFilters) -> Result<ListFilters, ApiError> {
@@ -242,6 +270,38 @@ pub(crate) async fn create(
     Ok(ListSummary::new(list, contents))
 }
 
+pub(crate) async fn update(
+    pool: &PgPool,
+    jwt: &JwtVerifier,
+    token: &str,
+    list: Result<ListRef, ApiError>,
+    request: Result<ListUpdate, ApiError>,
+) -> Result<ListSummary, ApiError> {
+    let mut tx = pool.begin().await?;
+    let user = auth::authenticate_jwt(&mut tx, jwt, token).await?;
+    let ListRef::Own(id) = list? else {
+        return Err(ApiError::Conflict("Favoritas no se puede editar"));
+    };
+    let request = request?;
+    let mut list = list_repository::find_owned(&mut tx, id, user)
+        .await?
+        .ok_or(LIST_MISSING)?;
+    if list.kind == ListKind::Manual && request.filters.is_some() {
+        return Err(ApiError::Invalid(ONLY_AUTO_HAS_FILTERS.into()));
+    }
+    list.name = request.name;
+    if let Some(filters) = request.filters {
+        list.filters = filters;
+    }
+    // Otra pestaña pudo borrarla después de leerla.
+    if !list_repository::update_owned(&mut tx, &list).await? {
+        return Err(LIST_MISSING);
+    }
+    let contents = list_repository::contents(&mut tx, &list, COVERS).await?;
+    tx.commit().await?;
+    Ok(ListSummary::new(list, contents))
+}
+
 pub(crate) async fn delete(
     pool: &PgPool,
     jwt: &JwtVerifier,
@@ -366,6 +426,28 @@ mod tests {
             json!({"name": "A", "kind": "auto", "filters": {"type": "book"}}),
             json!({"name": "A", "kind": "auto", "filters": {"genre": "g".repeat(101)}}),
             json!({"name": "A", "kind": "auto", "filters": {"año": 2020}}),
+        ] {
+            assert!(
+                matches!(parse(body.clone()), Err(ApiError::Invalid(_))),
+                "{body}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_edit_follows_the_same_rules_and_cannot_change_the_kind() {
+        let parse = |body| ListUpdate::parse(body);
+        let list = parse(json!({"name": " Verano ", "filters": {"min_rating": 9}})).unwrap();
+        assert_eq!(list.name, "Verano");
+        assert!(parse(json!({"name": "Verano"})).unwrap().filters.is_none());
+        for body in [
+            Value::Null,
+            json!({"filters": {}}),
+            json!({"name": "  "}),
+            json!({"name": "a".repeat(61)}),
+            json!({"name": "A", "kind": "manual"}),
+            json!({"name": "A", "filters": {"min_rating": 11}}),
+            json!({"name": "A", "filters": {"genre": "g".repeat(101)}}),
         ] {
             assert!(
                 matches!(parse(body.clone()), Err(ApiError::Invalid(_))),

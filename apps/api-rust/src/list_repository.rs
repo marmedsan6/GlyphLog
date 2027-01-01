@@ -252,6 +252,25 @@ pub(crate) async fn insert(db: &mut PgConnection, list: &List) -> sqlx::Result<(
     Ok(())
 }
 
+/// Guarda el nombre y los filtros. `false` si no existe o es de otra persona.
+pub(crate) async fn update_owned(db: &mut PgConnection, list: &List) -> sqlx::Result<bool> {
+    let updated = sqlx::query(
+        "UPDATE lists SET name = $3, filter_type = $4, filter_status = $5, filter_genre = $6,
+            filter_min_rating = $7
+         WHERE id = $1 AND user_id = $2",
+    )
+    .bind(list.id)
+    .bind(list.user_id)
+    .bind(&list.name)
+    .bind(list.filters.r#type)
+    .bind(list.filters.status)
+    .bind(list.filters.genre.as_deref())
+    .bind(list.filters.min_rating)
+    .execute(db)
+    .await?;
+    Ok(updated.rows_affected() == 1)
+}
+
 /// `false` si no existe o es de otra persona.
 pub(crate) async fn delete_owned(
     db: &mut PgConnection,

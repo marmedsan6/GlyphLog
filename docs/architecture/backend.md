@@ -118,6 +118,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/lists/preview` | Lo que entraría ahora en una lista con esos filtros | JWT |
 | `GET` | `/lists/genres` | Géneros que hay en la colección | JWT |
 | `GET` | `/lists/{list_id}` | Una lista y una página de sus obras; `favorites` es la de Favoritas | JWT |
+| `PUT` | `/lists/{list_id}` | Cambiar el nombre y, si es `auto`, los filtros (sustituyen a los anteriores); `favorites` responde 409 | JWT |
 | `DELETE` | `/lists/{list_id}` | Borrar una lista sin borrar sus obras; `favorites` responde 409 | JWT |
 | `PUT` | `/lists/{list_id}/entries/{entry_id}` | Añadir una entrada a Favoritas o a una lista `manual` | JWT |
 | `DELETE` | `/lists/{list_id}/entries/{entry_id}` | Quitarla; sigue en la colección | JWT |

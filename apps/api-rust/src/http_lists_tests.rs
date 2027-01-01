@@ -193,6 +193,77 @@ async fn a_list_with_filters_follows_the_rating_and_the_status() {
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn own_lists_change_their_name_and_only_the_automatic_ones_their_filters() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let token = &user.token;
+    let game = entry(&api.db, user.id, "game", "Hades").await;
+    entry(&api.db, user.id, "movie", "Vidas pasadas").await;
+    let manual = api
+        .new_list(token, json!({"name": "A mano", "kind": "manual"}))
+        .await;
+    api.put(&member(&manual, &game), token, json!({})).await;
+    let auto = api
+        .new_list(
+            token,
+            json!({"name": "Sola", "kind": "auto", "filters": {"type": "game", "genre": "Drama"}}),
+        )
+        .await;
+    let edit =
+        async |list: &str, body: Value| api.put(&format!("{LISTS}/{list}"), token, body).await;
+
+    // Cambiar el nombre no toca lo que hay dentro.
+    let (status, list) = edit(&manual, json!({"name": "  Verano "})).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert_eq!(list["name"], "Verano");
+    assert_eq!(list["kind"], "manual");
+    assert_eq!(list["total"], 1);
+    assert_eq!(api.titles(token, &manual).await, ["Hades"]);
+
+    // Los filtros nuevos sustituyen a todos los anteriores; sin filtros, se quedan como están.
+    let (status, list) = edit(
+        &auto,
+        json!({"name": "Pelis", "filters": {"type": "movie"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let filters = json!({"type": "movie", "status": null, "genre": null, "min_rating": null});
+    assert_eq!(list["filters"], filters);
+    assert_eq!(api.titles(token, &auto).await, ["Vidas pasadas"]);
+    let (_, list) = edit(&auto, json!({"name": "Cine"})).await;
+    assert_eq!(list["filters"], filters);
+    let (_, all) = api.get(LISTS, token).await;
+    let names: Vec<_> = all["lists"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|list| &list["name"])
+        .collect();
+    assert_eq!(names, ["Favoritas", "Verano", "Cine"]);
+
+    for (list, body) in [
+        (&manual, json!({"name": "A", "filters": {"type": "game"}})),
+        (&manual, json!({"name": " "})),
+        (&auto, json!({"name": "a".repeat(61)})),
+        (&auto, json!({"name": "A", "kind": "manual"})),
+        (&auto, json!({"name": "A", "filters": {"min_rating": 11}})),
+    ] {
+        let (status, response) = edit(list, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{response}");
+    }
+    let (status, body) = edit("favorites", json!({"name": "Otra"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["detail"], "Favoritas no se puede editar");
+    assert_eq!(
+        edit(SOME_ID, json!({"name": "A"})).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, kept) = api.get(&format!("{LISTS}/{auto}"), token).await;
+    assert_eq!(kept["list"]["name"], "Cine");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
 async fn nobody_reads_or_changes_the_lists_of_another_account() {
     let api = Api::start().await;
     let owner = api.session().await;
@@ -228,6 +299,20 @@ async fn nobody_reads_or_changes_the_lists_of_another_account() {
             assert_eq!(body["detail"], "Lista no encontrada");
         }
     }
+    // Editar una ajena responde igual que editar una que no existe.
+    for body in [
+        json!({"name": "Robada"}),
+        json!({"name": "Robada", "filters": {}}),
+    ] {
+        let missing = api
+            .put(&format!("{LISTS}/{SOME_ID}"), &other.token, body.clone())
+            .await;
+        assert_eq!(missing.0, StatusCode::NOT_FOUND);
+        for list in [&manual, &auto] {
+            let path = format!("{LISTS}/{list}");
+            assert_eq!(api.put(&path, &other.token, body.clone()).await, missing);
+        }
+    }
     // Ni mete en las suyas, ni marca, ni consulta una obra ajena.
     let own = api
         .new_list(&other.token, json!({"name": "Suya", "kind": "manual"}))
@@ -253,6 +338,9 @@ async fn nobody_reads_or_changes_the_lists_of_another_account() {
     assert!(api.titles(&other.token, &own).await.is_empty());
 
     // Y a la dueña no le ha cambiado nada.
+    let (_, all) = api.get(LISTS, &owner.token).await;
+    assert_eq!(all["lists"][1]["name"], "Mía");
+    assert_eq!(all["lists"][2]["name"], "Sola");
     for list in ["favorites", &manual, &auto] {
         assert_eq!(api.titles(&owner.token, list).await, ["Hades"], "{list}");
     }

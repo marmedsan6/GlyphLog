@@ -249,6 +249,7 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::GET, "/api/v1/lists/preview", Web),
         route(Method::GET, "/api/v1/lists/genres", Web),
         route(Method::GET, "/api/v1/lists/favorites", Web),
+        route(Method::PUT, &format!("/api/v1/lists/{SOME_ID}"), Web),
         route(Method::DELETE, &format!("/api/v1/lists/{SOME_ID}"), Web),
         route(Method::PUT, &favorite, Web),
         route(Method::DELETE, &favorite, Web),

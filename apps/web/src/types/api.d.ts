@@ -820,7 +820,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["get_list"];
-        put?: never;
+        put: operations["update_list"];
         post?: never;
         delete: operations["delete_list"];
         options?: never;
@@ -1632,6 +1632,12 @@ export interface components {
             /** @description `favorites` o el id de la lista. */
             id: string;
             kind: components["schemas"]["ListKind"];
+            name: string;
+        };
+        /** @description La clase no se cambia: una lista no pasa de llenarse a mano a llenarse sola. */
+        ListUpdate: {
+            /** @description Solo en las listas `auto`. Sustituyen a los que había; si no llegan, se quedan como están. */
+            filters?: components["schemas"]["ListFilters"];
             name: string;
         };
         ListingItem: {
@@ -5749,6 +5755,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id de la lista */
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListUpdate"];
+            };
+        };
+        responses: {
+            /** @description Guardada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSummary"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No es una lista tuya */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Favoritas no se puede editar */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
                 };
             };
             /** @description Datos no válidos */

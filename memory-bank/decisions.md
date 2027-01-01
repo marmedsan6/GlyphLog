@@ -2045,6 +2045,9 @@ listas propias son de dos clases, y la que se llena con filtros tiene que cambia
   leer las favoritas de una persona basta con `List::favorites(user_id)`.
 - **La pertenencia se comprueba en el servidor** en la misma transacción que escribe. La lista o la entrada
   de otra cuenta responden 404, igual que si no existieran.
+- **Al editar cambian el nombre y los filtros, no la clase.** Pasar de una lista hecha a mano a una con
+  filtros obligaría a tirar sus obras, y al revés, a copiar las que entraban ese día. Crear y editar
+  comparten validaciones en el servidor y formulario en la web.
 - **En la web, el cambio pendiente se pinta encima** de los datos del servidor, como ya hace el guardado del
   seguimiento: si falla, basta con olvidarlo.
 

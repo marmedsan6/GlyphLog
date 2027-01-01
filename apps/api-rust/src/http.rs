@@ -66,6 +66,7 @@ use crate::{
     list_repository::{ListContents, ListFilters},
     list_service::{
         self, EntryLists, ListCollection, ListCreate, ListGenres, ListPage, ListRef, ListSummary,
+        ListUpdate,
     },
     listing_service::{ListingPage, ListingQuery},
     llm::{JsonLlm, LlmError},
@@ -247,7 +248,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(list_lists, create_list))
         .routes(routes!(preview_list))
         .routes(routes!(list_genres))
-        .routes(routes!(get_list, delete_list))
+        .routes(routes!(get_list, update_list, delete_list))
         .routes(routes!(add_to_list, remove_from_list))
         .routes(routes!(entry_lists))
         .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::max(MAX_PROFILE_BODY)))
@@ -1468,6 +1469,40 @@ async fn get_list(
         Ok((list, page, limit))
     });
     list_service::page(&state.pool, &state.jwt, token, request)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/lists/{list_id}", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = String, Path, description = "Id de la lista")
+    ),
+    request_body = ListUpdate,
+    responses(
+        (status = 200, description = "Guardada", body = ListSummary),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "No es una lista tuya", body = ErrorBody),
+        (status = 409, description = "Favoritas no se puede editar", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn update_list(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Admitted<Bytes>,
+) -> Result<Json<ListSummary>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
+    let token = bearer_token(&headers)?;
+    let request = parse_json(&headers, &body).and_then(ListUpdate::parse);
+    list_service::update(&state.pool, &state.jwt, token, ListRef::parse(&id), request)
         .await
         .map(Json)
 }
