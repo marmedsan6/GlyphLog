@@ -70,7 +70,9 @@ export class CollectionPage extends AppLayout {
 
   /** Botón del siguiente paso de una entrada en curso: «Visto el 3: Título». */
   stepButton(title: string) {
-    return this.page.getByRole('button', { name: new RegExp(`^[^:]+: ${title}$`) });
+    // El corazón de la tarjeta se llama igual: «Añadir a favoritas: Título».
+    const name = new RegExp(`^(?!(?:Añadir a|Quitar de) favoritas)[^:]+: ${title}$`);
+    return this.page.getByRole('button', { name });
   }
 
   get searchResultsBanner() {
