@@ -129,6 +129,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/discover/anime-season` | Anime de la temporada | No |
 | `GET` | `/discover/manga` | Manga en tendencia o nuevo | No |
 | `GET` | `/discover/games` | Juegos esperados | No |
+| `GET` | `/discover/releases` | Estrenos de series o películas de este mes o el que viene (Trakt) | No |
 | `POST` | `/discover/youtube/analyze` | Análisis de canales de YouTube | JWT |
 | `POST` | `/import/parse` | Parsear listas externas (MAL/AniList/texto) | JWT |
 | `POST` | `/import/execute` | Ejecutar importación | JWT |
@@ -149,6 +150,10 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard` | Descartar una propuesta de GlyphAI | JWT |
 | `POST` | `/ai/recommendations` | Recomendaciones de GlyphAI | JWT |
 | `POST` | `/ai/youtube` | Análisis de YouTube en GlyphAI | JWT |
+| `POST` | `/feedback` | Mensaje de «¿Echas algo en falta?», con captura si es un fallo. 10 al día por persona | JWT |
+| `GET` | `/inbox` | Mensajes pendientes | JWT de `GLYPHLOG_ADMIN_USER_ID` |
+| `GET` | `/inbox/{id}/screenshot` | Captura de un mensaje | JWT de `GLYPHLOG_ADMIN_USER_ID` |
+| `POST` | `/inbox/{id}/done` | Marca un mensaje como hecho | JWT de `GLYPHLOG_ADMIN_USER_ID` |
 | `GET` | `/health` | Health check | No |
 
 ---
@@ -179,6 +184,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `TRAKT_CLIENT_ID` | Client ID de la aplicación de Trakt: la única credencial del catálogo de series y películas (ADR-036). Vacío, no se buscan series ni películas; se pueden añadir a mano | `...` |
 | `TRAKT_BASE_URL`, `TRAKT_IMAGE_BASE_URL` | Overrides opcionales de la API de Trakt y del host de sus imágenes | `https://api.trakt.tv`, `https://media.trakt.tv` |
 | `YOUTUBE_API_KEY` | API key de YouTube para descubrimiento | `...` |
+| `GLYPHLOG_ADMIN_USER_ID` | Cuenta que puede abrir el buzón. Sin ella, nadie | UUID |
 | `AI_COMPLETION_PROVIDER` | Proveedor LLM: `bedrock` (por defecto) u `openai` | `openai` / `bedrock` |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Proveedor compatible con OpenAI (ADR-014) | `sk-...` |
 | `BEDROCK_REGION`, `BEDROCK_MODEL_ID` | Región y modelo de Bedrock | `us-east-1` |

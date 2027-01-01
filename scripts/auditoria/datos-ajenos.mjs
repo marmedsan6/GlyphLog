@@ -40,7 +40,8 @@ clasifica('publica', 'nadie',
   'GET /health', 'POST /api/v1/auth/register', 'POST /api/v1/auth/login', 'POST /api/v1/auth/google',
   'POST /api/v1/auth/recover', 'POST /api/v1/auth/refresh', 'POST /api/v1/auth/logout',
   'POST /api/v1/devices/activate', 'GET /api/v1/external/images/{group}/{id}/{signature}/{file}',
-  'GET /api/v1/discover/anime-season', 'GET /api/v1/discover/games', 'GET /api/v1/discover/manga');
+  'GET /api/v1/discover/anime-season', 'GET /api/v1/discover/games', 'GET /api/v1/discover/manga',
+  'GET /api/v1/discover/releases');
 clasifica('sesion', 'web',
   'POST /api/v1/ai/chat', 'GET /api/v1/ai/conversations', 'POST /api/v1/ai/recommendations', 'POST /api/v1/ai/youtube',
   'GET /api/v1/auth/sessions', 'GET /api/v1/devices/', 'POST /api/v1/devices/assistant', 'POST /api/v1/devices/pair',
@@ -50,7 +51,10 @@ clasifica('sesion', 'web',
   'POST /api/v1/integrations/simkl/import', 'POST /api/v1/integrations/simkl/preview',
   'POST /api/v1/recommendations/generate', 'DELETE /api/v1/users/me', 'PATCH /api/v1/users/me',
   'POST /api/v1/users/me/avatar', 'DELETE /api/v1/users/me/avatar', 'GET /api/v1/users/me/export',
-  'PUT /api/v1/users/me/password', 'POST /api/v1/users/me/recovery-code');
+  'PUT /api/v1/users/me/password', 'POST /api/v1/users/me/recovery-code',
+  // El buzón es de una sola cuenta: a cualquier otra le contesta 403 (http_feedback_tests.rs).
+  'POST /api/v1/feedback', 'GET /api/v1/inbox', 'GET /api/v1/inbox/{message_id}/screenshot',
+  'POST /api/v1/inbox/{message_id}/done');
 clasifica('sesion', 'asistente', 'GET /api/v1/users/me');
 clasifica('sesion', 'dispositivo', 'POST /api/v1/devices/unpair');
 clasifica('sesion', 'todos',

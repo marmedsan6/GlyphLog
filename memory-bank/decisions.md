@@ -2020,3 +2020,39 @@ web.
 **Alternativas.** Liberapay (su ayuda dice que los donativos de una sola vez no están bien resueltos:
 https://liberapay.com/about/faq), Buy Me a Coffee (cobra 5 %, según el plan de hitos) y cobro propio con
 Stripe (obliga a llevar reembolsos y datos de pago).
+
+## ADR-044
+
+### Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** «¿Echas algo en falta?» guarda textos y capturas de pantalla de otras personas, que pueden
+enseñar cualquier cosa. Solo los debe leer Mario, y no hay roles de usuario.
+
+**Decisión.**
+
+- **Las capturas van en la tabla `feedback`, en una columna `bytea`.** `uploads/` se sirve sin sesión, así
+  que no es sitio para ellas. En la base de datos entran en la copia de `pg_dump`, se borran con la cuenta
+  por `ON DELETE CASCADE` y no quedan archivos sueltos. Antes se recodifican a WebP de 1600 px como mucho
+  (`image_upload.rs`): nunca se guarda el archivo recibido. Solo salen por `/inbox/{id}/screenshot`, con
+  sesión y `no-store`.
+- **Quien administra es una variable, `GLYPHLOG_ADMIN_USER_ID`**, y no una columna. Ningún fallo de la API
+  puede dar ese permiso escribiendo en la base de datos. Se comprueba en cada ruta del buzón; `is_admin` en
+  el perfil solo sirve para enseñar el enlace.
+- **Límite de 10 mensajes por persona en 24 horas**, contado en la tabla y con la cuenta bloqueada: ni
+  reiniciar la API ni enviar varios a la vez lo esquivan.
+- **Los tipos apagados se guardan en `users.hidden_types`** como lista de lo que no se quiere ver. Un tipo
+  nuevo saldría encendido. Un `CHECK` impide apagarlos todos.
+
+**Flujo.** `http.rs` lee el formulario → `feedback_service.rs` valida, mira el límite y recodifica la
+captura → `feedback_repository.rs` la guarda.
+
+**Contrapartida.** Las capturas engordan la base de datos y sus copias: a unos 200 kB cada una (estimación),
+mil son unos 200 MB. «Hecho» no las borra, porque forman parte de la descarga de la cuenta de quien las
+mandó. Cambiar de administrador obliga a reiniciar la API.
+
+**Alternativas.** Una carpeta privada (hay que copiarla y limpiarla aparte), una tabla de roles (para una
+sola cuenta sobra) y abrir una incidencia en GitHub (el repositorio es público).
+
+Las denuncias del hito 1.2.4 pueden llegar al mismo buzón: cada mensaje lleva su `kind`.

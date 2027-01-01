@@ -44,7 +44,7 @@ Un `Badge` marca lo que se sale de lo normal: un fallo, algo revocado, algo pend
 
 - El tipo va como texto: `components/shared/library/type-tag.tsx` devuelve una etiqueta en versalitas, no una insignia.
 - Los datos de una importación van en una línea (`pages/import/import-preview.tsx`); solo la confianza baja, que pide revisar, lleva insignia.
-- Se mantienen como insignia: «Revocado» en `device-manager`, «Confianza baja» en la importación, «Nuevo» y «En tu lista» en las sugerencias de YouTube, y el estado de las propuestas del chat.
+- Se mantienen como insignia: «Revocado» y «Beta» en `device-manager`, «Confianza baja» en la importación, «Nuevo» y «En tu lista» en las sugerencias de YouTube, y el estado de las propuestas del chat.
 - Las variantes `anime`, `manga` y `game` de `components/ui/badge.tsx` ya no las usa nadie; se dejan para no tocar shadcn de más.
 
 ### 7. Sin saltos de maquetación
@@ -90,6 +90,6 @@ Toda la web usa `Skeleton` y `SkeletonScreen` de `apps/web/src/components/shared
 
 Sitios que aún enseñan un `Badge` para un dato corriente y que se cambian cuando se toquen esas pantallas:
 
-- `components/youtube/youtube-suggestion-card.tsx` y `components/shared/chat/chat-youtube-suggestion-list.tsx`: el tipo y la nota van en insignia.
+- `components/shared/chat/chat-youtube-suggestion-list.tsx`: el tipo y la nota van en insignia.
 - `components/shared/chat/chat-recommendation-list.tsx`: el tipo y los géneros van en insignia.
 - `pages/recommendations/recommendation-metadata.tsx`: los géneros favoritos van en insignia, aunque ahí son un resumen y no una fila de lista.
