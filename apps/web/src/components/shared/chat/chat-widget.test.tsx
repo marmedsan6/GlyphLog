@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ChatWidget } from './chat-widget'
 import { streamChat } from '@/services/ai.service'
 
@@ -9,13 +10,21 @@ vi.mock('@/services/ai.service', () => ({
 
 const mockStreamChat = vi.mocked(streamChat)
 
+function renderWidget() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ChatWidget />
+    </QueryClientProvider>
+  )
+}
+
 describe('ChatWidget', () => {
   beforeEach(() => {
     mockStreamChat.mockReset()
   })
 
   it('está cerrado por defecto y abre el panel al hacer clic', async () => {
-    render(<ChatWidget />)
+    renderWidget()
 
     expect(screen.queryByText('GlyphAI')).toBeNull()
 
@@ -32,7 +41,7 @@ describe('ChatWidget', () => {
       yield { type: 'done' }
     })
 
-    render(<ChatWidget />)
+    renderWidget()
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
     const input = await screen.findByLabelText('Mensaje para GlyphAI')
@@ -56,7 +65,7 @@ describe('ChatWidget', () => {
       yield { type: 'error', message: 'AI service not configured' }
     })
 
-    render(<ChatWidget />)
+    renderWidget()
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
     const input = await screen.findByLabelText('Mensaje para GlyphAI')
@@ -74,7 +83,7 @@ describe('ChatWidget', () => {
       yield { type: 'error', message: 'En pausa', code: 'glyphai_paused' }
     })
 
-    render(<ChatWidget />)
+    renderWidget()
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
     const input = await screen.findByLabelText('Mensaje para GlyphAI')
     fireEvent.change(input, { target: { value: 'hola' } })
@@ -85,7 +94,7 @@ describe('ChatWidget', () => {
   })
 
   it('no envía mensajes vacíos', async () => {
-    render(<ChatWidget />)
+    renderWidget()
     fireEvent.click(screen.getByRole('button', { name: 'Abrir chat GlyphAI' }))
 
     const sendButton = await screen.findByRole('button', { name: 'Enviar mensaje' })

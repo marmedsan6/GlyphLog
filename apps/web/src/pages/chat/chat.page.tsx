@@ -106,7 +106,8 @@ export function ChatPage() {
   const showWelcome = chat.messages.length === 0 && !chat.error
 
   return (
-    <div className="flex h-[calc(100vh-8rem)] overflow-hidden rounded-xl border border-border bg-card">
+    // En móvil descuenta también la barra inferior, que si no tapa el campo de texto.
+    <div className="flex h-[calc(100dvh-10.25rem-env(safe-area-inset-bottom))] overflow-hidden rounded-xl border border-border bg-card lg:h-[calc(100vh-8rem)]">
       {/* Escritorio: columna fija con el historial de conversaciones */}
       <ConversationSidebar
         conversations={conversationsData?.conversations ?? []}

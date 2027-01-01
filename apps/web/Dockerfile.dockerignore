@@ -13,3 +13,5 @@
 **/.turbo/
 **/*.pem
 **/*.key
+# La imagen se los descarga ella (scripts/fetch-voice-model.mjs)
+apps/web/public/voz/

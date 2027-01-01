@@ -1,7 +1,7 @@
 # Versión 1.1 — Ampliar el chat de GlyphAI
 
 Definido con Mario el 31/12/2026. Base revisada: `main` en `67a58ba`.
-Estado el 01/01/2027: hito 1.1.1 hecho; 1.1.3 en curso; 1.1.2, pendiente.
+Estado el 01/01/2027: hito 1.1.1 hecho; 1.1.3 hecho a falta de la prueba en móviles reales; 1.1.2, pendiente.
 El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 ## Decisiones de Mario
@@ -59,7 +59,7 @@ No depende de los otros dos, así que se puede adelantar. Código y modelos: [dk
 
 - Se ejecuta en el navegador (WebAssembly): el audio no sale del dispositivo y transcribir no cuesta dinero.
 - Descarga única de unos 35 MB (modelo en-es-it-pt, detector de voz y motor). Avisar antes y guardarla en el dispositivo.
-- Pasar como contexto títulos de la colección y populares, con peso alto (probado: 10).
+- Pasar como contexto títulos de la colección y populares, con peso 6. El 10 previsto cambiaba palabras corrientes (ADR-041).
 - `nginx`: permitir `microphone=(self)` y `'wasm-unsafe-eval'` en la CSP. Servir los ficheros desde GlyphLog.
 - Actualizar la página de privacidad. Fijar la versión: el proyecto se publicó hace unos días.
 
@@ -75,6 +75,13 @@ TinyASR `c2e03f2`, versión WebAssembly en Node, un hilo, Ryzen 5 6600H, 5 frase
 - Con peso 10: salen «Frieren», «Jujutsu Kaisen» (pegado a la palabra siguiente) y «chainsawman»; siguen mal
   «Shingeki no Kyojin» y «Kimetsu no Yaiba».
 - Límite de la prueba: voz sintética que pronuncia el japonés a la española. No se probó en móvil ni en navegador.
+
+### Prueba del 01/01/2027
+
+- Chrome con pantalla de móvil, procesador cuatro veces más lento, micrófono simulado y la configuración de nginx de
+  producción: descarga única, frase de 4 s sin errores y el texto sale en 0,1 s al parar.
+- Después de recargar se puede grabar sin volver a descargar.
+- Falta un Android y un iPhone reales con la voz de Mario.
 
 ## Riesgo abierto
 

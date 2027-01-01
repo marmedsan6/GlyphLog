@@ -1916,3 +1916,30 @@ preguntó. La caché se pierde al reiniciar la API. La pantalla hace una petici�
 
 **Alternativas.** Guardar las tarjetas en el mensaje (se quedan viejas y la marca «En tu lista»
 mentiría) y que el modelo escriba los títulos (más caro y sin garantía de que existan).
+
+## ADR-041
+
+### Notas de voz con TinyASR en el navegador
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** Dictar en el chat sin pagar por transcribir ni enviar la voz a un tercero.
+
+**Decisión.** TinyASR en WebAssembly, fijado al commit `c2e03f2` con su suma SHA-256. El modelo
+en-es-it-pt, el detector de voz de Silero y el motor pesan 35 MB: la imagen de la web los descarga al
+compilar y los sirve en `/voz/c2e03f2/`; el navegador los baja una vez, con permiso de la persona, a
+una caché propia que el service worker no toca. Un AudioWorklet pasa el micrófono a 16 kHz y un
+worker transcribe mientras se graba. El texto cae en el campo del chat para corregirlo.
+
+Al motor se le dan títulos probables (los últimos tocados y los de la temporada) con peso 6. El plan
+proponía 10, pero con 22 frases sintéticas cambiaba palabras corrientes («Quiero saber» → «Elden
+saber»); por debajo de 6 no hacía nada. Los títulos japoneses siguen saliendo regular. El chat suele
+reconocerlos igual: «Chinsauman» lo entendió como Chainsaw Man.
+
+**Contrapartida.** La CSP admite `'wasm-unsafe-eval'` (compilar WebAssembly, no `eval`) y el micrófono
+se permite al propio sitio. Compilar la imagen depende de GitHub. iOS puede borrar la caché si no se
+usa la web, y habría que descargar otra vez. Sin SIMD, AudioWorklet o DecompressionStream no aparece
+el botón.
+
+**Alternativas.** La API de voz del navegador (en Chrome manda el audio a Google), Whisper en WASM (más
+pesado) y transcribir en el servidor (cuesta CPU o dinero, y el audio sale del dispositivo).

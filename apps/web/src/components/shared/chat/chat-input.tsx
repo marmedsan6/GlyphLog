@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Plus, Send, Sparkles, Youtube } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Mic, Plus, Send, Sparkles, Youtube } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -20,8 +20,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { toast } from '@/hooks/use-toast'
+import { useVoiceNote } from '@/hooks/useVoiceNote'
 import { cn } from '@/lib/utils'
 import type { EntryType } from '@/types'
+import { voiceIsSupported } from '@/voice/support'
+import { VoiceDownloadDialog, VoiceRecorder } from './voice-note'
 
 interface ChatInputProps {
   value: string
@@ -53,6 +57,8 @@ const MAX_CHANNELS = 5
  * Incluye un botón "+" que abre un desplegable con funciones:
  * - Recomendaciones (elige tipo).
  * - Descubrimiento YouTube (pega URLs de canales).
+ * Con el input vacío, el botón de enviar es el micrófono: la nota de voz se convierte en texto
+ * que se puede corregir antes de enviarlo.
  * Deshabilitado mientras GlyphAI está generando.
  */
 export function ChatInput({
@@ -67,6 +73,16 @@ export function ChatInput({
 }: ChatInputProps) {
   const [youtubeUrls, setYoutubeUrls] = useState('')
   const [youtubeOpen, setYoutubeOpen] = useState(false)
+  const [canRecord] = useState(voiceIsSupported)
+  const textarea = useRef<HTMLTextAreaElement>(null)
+  const voice = useVoiceNote({
+    onText: (text) => {
+      onChange(text)
+      // El campo vuelve a montarse después de este cambio.
+      requestAnimationFrame(() => textarea.current?.focus())
+    },
+    onProblem: (title) => toast({ title, variant: 'destructive' }),
+  })
 
   // Radix Dialog (react-remove-scroll) no siempre limpia pointer-events del
   // <body> cuando el Dialog cierra durante un render batched (p. ej. cierre
@@ -77,6 +93,15 @@ export function ChatInput({
       document.body.style.pointerEvents = ''
     }
   }, [youtubeOpen])
+
+  // Crece con el texto hasta `max-h-32`: lo dictado se tiene que poder leer entero.
+  useLayoutEffect(() => {
+    const field = textarea.current
+    if (!field) return
+    field.style.height = 'auto'
+    const borders = field.offsetHeight - field.clientHeight
+    field.style.height = `${field.scrollHeight + borders}px`
+  }, [value, voice.status])
 
   function handleKeyDown(event: React.KeyboardEvent<HTMLTextAreaElement>): void {
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -105,6 +130,22 @@ export function ChatInput({
   }
 
   const hasFunctions = onGenerateRecommendations || onGenerateYoutube
+
+  if (
+    voice.status === 'starting' ||
+    voice.status === 'recording' ||
+    voice.status === 'transcribing'
+  ) {
+    return (
+      <VoiceRecorder
+        status={voice.status}
+        seconds={voice.seconds}
+        onCancel={voice.cancel}
+        onFinish={voice.finish}
+        className={className}
+      />
+    )
+  }
 
   return (
     <div className={cn('flex items-end gap-2', className)}>
@@ -190,7 +231,16 @@ export function ChatInput({
         </DialogContent>
       </Dialog>
 
+      <VoiceDownloadDialog
+        status={voice.status}
+        progress={voice.progress}
+        onDownload={() => void voice.acceptDownload()}
+        onRecord={() => void voice.record()}
+        onClose={voice.closeDownload}
+      />
+
       <Textarea
+        ref={textarea}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={handleKeyDown}
@@ -200,15 +250,27 @@ export function ChatInput({
         className="max-h-32 min-h-9 resize-none"
         aria-label="Mensaje para GlyphAI"
       />
-      <Button
-        onClick={onSend}
-        disabled={disabled || !value.trim()}
-        size="icon"
-        className="h-11 w-11 shrink-0"
-        aria-label="Enviar mensaje"
-      >
-        <Send className="h-4 w-4" />
-      </Button>
+      {canRecord && !value.trim() ? (
+        <Button
+          onClick={() => void voice.start()}
+          disabled={disabled}
+          size="icon"
+          className="h-11 w-11 shrink-0"
+          aria-label="Grabar nota de voz"
+        >
+          <Mic className="h-4 w-4" />
+        </Button>
+      ) : (
+        <Button
+          onClick={onSend}
+          disabled={disabled || !value.trim()}
+          size="icon"
+          className="h-11 w-11 shrink-0"
+          aria-label="Enviar mensaje"
+        >
+          <Send className="h-4 w-4" />
+        </Button>
+      )}
     </div>
   )
 }

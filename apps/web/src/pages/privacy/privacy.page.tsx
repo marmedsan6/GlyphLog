@@ -7,7 +7,7 @@ const LINK = 'text-foreground underline hover:no-underline'
 // o cuánto dura, cambia también esta página y su fecha.
 export function PrivacyPage() {
   return (
-    <LegalPage title="Privacidad de GlyphLog" updated="31 de diciembre de 2026">
+    <LegalPage title="Privacidad de GlyphLog" updated="1 de enero de 2027">
       <p>
         Esta página explica qué datos trata GlyphLog en la web, en la extensión GlyphLog Companion y
         cuando conectas un asistente de IA o la línea de comandos. GlyphLog es gratuito, no tiene
@@ -112,6 +112,10 @@ export function PrivacyPage() {
             No enviamos tu correo ni tu contraseña, salvo que los escribas tú en esos textos.
           </li>
         </ul>
+        <p>
+          Las notas de voz del chat se convierten en texto en tu dispositivo. El audio no sale de él
+          ni se guarda; solo recibimos el texto si lo envías.
+        </p>
         <h3>Servicios que tú eliges usar</h3>
         <ul>
           <li>
@@ -194,6 +198,10 @@ export function PrivacyPage() {
             al cerrar sesión. Si caduca, a los 7 o 30 días según el dato, deja de usarse.
           </li>
           <li>Los archivos de la aplicación, para que abra sin conexión. No llevan datos tuyos.</li>
+          <li>
+            El reconocimiento de voz, unos 35 MB, si aceptas descargarlo para las notas de voz.
+            Tampoco lleva datos tuyos y se queda hasta que borres los datos del sitio.
+          </li>
         </ul>
       </LegalSection>
 
