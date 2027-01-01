@@ -7,8 +7,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::{
-    collection::EntryCreate,
-    entry_repository::{EntryStatus, EntryType},
+    collection::{EntryCreate, parse_external_id},
+    entry_repository::{EntryStatus, EntryType, ExternalRef, ExternalSource},
     progress::{ProgressUnit, parse_number_string},
 };
 
@@ -121,6 +121,8 @@ pub(crate) struct ParsedEntry {
     pub(crate) notes: Option<String>,
     #[schema(minimum = 0, maximum = 1)]
     pub(crate) confidence: f64,
+    /// Id de AniList, si se sabe qué obra es. Solo en anime y manga.
+    pub(crate) anilist_id: Option<String>,
 }
 
 impl ParsedEntry {
@@ -171,6 +173,13 @@ impl ParsedEntry {
         )
         .flatten();
         let confidence = collect(required(fields, "confidence", confidence), &mut errors);
+        let anilist_id = collect(
+            optional(fields, "anilist_id", |value| {
+                parse_external_id(string(value)?)
+            }),
+            &mut errors,
+        )
+        .flatten();
         if let (true, Some(title), Some(entry_type), Some(status), Some(confidence)) =
             (errors.is_empty(), title, entry_type, status, confidence)
         {
@@ -184,9 +193,18 @@ impl ParsedEntry {
                 year,
                 notes,
                 confidence,
+                anilist_id,
             });
         }
         Err(errors.join("; "))
+    }
+
+    pub(crate) fn external_ref(&self) -> Option<ExternalRef> {
+        let id = self.anilist_id.clone()?;
+        matches!(self.r#type, EntryType::Anime | EntryType::Manga).then_some(ExternalRef {
+            source: ExternalSource::AniList,
+            id,
+        })
     }
 
     pub(crate) fn to_entry_create(&self) -> Result<EntryCreate, String> {
@@ -282,7 +300,7 @@ impl ParsedEntry {
             progress_total,
             current_progress,
             season: None,
-            external_ref: None,
+            external_ref: self.external_ref(),
         })
     }
 }

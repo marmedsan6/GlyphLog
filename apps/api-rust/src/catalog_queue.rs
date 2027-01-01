@@ -31,6 +31,8 @@ pub(crate) struct Job {
     pub(crate) kind: EntryType,
     pub(crate) stored: StoredCatalogFields,
     pub(crate) origin: Origin,
+    /// La obra que es, si la importación ya la consultó en AniList.
+    pub(crate) anilist_id: Option<String>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -118,6 +120,13 @@ async fn drain(pool: PgPool, catalog: Arc<ExternalSearchService>, user_id: Uuid)
             return;
         };
         let include_cover = job.origin == Origin::Import;
+        let id = job.anilist_id.as_deref();
+        if let Some(work) = id.and_then(|id| catalog.known_work(job.kind, id)) {
+            if let Some(update) = work.into_update(job.kind, include_cover, job.stored) {
+                apply(&pool, &catalog, user_id, &job, update).await;
+            }
+            continue;
+        }
         match catalog
             .background_enrichment(&job.title, job.kind, include_cover, job.stored)
             .await
@@ -178,6 +187,7 @@ mod tests {
                 kind: EntryType::Anime,
                 stored: StoredCatalogFields::default(),
                 origin: Origin::Import,
+                anilist_id: None,
             })
             .collect()
     }

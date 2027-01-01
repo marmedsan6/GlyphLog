@@ -123,6 +123,7 @@ pub(crate) async fn create_entry(
             kind: entry.r#type,
             stored,
             origin: Origin::Creation,
+            anilist_id: None,
         };
         // El alta ya está confirmada y la búsqueda no retiene una conexión del pool. Pasado el
         // límite de la cuenta, espera su turno en la cola en vez de ir directa al catálogo.

@@ -24,10 +24,14 @@ describe('executeImport', () => {
   })
 
   it('si falla una tanda posterior cuenta lo guardado, y si falla la primera falla todo', async () => {
-    mockPost.mockResolvedValueOnce(saved(500)).mockRejectedValueOnce(new Error('sin conexión'))
+    mockPost
+      .mockResolvedValueOnce({
+        data: { created: 500, skipped: 0, errors: [{ title: 'Otra', error: 'otro motivo' }] },
+      })
+      .mockRejectedValueOnce(new Error('sin conexión'))
     const result = await executeImport({ entries })
     expect(result.created).toBe(500)
-    expect(result.errors).toHaveLength(600)
+    expect(result.errors).toHaveLength(601)
     expect(result.errors[0].title).toBe('Obra 500')
     expect(mockPost).toHaveBeenCalledTimes(2)
 

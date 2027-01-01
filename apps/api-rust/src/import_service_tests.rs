@@ -509,3 +509,81 @@ async fn completing_an_import_does_not_overwrite_what_changed_meanwhile() {
         ]
     );
 }
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_known_work_is_recognised_by_its_id_and_completed_without_searching_it() {
+    let searches = Arc::new(Mutex::new(0));
+    let counted = searches.clone();
+    let app = Router::new().route(
+        "/",
+        post(move |Json(body): Json<Value>| {
+            let counted = counted.clone();
+            async move {
+                if body["variables"]["ids"].is_null() {
+                    *counted.lock().unwrap() += 1;
+                }
+                let work = |id: i64, year: i64| {
+                    json!({"id": id, "idMal": id, "title": {"english": "Attack on Titan"},
+                           "seasonYear": year, "episodes": 25, "genres": ["Action"],
+                           "coverImage": {"large": format!("https://img.test/{id}.jpg")}})
+                };
+                Json(json!({"data": {"Page": {"media": [work(16498, 2013), work(7, 2013)]}}}))
+            }
+        }),
+    );
+    let catalog = Arc::new(ExternalSearchService::new(CatalogSettings {
+        anilist_url: serve(app).await,
+        ..CatalogSettings::default()
+    }));
+    let db = database().await;
+    let user = new_user(&db).await;
+    // La tenía con el título japonés; otra obra distinta comparte título y año.
+    sqlx::query(
+        "INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
+         VALUES ($1, $2, 'Shingeki no Kyojin', 'anime', 'watching', 'anilist', '16498')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user)
+    .execute(&db)
+    .await
+    .unwrap();
+    let row = |id: i64| {
+        format!(
+            "<anime><series_animedb_id>{id}</series_animedb_id><series_title>A</series_title>
+             <my_status>Watching</my_status></anime>"
+        )
+    };
+    let content = format!("<myanimelist>{}{}</myanimelist>", row(16498), row(7));
+    let file = crate::import_file::read(&content).unwrap().unwrap();
+
+    let parsed = parse_file(&db, &catalog, user, file).await.unwrap();
+    assert_eq!(
+        parsed.warnings,
+        ["1 entradas ya existen en tu colección y serán omitidas"]
+    );
+    // Como lo devuelve la web.
+    let body = json!({"entries": serde_json::to_value(&parsed.entries).unwrap()});
+    let entries = execute_request(body).unwrap();
+    let (response, completion) = execute(&db, catalog, user, entries).await;
+    completion.await.unwrap();
+
+    assert_eq!((response.created, response.skipped), (1, 1));
+    let saved: (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT title, cover_image, external_id FROM entries
+         WHERE user_id = $1 AND external_id = '7'",
+    )
+    .bind(user)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        saved,
+        (
+            "Attack on Titan".into(),
+            Some("https://img.test/7.jpg".into()),
+            Some("7".into())
+        )
+    );
+    assert_eq!(*searches.lock().unwrap(), 0, "no se busca por el título");
+}

@@ -135,7 +135,7 @@ impl ExternalSearchService {
                 settings.igdb_client_secret,
             ),
             search_cache: TtlCache::new(1000, HOUR),
-            works: TtlCache::new(5000, HOUR),
+            works: TtlCache::new(10_000, HOUR),
             failures: TtlCache::new(1000, MINUTE),
             searches: SingleFlight::default(),
             playtime_cache: TtlCache::new(500, HOUR),
@@ -309,26 +309,25 @@ impl ExternalSearchService {
         self.anilist.release(&client, kind, id).await
     }
 
-    /// Hasta 50 obras de AniList por su id, o por el de MyAnimeList, y si la respuesta está
-    /// completa. Sin `ask` solo mira lo que ya se ha pedido antes.
+    /// Hasta 50 obras de AniList por su id, o por el de MyAnimeList, y los ids a los que no ha
+    /// contestado. Sin `ask` solo mira lo que ya se ha pedido antes.
     pub(crate) async fn anilist_works(
         &self,
         kind: EntryType,
         ids: &[i64],
         mal: bool,
         ask: bool,
-    ) -> (Vec<(i64, SearchResult)>, bool) {
-        let key = |id: i64| format!("{}::{mal}::{id}", kind.as_str());
+    ) -> (Vec<(i64, SearchResult)>, Vec<i64>) {
         let mut works = Vec::new();
         let mut missing = Vec::new();
         for &id in ids {
-            match self.works.get(&key(id)) {
+            match self.works.get(&work_key(kind, mal, &id.to_string())) {
                 Some(work) => works.extend(work.map(|work| (id, work))),
                 None => missing.push(id),
             }
         }
         if missing.is_empty() {
-            return (works, true);
+            return (works, missing);
         }
         let client = http_client(redirect::Policy::none()).filter(|_| ask);
         let found = match client {
@@ -336,15 +335,27 @@ impl ExternalSearchService {
             None => None,
         };
         let Some(found) = found else {
-            return (works, false);
+            return (works, missing);
         };
         let mut found: HashMap<_, _> = found.into_iter().collect();
         for id in missing {
             let work = found.remove(&id);
-            self.works.insert(key(id), work.clone());
+            if let Some(work) = work.as_ref().filter(|_| mal)
+                && let Some(id) = &work.external_id
+            {
+                self.works
+                    .insert(work_key(kind, false, id), Some(work.clone()));
+            }
+            self.works
+                .insert(work_key(kind, mal, &id.to_string()), work.clone());
             works.extend(work.map(|work| (id, work)));
         }
-        (works, true)
+        (works, Vec::new())
+    }
+
+    /// Obra de AniList que ya se pidió por id en la última hora.
+    pub(crate) fn known_work(&self, kind: EntryType, id: &str) -> Option<SearchResult> {
+        self.works.get(&work_key(kind, false, id)).flatten()
     }
 
     pub(crate) fn has_simkl(&self) -> bool {
@@ -426,33 +437,7 @@ impl ExternalSearchService {
         stored: StoredCatalogFields,
     ) -> Option<EntryUpdate> {
         let result = self.exact_match(title, kind, stored.year).await?;
-        let external_ref = result.external_ref();
-        let mut fields = Map::new();
-        if !result.genres.is_empty() {
-            fields.insert("genres".into(), Value::from(result.genres));
-        }
-        if include_cover && let Some(cover) = result.cover_image.filter(|url| !url.is_empty()) {
-            fields.insert("cover_image".into(), Value::from(cover));
-        }
-        if let Some(season) = result.season {
-            fields.insert("season".into(), Value::from(season.as_str()));
-        }
-        let mut update = EntryUpdate::parse(Value::Object(fields)).ok()?;
-        if let (Some(status), Some(id)) = (result.release_status, result.external_id) {
-            update.release = Some(ReleaseLookup {
-                kind,
-                id,
-                status: Some(status),
-            });
-        }
-        update.external_ref = external_ref.map(Some);
-        update.keep_unknown_catalog_fields(kind, stored.season, stored.external_ref);
-        let changes_something = update.genres.is_some()
-            || update.cover_image.is_some()
-            || update.season.is_some()
-            || update.external_ref.is_some()
-            || update.release.is_some();
-        changes_something.then_some(update)
+        result.into_update(kind, include_cover, stored)
     }
 
     /// `enrichment` en serie y espaciado, para completar muchas entradas sin prisa. El
@@ -505,6 +490,49 @@ impl ExternalSearchService {
         }
         let found = matches.next();
         found.filter(|_| matches.next().is_none())
+    }
+}
+
+fn work_key(kind: EntryType, mal: bool, id: &str) -> String {
+    let source = if mal { "mal" } else { "anilist" };
+    format!("{}::{source}::{id}", kind.as_str())
+}
+
+impl SearchResult {
+    /// Lo que esta obra aporta a una entrada, sin pisar lo que ya tiene.
+    pub(crate) fn into_update(
+        self,
+        kind: EntryType,
+        include_cover: bool,
+        stored: StoredCatalogFields,
+    ) -> Option<EntryUpdate> {
+        let external_ref = self.external_ref();
+        let mut fields = Map::new();
+        if !self.genres.is_empty() {
+            fields.insert("genres".into(), Value::from(self.genres));
+        }
+        if include_cover && let Some(cover) = self.cover_image.filter(|url| !url.is_empty()) {
+            fields.insert("cover_image".into(), Value::from(cover));
+        }
+        if let Some(season) = self.season {
+            fields.insert("season".into(), Value::from(season.as_str()));
+        }
+        let mut update = EntryUpdate::parse(Value::Object(fields)).ok()?;
+        if let (Some(status), Some(id)) = (self.release_status, self.external_id) {
+            update.release = Some(ReleaseLookup {
+                kind,
+                id,
+                status: Some(status),
+            });
+        }
+        update.external_ref = external_ref.map(Some);
+        update.keep_unknown_catalog_fields(kind, stored.season, stored.external_ref);
+        let changes_something = update.genres.is_some()
+            || update.cover_image.is_some()
+            || update.season.is_some()
+            || update.external_ref.is_some()
+            || update.release.is_some();
+        changes_something.then_some(update)
     }
 }
 

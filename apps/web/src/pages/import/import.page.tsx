@@ -15,7 +15,7 @@ import { useExecuteImport } from '@/hooks/useExecuteImport'
 import { useToast } from '@/hooks/use-toast'
 import { GlyphAiError } from '@/components/shared/glyphai-error'
 import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
-import { readImportFile } from '@/utils/import-file'
+import { keepOnlyList, readImportFile } from '@/utils/import-file'
 import { ImportPreview } from './import-preview'
 import type { ImportSource, ParsedEntry } from '@/services/import.service'
 import { ArrowLeft, FileText, Upload } from 'lucide-react'
@@ -51,8 +51,20 @@ export function ImportPage() {
       return
     }
 
+    let list: string
+    try {
+      list = keepOnlyList(content)
+    } catch (error) {
+      toast({
+        variant: 'destructive',
+        title: 'No se pudo leer la lista',
+        description: error instanceof Error ? error.message : 'Error inesperado al leer la lista',
+      })
+      return
+    }
+
     parse(
-      { source, content },
+      { source, content: list },
       {
         onSuccess: (data) => {
           setParsedEntries(data.entries)

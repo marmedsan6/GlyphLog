@@ -2077,7 +2077,8 @@ tiene formato fijo: texto libre, Steam y listas copiadas de una web.
 `import_file::read` → `ListFile::resolve` (AniList) → vista previa → la web guarda en tandas de 500.
 
 **Contrapartida.** Hay que mantener dos formatos ajenos. Una lista larga puede agotar durante un minuto el
-límite de AniList, que es de toda la aplicación.
+límite de AniList, que es de toda la aplicación. Si AniList está caído no se puede importar ninguna obra con
+id, tampoco las de MyAnimeList, aunque traigan título: entrarían con otro nombre y se duplicarían después.
 
 **Alternativas.** Mejorar el prompt (el modelo no puede saber el título de un id) y leer los ficheros en el
 navegador (habría que repetir allí la validación y el acceso a AniList).

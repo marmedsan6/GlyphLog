@@ -19,7 +19,8 @@ use crate::{
     entry_repository::{self, EntryType},
     error::ApiError,
     external_search::{ExternalSearchService, StoredCatalogFields},
-    import_db_error, import_file,
+    import_db_error,
+    import_file::ListFile,
     import_input::{ParseRequest, ParsedEntry, Source, python_trim},
     llm::{JsonLlm, LlmError},
 };
@@ -55,21 +56,16 @@ struct ImportError {
     error: String,
 }
 
-/// Las exportaciones oficiales se leen directamente, sin modelo ni cupo de IA. `None` si el
-/// contenido no es una de ellas.
+/// Las exportaciones oficiales no pasan por el modelo ni gastan cupo de IA.
 pub(crate) async fn parse_file(
     pool: &PgPool,
     catalog: &ExternalSearchService,
     user_id: Uuid,
-    request: &ParseRequest,
-) -> Result<Option<ParseResponse>, ApiError> {
-    let deadline = Instant::now() + PARSE_DEADLINE;
-    let Some(file) = import_file::read(&request.content)? else {
-        return Ok(None);
-    };
-    let (entries, mut warnings) = file.resolve(catalog, deadline).await;
+    file: ListFile,
+) -> Result<ParseResponse, ApiError> {
+    let (entries, mut warnings) = file.resolve(catalog, Instant::now() + PARSE_DEADLINE).await;
     warnings.extend(duplicates(pool, user_id, &entries).await?);
-    Ok(Some(ParseResponse { entries, warnings }))
+    Ok(ParseResponse { entries, warnings })
 }
 
 pub(crate) async fn parse(
@@ -121,7 +117,11 @@ async fn parse_within(
             Ok(serde_json::Value::Array(items)) => {
                 for item in &items {
                     match ParsedEntry::parse(item) {
-                        Ok(entry) => entries.push(entry),
+                        // El id de una obra no se le pide al modelo: si lo da, se lo inventa.
+                        Ok(entry) => entries.push(ParsedEntry {
+                            anilist_id: None,
+                            ..entry
+                        }),
                         Err(error) => {
                             unreadable += 1;
                             eprintln!("Entrada descartada en la importación: {error:?}");
@@ -175,21 +175,35 @@ async fn duplicates(
     user_id: Uuid,
     entries: &[ParsedEntry],
 ) -> Result<Option<String>, ApiError> {
-    let mut own: HashMap<(String, EntryType), Vec<usize>> = HashMap::new();
+    let mut by_title: HashMap<(String, EntryType), Vec<usize>> = HashMap::new();
+    let mut by_id: HashMap<(&str, EntryType), Vec<usize>> = HashMap::new();
     for (index, entry) in entries.iter().enumerate() {
         let title = python_trim(&entry.title).to_lowercase();
-        own.entry((title, entry.r#type)).or_default().push(index);
+        by_title
+            .entry((title, entry.r#type))
+            .or_default()
+            .push(index);
+        if let Some(id) = &entry.anilist_id {
+            by_id.entry((id, entry.r#type)).or_default().push(index);
+        }
     }
     let mut found = vec![false; entries.len()];
     let mut titles = entry_repository::import_titles(pool, user_id);
-    while let Some((title, kind, year)) = titles.try_next().await.map_err(|error| {
+    while let Some((title, kind, year, id)) = titles.try_next().await.map_err(|error| {
         let _ = ApiError::from(error);
         ApiError::ImportParseFailed
     })? {
+        // Mismas reglas que `import_exists`.
+        if let Some(id) = &id {
+            for &index in by_id.get(&(id.as_str(), kind)).into_iter().flatten() {
+                found[index] = true;
+            }
+        }
         let key = (python_trim(&title).to_lowercase(), kind);
-        for &index in own.get(&key).into_iter().flatten() {
-            let own_year = entries[index].year;
-            found[index] |= year.is_none() || own_year.is_none() || year == own_year;
+        for &index in by_title.get(&key).into_iter().flatten() {
+            let own = &entries[index];
+            found[index] |= (id.is_none() || own.anilist_id.is_none())
+                && (year.is_none() || own.year.is_none() || year == own.year);
         }
     }
     let count = found.into_iter().filter(|found| *found).count();
@@ -255,8 +269,11 @@ async fn import_entry(
     let checked = async {
         let mut tx = pool.begin().await?;
         let (kind, year) = (entry.r#type, entry.year);
+        let external = entry.external_ref();
+        let external = external.as_ref();
         let exists =
-            entry_repository::import_exists(&mut tx, user_id, &normalized, kind, year).await?;
+            entry_repository::import_exists(&mut tx, user_id, &normalized, kind, year, external)
+                .await?;
         Ok((tx, exists))
     };
     let (mut tx, exists) = checked.await.map_err(|error| {
@@ -295,8 +312,10 @@ async fn import_entry(
         kind: data.entry_type,
         stored: StoredCatalogFields {
             year: data.year,
+            external_ref: data.external_ref.is_some(),
             ..StoredCatalogFields::default()
         },
+        anilist_id: data.external_ref.map(|external| external.id),
         origin: Origin::Import,
     }))
 }

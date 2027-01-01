@@ -26,8 +26,19 @@ describe('readImportFile', () => {
     expect(JSON.parse(content)).toEqual({ user: { score_type: 2 }, lists: [row] })
   })
 
-  it('deja igual lo que no es de AniList o está dañado', async () => {
-    for (const text of ['<myanimelist></myanimelist>', '{"lists":[{"series_id":1', '[1, 2]']) {
+  it('una lista vacía de AniList tampoco saca los datos de la cuenta', async () => {
+    const download = '{"user":{"email":"persona@example.com"},"lists":[],"messages":["privado"]}'
+    expect(await readImportFile(makeFile(download, 'gdpr_data.json'))).toBe('{"user":{},"lists":[]}')
+  })
+
+  it('no envía un JSON que no se puede leer: no se sabe qué lleva dentro', async () => {
+    const cut = '{"user":{"email":"persona@example.com"},"lists":[{"series_id":1'
+    await expect(readImportFile(makeFile(cut, 'gdpr_data.json'))).rejects.toThrow('dañado')
+  })
+
+  it('deja igual lo que no es de AniList', async () => {
+    const others = ['<myanimelist></myanimelist>', '[1, 2]', '{"lists":[{"title":"Akira"}]}']
+    for (const text of others) {
       expect(await readImportFile(makeFile(text, 'lista.json'))).toBe(text)
     }
   })

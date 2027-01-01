@@ -18,6 +18,7 @@ export interface ParsedEntry {
   year: number | null
   notes: string | null
   confidence: number
+  anilist_id?: string | null
 }
 
 export interface ImportParseRequest {
@@ -79,7 +80,8 @@ export async function executeImport({
       if (start === 0) throw error
       const reason = getApiErrorMessage(error)
       const missing = entries.slice(start)
-      total.errors.push(...missing.map(({ title }) => ({ title, error: reason })))
+      // Delante: el aviso enseña el primer motivo, y este es el que explica el corte.
+      total.errors.unshift(...missing.map(({ title }) => ({ title, error: reason })))
       break
     }
   }

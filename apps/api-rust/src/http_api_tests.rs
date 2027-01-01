@@ -1056,4 +1056,11 @@ async fn an_official_export_is_read_without_spending_ai_quota() {
         .await
         .unwrap();
     assert_eq!(used, 0);
+    // Sin cupo de IA lo frena su propio límite: cada fichero consulta a AniList.
+    let mut last = StatusCode::OK;
+    for _ in 0..5 {
+        let request = api.request(Method::POST, "/api/v1/import/parse", &user.token);
+        last = request.json(&body).send().await.unwrap().status();
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }

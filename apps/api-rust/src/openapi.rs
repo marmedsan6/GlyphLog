@@ -169,6 +169,7 @@ struct ParsedEntryInput {
     notes: Option<String>,
     #[schema(minimum = 0, maximum = 1)]
     confidence: f64,
+    anilist_id: Option<String>,
 }
 
 #[derive(ToSchema)]

@@ -1720,6 +1720,7 @@ export interface components {
             pairing_code: string;
         };
         ParsedEntryInput: {
+            anilist_id?: string | null;
             /** Format: double */
             confidence: number;
             current_progress?: null | components["schemas"]["DecimalInput"];
@@ -1734,6 +1735,8 @@ export interface components {
             year?: number | null;
         };
         ParsedEntryOutput: {
+            /** @description Id de AniList, si se sabe qué obra es. Solo en anime y manga. */
+            anilist_id?: string | null;
             /** Format: double */
             confidence: number;
             current_progress: string | null;

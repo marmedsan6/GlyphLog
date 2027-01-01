@@ -61,7 +61,7 @@ use crate::{
     feedback_service::{self, Inbox},
     glyphai_input,
     glyphai_proposals::{self, Proposal},
-    glyphai_service, home_service,
+    glyphai_service, home_service, import_file,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
     listing_service::{self, ListingPage, ListingQuery},
@@ -93,6 +93,7 @@ struct AppState {
     /// Por usuario: cada búsqueda gasta las cuotas de catálogo que comparten todos.
     catalog_limit: Arc<rate_limit::RateLimiter>,
     import_limit: Arc<rate_limit::RateLimiter>,
+    import_file_limit: Arc<rate_limit::RateLimiter>,
     /// Por usuario y tipo: decodificar y guardar imágenes cuesta memoria y disco.
     upload_limit: Arc<rate_limit::RateLimiter>,
     pool: PgPool,
@@ -161,6 +162,8 @@ fn router_with_discover(
             simkl: Simkl::from_env(catalog.clone()).map(Arc::new),
             simkl_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             catalog_limit: Arc::new(rate_limit::RateLimiter::new("30/minute", "30/minute")),
+            // Cada fichero puede gastar todo el límite de AniList, que es de la aplicación.
+            import_file_limit: Arc::new(rate_limit::RateLimiter::new("5/minute", "5/minute")),
             // La web envía la lista en tandas de 500: con diez cabe una colección entera.
             import_limit: Arc::new(rate_limit::RateLimiter::new("10/minute", "10/minute")),
             upload_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
@@ -1614,9 +1617,14 @@ async fn import_parse(
     let user_id = web_user(&state, &headers).await?;
     let request = ParseRequest::parse(strict_json(&headers, &body)?).map_err(ApiError::Invalid)?;
     drop((body, permit));
-    let read = import_service::parse_file(&state.pool, &state.catalog, user_id, &request);
-    if let Some(response) = read.await? {
-        return Ok(Json(response));
+    if let Some(file) = import_file::read(&request.content)? {
+        drop(request);
+        state
+            .import_file_limit
+            .check_user(rate_limit::Route::ImportExecute, user_id)?;
+        return import_service::parse_file(&state.pool, &state.catalog, user_id, file)
+            .await
+            .map(Json);
     }
     ai_quota::check_budget(&state.pool, user_id).await?;
     let llm = completion_client(&state).await?;

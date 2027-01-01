@@ -27,23 +27,25 @@ async function decompressGz(blob: Blob): Promise<string> {
 }
 
 /**
- * De la descarga de AniList solo sale del navegador la lista: el archivo lleva también el
- * correo, los mensajes y la actividad de la cuenta.
+ * De la descarga de AniList solo sale del navegador la lista: lleva también el correo, los
+ * mensajes y la actividad de la cuenta. Vale para el archivo y para lo que se pega a mano.
  */
-function keepOnlyList(text: string): string {
-  if (!text.includes('"series_id"')) return text
-  let data: unknown
+export function keepOnlyList(text: string): string {
+  if (!text.trimStart().startsWith('{')) return text
+  let data: { lists?: unknown; user?: { score_type?: unknown } | null }
   try {
-    data = JSON.parse(text)
+    data = JSON.parse(text) as typeof data
   } catch {
-    return text // La API explica que el archivo está dañado.
+    // Sin poder leerlo no se sabe qué lleva dentro, así que no se envía.
+    throw new Error('El JSON está dañado o incompleto. Descárgalo otra vez y súbelo entero.')
   }
-  if (typeof data !== 'object' || data === null || !('lists' in data)) return text
-  const { lists, user } = data as { lists: unknown; user?: { score_type?: unknown } | null }
+  const { lists, user } = data
   if (!Array.isArray(lists)) return text
+  const rows = lists as (Record<string, unknown> | null)[]
+  if (rows.some((row) => row?.series_id === undefined)) return text
   return JSON.stringify({
     user: { score_type: user?.score_type },
-    lists: (lists as Record<string, unknown>[]).map((row) => ({
+    lists: rows.map((row) => ({
       series_id: row?.series_id,
       series_type: row?.series_type,
       status: row?.status,

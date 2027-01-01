@@ -15,15 +15,17 @@ Tipo, estado, nota y progreso comparados con lo que dice cada fichero.
 | Kitsu, anime y manga | 11 | Ninguna | 11 de 11 |
 | AniList | 10 | 10, con títulos inventados (Frieren entraba como Jujutsu Kaisen) | 10 de 10 |
 
-El `.gz` de MyAnimeList, el JSON de AniList y el XML de Kitsu se probaron también desde el navegador.
+Todas quedan vinculadas a su obra y con portada al momento. El `.gz` de MyAnimeList, el JSON de AniList y el XML de Kitsu se probaron también desde el navegador.
 
 | Caso | Resultado |
 |---|---|
 | Importar dos veces el mismo fichero | La segunda omite todas |
 | Fichero cortado | Entran las obras enteras y se avisa |
-| JSON de AniList dañado | Se rechaza y pide descargarlo otra vez |
+| JSON de AniList dañado | Se rechaza y pide descargarlo otra vez. No sale del navegador |
 | Lista vacía | Se avisa |
-| 1.300 obras sin título | 1.182 en 6 s; las otras 118 no existen en AniList y se avisa |
+| 1.300 obras sin título | 1.182 en 6 s; las otras 118 no existen en AniList y se avisa. Si AniList corta a medias, se avisa de cuántas faltan y al repetir sigue por ahí |
+| La obra ya está en la colección con otro título | Se reconoce por su id de AniList y se omite |
+| Fichero preparado para bloquear la API (2,9 MB) | Se lee en una pasada |
 | 3.000 obras, 2,3 MB | Se leen en menos de 1 s. Se guardan en tandas de 500 |
 
 ## Lo que sigue leyendo la IA
