@@ -71,6 +71,19 @@ fn rejected(url: &str, action: &str, reason: &str) {
     );
 }
 
+/// Baja migraciones hasta dejar `version` como la última: así añadir una no cambia estas pruebas.
+async fn revert_to(db: &mut PgConnection, url: &str, version: i64) {
+    let last = "SELECT max(version) FROM _sqlx_migrations WHERE success";
+    while sqlx::query_scalar::<_, i64>(last)
+        .fetch_one(&mut *db)
+        .await
+        .unwrap()
+        > version
+    {
+        success(command(url, "--migrate-revert").output().unwrap());
+    }
+}
+
 async fn legacy(db: &mut PgConnection) {
     db.execute(BASELINE).await.unwrap();
     db.execute("CREATE TABLE alembic_version (version_num varchar(32) PRIMARY KEY)")
@@ -288,11 +301,9 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,12]);
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
-        for _ in 0..4 {
-            success(command(url, "--migrate-revert").output().unwrap());
-        }
+        revert_to(db, url, 6).await;
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
         success(command(url, "--migrate-revert").output().unwrap());
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5]);
@@ -393,9 +404,7 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
 async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
-        for _ in 0..2 {
-            success(command(url, "--migrate-revert").output().unwrap());
-        }
+        revert_to(db, url, 8).await;
         db.execute(
             "INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'dup@example.invalid');
             INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
@@ -422,9 +431,7 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
         )
         .await
         .unwrap();
-        for _ in 0..3 {
-            success(command(url, "--migrate-revert").output().unwrap());
-        }
+        revert_to(db, url, 7).await;
         rejected(url, "--migrate-revert", "Hay series o películas guardadas");
         let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM entries WHERE type = 'series'")
             .fetch_one(db)
@@ -440,7 +447,7 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
 async fn sending_series_to_simkl_starts_from_what_is_already_there() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
-        success(command(url, "--migrate-revert").output().unwrap());
+        revert_to(db, url, 9).await;
         db.execute(
             "INSERT INTO users (id, email) VALUES
                 (gen_random_uuid(), 'sends@example.invalid'), (gen_random_uuid(), 'reads@example.invalid');
@@ -465,7 +472,7 @@ async fn sending_series_to_simkl_starts_from_what_is_already_there() {
         db.execute("UPDATE simkl_connections SET activities = '{\"all\": \"a\", \"lists\": [\"shows\"]}'")
             .await
             .unwrap();
-        success(command(url, "--migrate-revert").output().unwrap());
+        revert_to(db, url, 9).await;
         let rows: Vec<String> = sqlx::query_scalar(synced).fetch_all(&mut *db).await.unwrap();
         assert!(rows.is_empty());
         let lists: i64 = sqlx::query_scalar(
@@ -475,6 +482,47 @@ async fn sending_series_to_simkl_starts_from_what_is_already_there() {
         .await
         .unwrap();
         assert_eq!(lists, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn lists_reach_the_accounts_that_already_exist_and_revert_without_losing_works() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        revert_to(db, url, 11).await;
+        db.execute(
+            "INSERT INTO users (id, email) VALUES (gen_random_uuid(), 'before@example.invalid');
+            INSERT INTO entries (id, user_id, title, type, status)
+            SELECT gen_random_uuid(), id, 'Hades', 'game', 'watching' FROM users",
+        )
+        .await
+        .unwrap();
+        let work = "SELECT (to_jsonb(e) - 'favorited_at')::text FROM entries e";
+        let before: String = sqlx::query_scalar(work).fetch_one(&mut *db).await.unwrap();
+
+        success(command(url, "--migrate").output().unwrap());
+        db.execute(
+            "UPDATE entries SET favorited_at = now();
+            INSERT INTO lists (id, user_id, name, kind)
+            SELECT gen_random_uuid(), id, 'Una', 'manual' FROM users;
+            INSERT INTO list_entries (list_id, entry_id)
+            SELECT l.id, e.id FROM lists l, entries e",
+        )
+        .await
+        .unwrap();
+        // Una lista que llena la persona no puede llevar filtros.
+        assert!(
+            db.execute("UPDATE lists SET filter_min_rating = 9")
+                .await
+                .is_err()
+        );
+
+        revert_to(db, url, 11).await;
+        let after: String = sqlx::query_scalar(work).fetch_one(&mut *db).await.unwrap();
+        assert_eq!(before, after);
+        success(command(url, "--migrate").output().unwrap());
     })
     .await;
 }

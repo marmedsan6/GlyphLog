@@ -26,6 +26,9 @@ mod details;
 #[path = "http_screen_tests.rs"]
 mod screen;
 
+#[path = "http_lists_tests.rs"]
+mod lists;
+
 #[path = "http_account_tests.rs"]
 mod account;
 
@@ -219,6 +222,7 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
     use Scope::{AnyDevice, Assistant, Web};
     let entry = format!("/api/v1/entries/{SOME_ID}");
     let conversation = format!("/api/v1/ai/conversations/{SOME_ID}");
+    let favorite = format!("/api/v1/lists/favorites/entries/{SOME_ID}");
     let route = |method, path: &str, scope| (method, path.to_owned(), scope);
     vec![
         route(Method::GET, "/api/v1/entries/", AnyDevice),
@@ -239,6 +243,15 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::POST, &format!("{entry}/progress"), AnyDevice),
         route(Method::POST, &format!("{entry}/progress/reset"), Web),
         route(Method::GET, &format!("{entry}/progress/history"), Web),
+        route(Method::GET, &format!("{entry}/lists"), Web),
+        route(Method::GET, "/api/v1/lists", Web),
+        route(Method::POST, "/api/v1/lists", Web),
+        route(Method::GET, "/api/v1/lists/preview", Web),
+        route(Method::GET, "/api/v1/lists/genres", Web),
+        route(Method::GET, "/api/v1/lists/favorites", Web),
+        route(Method::DELETE, &format!("/api/v1/lists/{SOME_ID}"), Web),
+        route(Method::PUT, &favorite, Web),
+        route(Method::DELETE, &favorite, Web),
         route(Method::GET, "/api/v1/users/me", Assistant),
         route(Method::PATCH, "/api/v1/users/me", Web),
         route(Method::DELETE, "/api/v1/users/me", Web),

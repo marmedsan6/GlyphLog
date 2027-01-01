@@ -50,6 +50,8 @@ mod import_input;
 mod import_service;
 #[cfg(test)]
 mod limits_tests;
+mod list_repository;
+mod list_service;
 mod listing_anilist;
 mod listing_service;
 mod listing_tool;

@@ -112,6 +112,15 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/entries/{entry_id}/progress/history` | Historial de progreso | JWT |
 | `GET` | `/entries/{entry_id}/details` | Ficha de la obra según los catálogos (ADR-030) | JWT |
 | `PUT` | `/entries/{entry_id}/catalog-link` | Vincular la entrada a una obra del catálogo | JWT |
+| `GET` | `/entries/{entry_id}/lists` | Las listas que llena la persona y si la entrada está en cada una (ADR-045) | JWT |
+| `GET` | `/lists` | Favoritas y las listas propias, con su total y sus primeras portadas (ADR-045) | JWT |
+| `POST` | `/lists` | Crear una lista: `manual`, o `auto` con filtros. Máximo, 50 por cuenta | JWT |
+| `GET` | `/lists/preview` | Lo que entraría ahora en una lista con esos filtros | JWT |
+| `GET` | `/lists/genres` | Géneros que hay en la colección | JWT |
+| `GET` | `/lists/{list_id}` | Una lista y una página de sus obras; `favorites` es la de Favoritas | JWT |
+| `DELETE` | `/lists/{list_id}` | Borrar una lista sin borrar sus obras; `favorites` responde 409 | JWT |
+| `PUT` | `/lists/{list_id}/entries/{entry_id}` | Añadir una entrada a Favoritas o a una lista `manual` | JWT |
+| `DELETE` | `/lists/{list_id}/entries/{entry_id}` | Quitarla; sigue en la colección | JWT |
 | `GET` | `/users/me` | Perfil del usuario | JWT o asistente |
 | `PATCH` | `/users/me` | Actualizar perfil | JWT |
 | `POST` | `/users/me/avatar` | Subir avatar | JWT |

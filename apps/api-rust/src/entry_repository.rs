@@ -210,6 +210,7 @@ pub(crate) struct Entry {
     #[schema(required)]
     pub(crate) current_progress: Option<Decimal>,
     pub(crate) has_history: bool,
+    pub(crate) is_favorite: bool,
     #[serde(serialize_with = "serialize_timestamp")]
     created_at: DateTime<Utc>,
     #[serde(serialize_with = "serialize_timestamp")]
@@ -364,6 +365,7 @@ pub(crate) struct EntryListItem {
     updated_at: DateTime<Utc>,
     #[schema(required)]
     release_status: Option<ReleaseStatus>,
+    is_favorite: bool,
     /// Temporadas de una serie del catálogo, en orden y sin especiales. `null` en los demás
     /// tipos y en una serie sin estructura conocida.
     #[serde(serialize_with = "serialize_seasons")]
@@ -439,6 +441,16 @@ pub(crate) async fn youtube_collection_titles(
     .await
 }
 
+/// Las columnas de `EntryListItem`, para la colección y para las listas.
+pub(crate) const LIST_ITEMS: &str = "SELECT id, title, type, status, rating, year, cover_image,
+        NULLIF(genres::jsonb, 'null'::jsonb) AS genres, progress_unit, progress_total,
+        current_progress, created_at, updated_at, release_status::text,
+        favorited_at IS NOT NULL AS is_favorite,
+        (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
+         WHERE entries.type = 'series' AND entries.external_source = 'trakt'
+         AND w.source = 'trakt_show' AND w.external_id = entries.external_id) AS seasons
+     FROM entries";
+
 pub(crate) async fn list_owned(
     db: &mut PgConnection,
     user_id: Uuid,
@@ -455,15 +467,7 @@ pub(crate) async fn list_owned(
         SortOrder::Ascending => " ASC",
         SortOrder::Descending => " DESC",
     };
-    let mut query = QueryBuilder::new(
-        "SELECT id, title, type, status, rating, year, cover_image,
-            NULLIF(genres::jsonb, 'null'::jsonb) AS genres, progress_unit, progress_total,
-            current_progress, created_at, updated_at, release_status::text,
-            (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
-             WHERE entries.type = 'series' AND entries.external_source = 'trakt'
-             AND w.source = 'trakt_show' AND w.external_id = entries.external_id) AS seasons
-         FROM entries",
-    );
+    let mut query = QueryBuilder::new(LIST_ITEMS);
     filter_owned(&mut query, user_id, params);
     if let Some(status) = params.status {
         query.push(" AND status = ").push_bind(status);
@@ -916,6 +920,7 @@ pub(crate) async fn listing(
         "SELECT id,user_id,title,type,status,rating,year,notes,cover_image,
         NULLIF(genres::jsonb,'null'::jsonb) AS genres,season,external_source,external_id,
         progress_unit,progress_total,current_progress,false AS has_history,created_at,updated_at,
+        favorited_at IS NOT NULL AS is_favorite,
         release_status::text,NULL::jsonb AS seasons,COUNT(*) OVER() AS total
         FROM entries WHERE user_id=$1 AND type=$2 AND ($3::integer IS NULL OR year=$3)
         AND ($4::text IS NULL OR season=$4) AND ($5::entry_status IS NULL OR status=$5)
@@ -937,6 +942,7 @@ const OWNED_ENTRY: &str = "
         e.cover_image, NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres,
         e.season, e.external_source, e.external_id, e.progress_unit, e.progress_total, e.current_progress,
         EXISTS (SELECT 1 FROM progress_events p WHERE p.entry_id = e.id) AS has_history,
+        e.favorited_at IS NOT NULL AS is_favorite,
         e.created_at, e.updated_at, e.release_status::text,
         (SELECT NULLIF(w.data->'seasons', '[]'::jsonb) FROM works w
          WHERE e.type = 'series' AND e.external_source = 'trakt'
@@ -1207,6 +1213,7 @@ mod tests {
             progress_total: None,
             current_progress: None,
             has_history: false,
+            is_favorite: false,
             created_at: now,
             updated_at: now,
             release_status: None,
