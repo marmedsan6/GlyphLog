@@ -402,11 +402,22 @@ fn prompt(
     average: Decimal,
 ) -> String {
     let limit = request.limit;
-    let type_filter = if allowed.len() == EntryType::ALL.len() {
-        String::new()
+    let (type_filter, type_rule) = if allowed.len() == EntryType::ALL.len() {
+        (
+            String::new(),
+            "Recommend only the types that appear in the collection.".into(),
+        )
     } else {
         let names: Vec<_> = allowed.iter().map(|kind| kind.as_str()).collect();
-        format!(" (only {})", names.join(" or "))
+        // Sin esta regla, Haiku copia los tipos de la colección aunque estén apagados, y al
+        // descartarlos después llegan menos títulos de los pedidos.
+        (
+            format!(" (only {})", names.join(" or ")),
+            format!(
+                "Allowed types: {}. Every recommendation must be one of them, even if the collection has other types.",
+                names.join(", ")
+            ),
+        )
     };
     let genres = if metadata.favorite_genres.is_empty() {
         "(none detected)".into()
@@ -428,7 +439,7 @@ PATTERNS:
 
 Recommend {limit} titles the user hasn't watched/read/played yet.
 Prioritize titles similar to their highest-rated entries and matching their favorite genres.
-Unless a type is required above, recommend only the types that appear in the collection.
+{type_rule}
 
 For each recommendation, provide:
 - title (string)
@@ -591,6 +602,10 @@ mod tests {
         let prompt = prompts.lock().unwrap()[2].clone();
         assert!(
             prompt.contains("10 new titles (only manga or game or series) that"),
+            "{prompt}"
+        );
+        assert!(
+            prompt.contains("Allowed types: manga, game, series. Every recommendation"),
             "{prompt}"
         );
         let response = ask("anime")
