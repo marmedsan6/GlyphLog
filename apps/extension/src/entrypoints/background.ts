@@ -3,7 +3,7 @@
  * Minimal background script requerido para Manifest V3 en WXT.
  */
 
-import { defineBackground } from 'wxt/sandbox';
+import { defineBackground } from 'wxt/utils/define-background';
 import {
   buildApiRequest,
   getApiErrorMessage,

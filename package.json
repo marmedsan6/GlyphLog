@@ -6,7 +6,7 @@
   "author": "mariobox",
   "license": "MIT",
   "engines": {
-    "node": ">=20.0.0",
+    "node": "^20.19.0 || >=22.12.0",
     "pnpm": ">=9.0.0"
   },
   "scripts": {
@@ -29,7 +29,11 @@
     "overrides": {
       "js-yaml@4.1.1": "^4.3.3",
       "shell-quote@1.7.3": "^1.9.0",
-      "tmp@0.2.5": "~0.2.6"
+      "tmp@0.2.5": "~0.2.6",
+      "domutils": "^4.1.2",
+      "uuid": "^11.1.1",
+      "adm-zip": "^0.6.1",
+      "esbuild": "^0.28.2"
     }
   }
 }

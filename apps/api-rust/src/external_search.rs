@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     env,
-    sync::Mutex,
+    sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -33,7 +33,11 @@ pub(crate) struct ExternalSearchService {
     igdb: IgdbClient,
     search_cache: TtlCache<Vec<SearchResult>>,
     failures: TtlCache<()>,
+    /// Búsquedas de la misma clave que están en curso: comparten una sola consulta.
+    searches: SingleFlight<SearchResponse>,
     playtime_cache: TtlCache<GamePlaytime>,
+    /// Lo mismo para las consultas de tiempo de juego.
+    playtimes: SingleFlight<GamePlaytime>,
     simkl: SimklClient,
     steam: SteamClient,
     trakt: TraktClient,
@@ -46,7 +50,7 @@ pub(crate) struct ExternalSearchService {
     pub(crate) queues: catalog_queue::Queues,
 }
 
-#[derive(utoipa::ToSchema, Serialize)]
+#[derive(utoipa::ToSchema, Clone, Serialize)]
 #[schema(as = ExternalSearchResponse)]
 pub(crate) struct SearchResponse {
     results: Vec<SearchResult>,
@@ -125,7 +129,9 @@ impl ExternalSearchService {
             ),
             search_cache: TtlCache::new(1000, HOUR),
             failures: TtlCache::new(1000, MINUTE),
+            searches: SingleFlight::default(),
             playtime_cache: TtlCache::new(500, HOUR),
+            playtimes: SingleFlight::default(),
             simkl: SimklClient {
                 base_url: settings.simkl_url,
                 client_id: settings.simkl_client_id,
@@ -151,6 +157,21 @@ impl ExternalSearchService {
             return SearchResponse {
                 results: Vec::new(),
             };
+        }
+        // Las búsquedas iguales que llegan a la vez comparten una sola consulta: la cuota
+        // de AniList es de 30 peticiones por minuto para toda la aplicación.
+        let mut turn = self.searches.join(&key).await;
+        if let Some(shared) = turn.shared() {
+            return shared;
+        }
+        // La consulta anterior pudo terminar mientras esta esperaba su turno.
+        if let Some(results) = self.search_cache.get(&key) {
+            return turn.publish(SearchResponse { results });
+        }
+        if self.failures.get(&key).is_some() {
+            return turn.publish(SearchResponse {
+                results: Vec::new(),
+            });
         }
         let mut results = Vec::new();
         let mut failed = false;
@@ -216,23 +237,35 @@ impl ExternalSearchService {
         } else {
             self.search_cache.insert(key, results.clone());
         }
-        SearchResponse { results }
+        turn.publish(SearchResponse { results })
     }
 
     pub(crate) async fn playtime(&self, title: &str) -> GamePlaytime {
         let key = python_trim(title).to_lowercase();
-        if let Some(response) = self.playtime_cache.get(&key) {
-            return response;
-        }
-        let mut response = GamePlaytime {
+        let unknown = || GamePlaytime {
             title: title.into(),
             playtime_hours: None,
         };
+        if let Some(response) = self.playtime_cache.get(&key) {
+            return response;
+        }
         // Las claves de búsqueda acaban en el tipo, así que este sufijo no choca con ellas.
         let failure_key = format!("{key}::playtime");
         if self.failures.get(&failure_key).is_some() {
-            return response;
+            return unknown();
         }
+        // Las peticiones iguales que llegan a la vez comparten una sola consulta a IGDB.
+        let mut turn = self.playtimes.join(&key).await;
+        if let Some(shared) = turn.shared() {
+            return shared;
+        }
+        if let Some(response) = self.playtime_cache.get(&key) {
+            return turn.publish(response);
+        }
+        if self.failures.get(&failure_key).is_some() {
+            return turn.publish(unknown());
+        }
+        let mut response = unknown();
         let playtime = match http_client(redirect::Policy::none()) {
             Some(client) => self.igdb.playtime(&client, title).await,
             None => None,
@@ -244,7 +277,7 @@ impl ExternalSearchService {
             eprintln!("Fallo al consultar el tiempo de juego en IGDB");
             self.failures.insert(failure_key, ());
         }
-        response
+        turn.publish(response)
     }
 
     pub(crate) async fn release(&self, kind: EntryType, id: &str) -> Option<ReleaseStatus> {
@@ -494,9 +527,87 @@ impl<T: Clone> TtlCache<T> {
     }
 }
 
+/// Una consulta por clave. Mientras la primera corre, las que llegan con la misma clave
+/// esperan su turno y reciben su resultado, aunque sea parcial: sin esto, veinte búsquedas
+/// iguales con la caché vacía son veinte peticiones a cada catálogo.
+pub(crate) struct SingleFlight<T> {
+    /// Claves en curso. Se vacían al terminar, así que el mapa no crece sin límite.
+    flights: Mutex<HashMap<String, Flight<T>>>,
+}
+
+/// La consulta en curso de una clave, con su resultado cuando termina.
+type Flight<T> = Arc<tokio::sync::Mutex<Option<T>>>;
+
+impl<T> Default for SingleFlight<T> {
+    fn default() -> Self {
+        Self {
+            flights: Mutex::default(),
+        }
+    }
+}
+
+impl<T: Clone> SingleFlight<T> {
+    /// Se apunta a la consulta de `key` y espera el turno. Mientras espera, otra petición
+    /// pudo terminarla o quedarse sin cliente: al llegar aquí se mira el resultado y, si no
+    /// lo hay, consulta esta petición.
+    async fn join(&self, key: &str) -> Turn<'_, T> {
+        let flight = self
+            .flights
+            .lock()
+            .expect("lock de consultas en curso")
+            .entry(key.to_owned())
+            .or_default()
+            .clone();
+        let result = flight.clone().lock_owned().await;
+        Turn {
+            flights: &self.flights,
+            key: key.to_owned(),
+            flight,
+            result,
+        }
+    }
+}
+
+/// Turno de una clave. Quien lo suelta la borra del mapa, también si le cancelan la petición.
+struct Turn<'a, T> {
+    flights: &'a Mutex<HashMap<String, Flight<T>>>,
+    key: String,
+    flight: Flight<T>,
+    /// `None` es que no hay resultado todavía y la consulta es de quien mira.
+    result: tokio::sync::OwnedMutexGuard<Option<T>>,
+}
+
+impl<T: Clone> Turn<'_, T> {
+    /// Lo que devolvió la consulta que acaba de terminar, para las que esperaban.
+    fn shared(&self) -> Option<T> {
+        self.result.clone()
+    }
+
+    /// Deja el resultado a las que esperan y lo devuelve.
+    fn publish(&mut self, value: T) -> T {
+        *self.result = Some(value.clone());
+        value
+    }
+}
+
+impl<T> Drop for Turn<'_, T> {
+    fn drop(&mut self) {
+        let mut flights = self.flights.lock().expect("lock de consultas en curso");
+        // Solo se borra el turno propio: otra petición pudo abrir el suyo mientras esta
+        // corría y es de ella la clave que hay ahora en el mapa.
+        if flights
+            .get(&self.key)
+            .is_some_and(|flight| Arc::ptr_eq(flight, &self.flight))
+        {
+            flights.remove(&self.key);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use axum::{Json, Router, routing::post};
+    use futures_util::future::join_all;
     use serde_json::json;
 
     use super::*;
@@ -930,5 +1041,224 @@ mod tests {
         // Sin género, id ni portada pedida no hay nada que escribir.
         assert!(enrich(service(&url), false).await.is_none());
         assert!(enrich(service("http://127.0.0.1:9"), true).await.is_none());
+    }
+
+    fn found(response: &SearchResponse) -> Vec<String> {
+        response
+            .results
+            .iter()
+            .map(|item| item.title.clone())
+            .collect()
+    }
+
+    fn count(calls: &Queries, provider: &str) -> usize {
+        calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|call| *call == provider)
+            .count()
+    }
+
+    #[tokio::test]
+    async fn simultaneous_searches_of_the_same_key_share_one_query() {
+        let (service, calls) = counted_service(false, 200).await;
+
+        let responses = join_all((0..20).map(|_| service.search("Frieren", None))).await;
+
+        assert!(
+            responses
+                .iter()
+                .all(|response| found(response) == ["A", "B"])
+        );
+        assert_eq!(count(&calls, "anilist"), 1, "una sola consulta a AniList");
+        assert_eq!(count(&calls, "igdb"), 1, "una sola consulta a IGDB");
+    }
+
+    /// AniList no responde hasta que han llegado dos peticiones: si una clave esperase a la
+    /// otra, las dos acabarían en el plazo de la búsqueda y sin resultado.
+    async fn barrier_service() -> (ExternalSearchService, Queries) {
+        let calls = Queries::default();
+        let barrier = std::sync::Arc::new(tokio::sync::Barrier::new(2));
+        let app = Router::new().route(
+            "/anilist",
+            post({
+                let calls = calls.clone();
+                move || {
+                    let (calls, barrier) = (calls.clone(), barrier.clone());
+                    async move {
+                        calls.lock().unwrap().push("anilist".to_owned());
+                        barrier.wait().await;
+                        Json(json!({"data": {"Page": {"media": [{"title": {"romaji": "B"}}]}}}))
+                    }
+                }
+            }),
+        );
+        let url = serve(app).await;
+        let service = ExternalSearchService::new(CatalogSettings {
+            anilist_url: format!("{url}/anilist"),
+            ..CatalogSettings::default()
+        });
+        (service, calls)
+    }
+
+    #[tokio::test]
+    async fn different_keys_do_not_wait_for_each_other() {
+        let (service, calls) = barrier_service().await;
+
+        let started = std::time::Instant::now();
+        let (frieren, dune) = tokio::join!(
+            service.search("frieren", Some(EntryType::Anime)),
+            service.search("dune", Some(EntryType::Anime)),
+        );
+
+        assert_eq!(found(&frieren), ["B"]);
+        assert_eq!(found(&dune), ["B"]);
+        assert_eq!(count(&calls, "anilist"), 2, "una consulta por clave");
+        assert!(
+            started.elapsed() < SEARCH_DEADLINE,
+            "no se esperan entre sí"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_query_is_shared_instead_of_repeated_by_every_waiter() {
+        let (service, calls) = counted_service(false, 400).await;
+
+        let started = std::time::Instant::now();
+        let responses = join_all((0..20).map(|_| service.search("frieren", None))).await;
+
+        assert!(responses.iter().all(|response| found(response) == ["A"]));
+        assert_eq!(count(&calls, "anilist"), 1);
+        assert_eq!(count(&calls, "igdb"), 1);
+        assert!(started.elapsed() < SEARCH_DEADLINE);
+        assert!(
+            service.failures.get("frieren::all").is_some(),
+            "el fallo queda apuntado"
+        );
+    }
+
+    /// Con AniList en pausa por límite no se apunta el fallo: sin la consulta compartida,
+    /// cada una de las que esperaban volvería a preguntar.
+    #[tokio::test]
+    async fn a_limited_anilist_is_asked_once_and_shared_with_every_waiter() {
+        let (service, calls) = counted_service(false, 429).await;
+
+        let started = std::time::Instant::now();
+        let responses = join_all((0..20).map(|_| service.search("frieren", None))).await;
+
+        assert!(responses.iter().all(|response| found(response) == ["A"]));
+        // Los tres intentos de una sola consulta; sin compartirla serían sesenta.
+        assert_eq!(count(&calls, "anilist"), 3);
+        assert_eq!(count(&calls, "igdb"), 1);
+        assert!(started.elapsed() < SEARCH_DEADLINE);
+        assert!(service.failures.get("frieren::all").is_none());
+        assert!(service.search_cache.get("frieren::all").is_none());
+    }
+
+    /// Catálogos que tardan: da tiempo a que lleguen las demás y a cortar la primera.
+    async fn slow_service(delay: Duration) -> (ExternalSearchService, Queries) {
+        let calls = Queries::default();
+        let app = Router::new()
+            .route(
+                "/anilist",
+                post({
+                    let calls = calls.clone();
+                    move || {
+                        let calls = calls.clone();
+                        async move {
+                            calls.lock().unwrap().push("anilist".to_owned());
+                            tokio::time::sleep(delay).await;
+                            Json(json!({"data": {
+                                "anime": {"media": [{"title": {"romaji": "B"}}]},
+                                "Page": {"media": [{"title": {"romaji": "B"}}]}
+                            }}))
+                        }
+                    }
+                }),
+            )
+            .route(
+                "/token",
+                post(|| async { Json(json!({"access_token": "token", "expires_in": 7200})) }),
+            )
+            .route(
+                "/games",
+                post({
+                    let calls = calls.clone();
+                    move || {
+                        let calls = calls.clone();
+                        async move {
+                            calls.lock().unwrap().push("igdb".to_owned());
+                            tokio::time::sleep(delay).await;
+                            Json(json!([{"name": "A"}]))
+                        }
+                    }
+                }),
+            );
+        let url = serve(app).await;
+        let service = ExternalSearchService::new(CatalogSettings {
+            anilist_url: format!("{url}/anilist"),
+            igdb_base_url: url.clone(),
+            twitch_token_url: format!("{url}/token"),
+            igdb_client_id: "client".into(),
+            igdb_client_secret: "secret".into(),
+            ..CatalogSettings::default()
+        });
+        (service, calls)
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_search_lets_a_waiter_take_over() {
+        let (service, calls) = slow_service(Duration::from_millis(300)).await;
+        let service = std::sync::Arc::new(service);
+        let first = tokio::spawn({
+            let service = service.clone();
+            async move { service.search("frieren", None).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let waiting: Vec<_> = (0..19)
+            .map(|_| {
+                let service = service.clone();
+                tokio::spawn(async move { service.search("frieren", None).await })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+
+        first.abort();
+        assert!(matches!(first.await, Err(error) if error.is_cancelled()));
+
+        let started = std::time::Instant::now();
+        for waiter in waiting {
+            assert_eq!(found(&waiter.await.unwrap()), ["A", "B"]);
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "nadie se queda esperando a la cancelada"
+        );
+        assert_eq!(
+            count(&calls, "anilist"),
+            2,
+            "el relevo consulta una sola vez"
+        );
+        assert_eq!(count(&calls, "igdb"), 2);
+    }
+
+    #[tokio::test]
+    async fn simultaneous_playtime_lookups_share_one_query() {
+        let times = json!([{"game_id": 1942, "hastily": 185400, "count": 34}]);
+        let (service, queries) = playtime_service(times, 0, "client").await;
+
+        let responses = join_all((0..20).map(|_| service.playtime("The Witcher 3"))).await;
+
+        assert!(
+            responses
+                .iter()
+                .all(|response| response.playtime_hours.as_deref() == Some("51.50"))
+        );
+        assert_eq!(
+            queries.lock().unwrap().len(),
+            2,
+            "una búsqueda y un tiempo para las veinte"
+        );
     }
 }

@@ -216,12 +216,7 @@ const rutas = {
     ruta: '/home/me',
     valida: (d) => d.continuing?.length > 0 && d.continuing.every((e) => propia(p)(e.title)),
   }),
-  // El AniList falso no devuelve la temporada con la forma que pide la API: «Para ti» responde
-  // 503 después de autenticar y leer la biblioteca. Ese 503 concreto es el esperado.
-  'para-ti': () => ({
-    ruta: '/home/for-you', valida: (d) => d.status === 'ok',
-    esperado503: 'No se pudieron cargar las recomendaciones de la temporada',
-  }),
+  'para-ti': () => ({ ruta: '/home/for-you', valida: (d) => d.status === 'ok' }),
   'busqueda-biblioteca': (p) => {
     const texto = '/ ' + (10 + p.j % 20)
     return { ruta: '/entries/?limit=20&search=' + encodeURIComponent(texto),
@@ -240,7 +235,7 @@ const rutas = {
 }
 const NOMBRES = Object.keys(rutas)
 
-function pedir(agente, cuenta, { ruta, cuerpo, valida, esperado503 }) {
+function pedir(agente, cuenta, { ruta, cuerpo, valida }) {
   return new Promise((resolver) => {
     const plazo = AbortSignal.timeout(PLAZO)
     const fallo = (e) => resolver({ codigo: plazo.aborted ? 'plazo' : (e?.code ?? 'conexion') })
@@ -257,8 +252,7 @@ function pedir(agente, cuenta, { ruta, cuerpo, valida, esperado503 }) {
       res.on('end', () => {
         let valido = false
         try { valido = res.statusCode === 200 && valida(JSON.parse(texto)) } catch { /* no vale */ }
-        const delFalso = res.statusCode === 503 && esperado503 && texto.includes(esperado503)
-        resolver({ codigo: delFalso ? '503-falso' : String(res.statusCode), valido: valido || !!delFalso, texto })
+        resolver({ codigo: String(res.statusCode), valido, texto })
       })
     })
     req.on('error', fallo)
@@ -386,8 +380,8 @@ async function escalon(sesiones, clientes, lento) {
   const salud = vigilancia.salud.slice(desdeSalud)
   const titulo = clientes + ' clientes, proveedores ' + (lento ? 'lentos (8 s)' : 'normales (150 ms)')
   console.log('\n### ' + titulo + '\n')
-  console.log('| Ruta | Peticiones | p50 ms | p95 ms | máx ms | 2xx | de ellas sin datos | 429 | otros 4xx | 5xx | 503 del falso | sin respuesta |')
-  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
+  console.log('| Ruta | Peticiones | p50 ms | p95 ms | máx ms | 2xx | de ellas sin datos | 429 | otros 4xx | 5xx | sin respuesta |')
+  console.log('|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|')
   const todas = Object.values(filas).flat()
   for (const [nombre, f] of [...Object.entries(filas), ['**Total**', todas]]) {
     // El 429 es el límite haciendo su trabajo: no entra en la latencia de la ruta.
@@ -396,7 +390,7 @@ async function escalon(sesiones, clientes, lento) {
     console.log('| ' + [nombre, f.length, ms(percentil(t, 0.5)), ms(percentil(t, 0.95)), ms(t.at(-1)),
       c((x) => /^2/.test(x.codigo)), c((x) => x.codigo === '200' && !x.valido),
       c((x) => x.codigo === '429'), c((x) => /^4(?!29)\d\d$/.test(x.codigo)),
-      c((x) => /^5\d\d$/.test(x.codigo)), c((x) => x.codigo === '503-falso'),
+      c((x) => /^5\d\d$/.test(x.codigo)),
       c((x) => !/^\d{3}/.test(x.codigo))].join(' | ') + ' |')
   }
   const raros = Object.entries(Object.groupBy(todas.filter((x) => x.codigo !== '200'), (x) => x.codigo))

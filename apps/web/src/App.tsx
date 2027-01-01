@@ -147,7 +147,8 @@ export function App() {
             </p>
           }
         >
-          <RouterProvider router={router} />
+          {/* Sin transiciones: al borrar la cuenta, la portada y el cierre de sesión van en el mismo pintado. */}
+          <RouterProvider router={router} useTransitions={false} />
         </Suspense>
         <Toaster />
         {/* DevTools de TanStack Query SOLO en desarrollo. La condición con
