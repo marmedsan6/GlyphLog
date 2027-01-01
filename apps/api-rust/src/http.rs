@@ -198,6 +198,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
     #[derive(OpenApi)]
     #[openapi(components(schemas(
         ListingQuery,
+        openapi::ScreenType,
         crate::collection::SortField,
         crate::collection::SortOrder
     )))]

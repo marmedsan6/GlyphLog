@@ -9305,6 +9305,13 @@
           }
         }
       },
+      "ScreenType": {
+        "type": "string",
+        "enum": [
+          "series",
+          "movie"
+        ]
+      },
       "SeasonPeriod": {
         "type": "string",
         "description": "Temporada que pide `/discover/anime-season`.",

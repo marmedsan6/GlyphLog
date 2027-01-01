@@ -839,7 +839,7 @@ mod tests {
         assert_eq!(body["continuing"], json!([]));
         assert_eq!(
             body["library_titles"],
-            json!({"anime": [], "manga": [], "game": []})
+            json!({"anime": [], "manga": [], "game": [], "series": [], "movie": []})
         );
         let weeks = body["pace"]["weeks"].as_array().unwrap();
         assert!(weeks.iter().all(|week| week["episodes"] == 0.0
