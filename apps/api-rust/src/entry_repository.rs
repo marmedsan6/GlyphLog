@@ -69,6 +69,14 @@ pub(crate) struct ReleaseLookup {
 }
 
 impl EntryType {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Anime,
+        Self::Manga,
+        Self::Game,
+        Self::Series,
+        Self::Movie,
+    ];
+
     pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "anime" => Some(Self::Anime),

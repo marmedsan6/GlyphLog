@@ -58,12 +58,13 @@ use crate::{
     entry_service,
     error::{ApiError, EntryConflict, ErrorBody},
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
+    feedback_service::{self, Inbox},
     glyphai_input,
     glyphai_proposals::{self, Proposal},
     glyphai_service, home_service,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
-    listing_service::{ListingPage, ListingQuery},
+    listing_service::{self, ListingPage, ListingQuery},
     llm::{JsonLlm, LlmError},
     openapi,
     profile_service::{self, AvatarResponse, ProfileResponse},
@@ -246,6 +247,10 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(change_password))
         .routes(routes!(renew_recovery_code))
         .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
+        .routes(routes!(send_feedback).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
+        .routes(routes!(inbox))
+        .routes(routes!(inbox_screenshot))
+        .routes(routes!(inbox_done))
         .routes(routes!(stats_overview))
         .routes(routes!(search_external))
         .routes(routes!(game_playtime))
@@ -255,6 +260,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(discover_anime_season))
         .routes(routes!(discover_manga))
         .routes(routes!(discover_games))
+        .routes(routes!(discover_releases))
         .routes(routes!(home_me))
         .routes(routes!(home_for_you))
         .routes(routes!(listings))
@@ -398,6 +404,8 @@ const REFRESH_COOKIE: &str = "glyphlog_refresh";
 
 /// Las respuestas de sesión llevan un token en el cuerpo: no se cachean.
 const NO_STORE: &str = "no-store";
+/// Datos de una persona: ni la caché del navegador.
+const PRIVATE: &str = "private, no-store";
 const REFRESH_PATH: &str = "/api/v1/auth";
 
 #[utoipa::path(
@@ -703,6 +711,116 @@ async fn delete_account(
     let mut cookies = HeaderMap::new();
     cookies.append(header::SET_COOKIE, cleared_cookie(&state)?);
     Ok((cookies, StatusCode::NO_CONTENT))
+}
+
+// ── Mensajes de «¿Echas algo en falta?» y su buzón (hito 1.2.1) ──────────────
+
+#[utoipa::path(
+    post, path = "/api/v1/feedback", tag = "feedback",
+    security(("bearer" = [])),
+    request_body(content = openapi::FeedbackForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 204, description = "Mensaje recibido"),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de mensajes alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn send_feedback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Admitted<Request>,
+) -> Result<StatusCode, ApiError> {
+    let Admitted {
+        body: request,
+        permit: _permit,
+    } = request;
+    let token = bearer_token(&headers)?;
+    let form = EntryForm::read_with_file(request, "screenshot", None).await?;
+    feedback_service::send(
+        &state.pool,
+        &state.jwt,
+        &state.upload_limit,
+        token,
+        form,
+        user_agent(&headers),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/inbox", tag = "feedback",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Mensajes sin atender, el último primero", body = Inbox),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 403, description = "La cuenta no administra GlyphLog", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn inbox(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let token = bearer_token(&headers)?;
+    let inbox =
+        feedback_service::inbox(&state.pool, &state.jwt, state.account.admin, token).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(inbox)).into_response())
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/inbox/{message_id}/screenshot", tag = "feedback",
+    security(("bearer" = [])),
+    params(("message_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", content_type = "image/webp", body = [u8]),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 403, description = "La cuenta no administra GlyphLog", body = ErrorBody),
+        (status = 404, description = "No existe o no tiene captura", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn inbox_screenshot(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let token = bearer_token(&headers)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid);
+    let image =
+        feedback_service::screenshot(&state.pool, &state.jwt, state.account.admin, token, id)
+            .await?;
+    let headers = [
+        (header::CONTENT_TYPE, "image/webp"),
+        (header::CACHE_CONTROL, PRIVATE),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    Ok((headers, image))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/inbox/{message_id}/done", tag = "feedback",
+    security(("bearer" = [])),
+    params(("message_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Atendido: deja de salir en el buzón"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 403, description = "La cuenta no administra GlyphLog", body = ErrorBody),
+        (status = 404, description = "Ese mensaje no existe", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn inbox_done(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid);
+    feedback_service::mark_done(&state.pool, &state.jwt, state.account.admin, token, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn refresh_cookie(state: &AppState, token: &str) -> Result<HeaderValue, ApiError> {
@@ -1346,7 +1464,7 @@ async fn get_profile(
 ) -> Result<Json<ProfileResponse>, ApiError> {
     profile_service::get(&state.pool, &state.jwt, bearer_token(&headers)?)
         .await
-        .map(Json)
+        .map(|profile| Json(profile.seen_by(state.account.admin)))
 }
 
 #[utoipa::path(
@@ -1393,7 +1511,7 @@ async fn update_profile(
     drop(body);
     profile_service::update(&state.pool, &state.jwt, bearer_token(&headers)?, changes)
         .await
-        .map(Json)
+        .map(|profile| Json(profile.seen_by(state.account.admin)))
 }
 
 #[utoipa::path(
@@ -1447,7 +1565,7 @@ async fn delete_avatar(
 ) -> Result<Json<ProfileResponse>, ApiError> {
     profile_service::delete_avatar(&state.pool, &state.jwt, bearer_token(&headers)?)
         .await
-        .map(Json)
+        .map(|profile| Json(profile.seen_by(state.account.admin)))
 }
 
 #[utoipa::path(
@@ -1777,6 +1895,29 @@ async fn discover_games(
     Ok(public_json(state.discover.games(window).await?))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/discover/releases", tag = "discover",
+    params(openapi::ReleasesQuery),
+    responses(
+        (status = 200, description = "OK", body = listing_service::ReleasesResponse),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
+async fn discover_releases(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let params = query_params(uri.query())?;
+    let kind = listing_service::screen_type(params.get("type").map(String::as_str))?;
+    let period = SeasonPeriod::parse(params.get("period").map(String::as_str))?;
+    let releases = state
+        .catalog
+        .releases(kind, period, chrono::Utc::now())
+        .await?;
+    Ok(public_json(releases))
+}
+
 fn public_json<T: Serialize>(body: T) -> Response {
     ([(header::CACHE_CONTROL, "public, max-age=300")], Json(body)).into_response()
 }
@@ -1823,7 +1964,7 @@ fn private_json<T: Serialize>(body: &T, turn: collection_turn::Turn) -> Result<R
     Ok((
         [
             (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "private, no-store"),
+            (header::CACHE_CONTROL, PRIVATE),
         ],
         collection_turn::send_holding(data, turn),
     )

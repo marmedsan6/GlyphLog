@@ -35,6 +35,9 @@ mod credentials;
 #[path = "http_ai_tests.rs"]
 mod ai;
 
+#[path = "http_feedback_tests.rs"]
+mod feedback;
+
 #[path = "http_session_tests.rs"]
 mod sessions;
 
@@ -253,6 +256,14 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         ),
         route(Method::POST, "/api/v1/users/me/avatar", Web),
         route(Method::DELETE, "/api/v1/users/me/avatar", Web),
+        route(Method::POST, "/api/v1/feedback", Web),
+        route(Method::GET, "/api/v1/inbox", Web),
+        route(
+            Method::GET,
+            &format!("/api/v1/inbox/{SOME_ID}/screenshot"),
+            Web,
+        ),
+        route(Method::POST, &format!("/api/v1/inbox/{SOME_ID}/done"), Web),
         route(Method::GET, "/api/v1/stats/overview", AnyDevice),
         route(Method::GET, "/api/v1/external/search?q=ab", AnyDevice),
         route(

@@ -1998,6 +1998,70 @@
         }
       }
     },
+    "/api/v1/discover/releases": {
+      "get": {
+        "tags": [
+          "discover"
+        ],
+        "operationId": "discover_releases",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenType"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Este mes o el que viene.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SeasonPeriod"
+                }
+              ],
+              "default": "current"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleasesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Servicio no disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/discover/youtube/analyze": {
       "post": {
         "tags": [
@@ -3414,6 +3478,84 @@
         ]
       }
     },
+    "/api/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "send_feedback",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Mensaje recibido"
+          },
+          "400": {
+            "description": "Petición mal formada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de mensajes alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/home/for-you": {
       "get": {
         "tags": [
@@ -3702,6 +3844,231 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "inbox",
+        "responses": {
+          "200": {
+            "description": "Mensajes sin atender, el último primero",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La cuenta no administra GlyphLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/{message_id}/done": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "inbox_done",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Atendido: deja de salir en el buzón"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La cuenta no administra GlyphLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ese mensaje no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/{message_id}/screenshot": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "inbox_screenshot",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La cuenta no administra GlyphLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No existe o no tiene captura",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -6826,6 +7193,51 @@
           "trakt"
         ]
       },
+      "FeedbackForm": {
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "properties": {
+          "app_version": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "contact_allowed": {
+            "type": "boolean",
+            "description": "Permiso para escribir al correo de la cuenta.",
+            "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "page": {
+            "type": "string",
+            "description": "Ruta en la que estaba. Como la versión y la captura, solo se guarda con `bug`.",
+            "maxLength": 300
+          },
+          "screenshot": {
+            "type": "string",
+            "format": "binary",
+            "description": "JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. Solo con `bug`."
+          }
+        }
+      },
+      "FeedbackKind": {
+        "type": "string",
+        "enum": [
+          "missing",
+          "bug",
+          "other"
+        ]
+      },
       "ForYouItem": {
         "type": "object",
         "required": [
@@ -7377,12 +7789,92 @@
           "text"
         ]
       },
+      "Inbox": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          }
+        }
+      },
+      "InboxItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "message",
+          "username",
+          "email",
+          "page",
+          "user_agent",
+          "app_version",
+          "has_screenshot",
+          "created_at"
+        ],
+        "properties": {
+          "app_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Solo si la persona dio permiso para escribirle."
+          },
+          "has_screenshot": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "LibraryExternalIds": {
         "type": "object",
         "description": "Ids externos guardados, por origen y tipo.",
         "required": [
           "anilist",
-          "igdb"
+          "igdb",
+          "trakt"
         ],
         "properties": {
           "anilist": {
@@ -7390,6 +7882,9 @@
           },
           "igdb": {
             "$ref": "#/components/schemas/IgdbIds"
+          },
+          "trakt": {
+            "$ref": "#/components/schemas/TraktIds"
           }
         }
       },
@@ -7399,7 +7894,9 @@
         "required": [
           "anime",
           "manga",
-          "game"
+          "game",
+          "series",
+          "movie"
         ],
         "properties": {
           "anime": {
@@ -7415,6 +7912,18 @@
             }
           },
           "manga": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "movie": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
             "type": "array",
             "items": {
               "type": "string"
@@ -8773,6 +9282,29 @@
           "ongoing"
         ]
       },
+      "ReleasesResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "fetched_at",
+          "stale"
+        ],
+        "properties": {
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingItem"
+            }
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        }
+      },
       "SeasonPeriod": {
         "type": "string",
         "description": "Temporada que pide `/discover/anime-season`.",
@@ -9190,6 +9722,27 @@
           }
         }
       },
+      "TraktIds": {
+        "type": "object",
+        "required": [
+          "series",
+          "movie"
+        ],
+        "properties": {
+          "movie": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "UserCreate": {
         "type": "object",
         "required": [
@@ -9218,7 +9771,9 @@
           "avatar_url",
           "bio",
           "has_password",
-          "has_recovery_code"
+          "has_recovery_code",
+          "hidden_types",
+          "is_admin"
         ],
         "properties": {
           "avatar_url": {
@@ -9240,9 +9795,20 @@
           "has_recovery_code": {
             "type": "boolean"
           },
+          "hidden_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryType"
+            },
+            "description": "Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "description": "Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí."
           },
           "username": {
             "type": [
@@ -9261,6 +9827,17 @@
               "null"
             ],
             "maxLength": 500
+          },
+          "hidden_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EntryType"
+            },
+            "description": "La lista entera de tipos apagados. Tiene que quedar al menos uno encendido.",
+            "maxItems": 4
           },
           "username": {
             "type": [

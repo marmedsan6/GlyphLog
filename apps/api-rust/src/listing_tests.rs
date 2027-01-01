@@ -252,3 +252,64 @@ async fn candidates_use_source_order_prefer_exact_titles_and_report_outages() {
     }
     assert_eq!(origin.count(), 6);
 }
+
+#[tokio::test]
+async fn releases_are_this_month_or_the_next_and_do_not_ask_trakt_on_every_visit() {
+    let show = |id: i32| json!({"show":{"ids":{"trakt":id},"title":format!("Serie {id}"),"year":2026,"genres":["drama"],"votes":id,"images":{"poster":["a"]}}});
+    let origin = FakeOrigin::start(Reply::Json(json!([show(1), show(2)]))).await;
+    let c = catalog_at(&origin);
+    // 23:30 UTC del 30 de noviembre: en Madrid ya es diciembre, y el mes que viene, otro año.
+    let now = "2026-11-30T23:30:00Z".parse().unwrap();
+    let ask = async |kind, period| {
+        serde_json::to_value(c.releases(kind, period, now).await.unwrap()).unwrap()
+    };
+    let body = ask(EntryType::Series, SeasonPeriod::Current).await;
+    assert_eq!(body["items"][0]["title"], "Serie 2");
+    assert_eq!(body["items"][0]["external_source"], "trakt");
+    assert!(body["items"][0]["entry_id"].is_null());
+    assert!(
+        origin
+            .paths()
+            .iter()
+            .any(|p| p.starts_with("/calendars/all/shows/new/2026-12-01/31?"))
+    );
+    // Los títulos que Trakt no sabe traducir tampoco se vuelven a pedir.
+    let calls = origin.count();
+    for _ in 0..3 {
+        ask(EntryType::Series, SeasonPeriod::Current).await;
+    }
+    assert_eq!(origin.count(), calls);
+
+    origin.set(Reply::Json(json!([])));
+    let body = ask(EntryType::Movie, SeasonPeriod::Next).await;
+    assert_eq!(body["items"], json!([]));
+    assert!(
+        origin
+            .paths()
+            .last()
+            .unwrap()
+            .starts_with("/calendars/all/movies/2027-01-01/31?")
+    );
+}
+
+#[tokio::test]
+async fn releases_report_an_outage_and_only_admit_series_and_movies() {
+    let origin = FakeOrigin::start(Reply::Status(500, None)).await;
+    let c = catalog_at(&origin);
+    for _ in 0..2 {
+        assert!(matches!(
+            c.releases(EntryType::Movie, SeasonPeriod::Current, Utc::now())
+                .await,
+            Err(ApiError::Unavailable(_))
+        ));
+    }
+    assert_eq!(
+        origin.count(),
+        1,
+        "tras un fallo se espera antes de insistir"
+    );
+    assert_eq!(screen_type(Some("movie")).unwrap(), EntryType::Movie);
+    for other in [None, Some("anime"), Some("game"), Some("")] {
+        assert!(matches!(screen_type(other), Err(ApiError::Invalid(_))));
+    }
+}

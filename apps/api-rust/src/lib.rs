@@ -34,6 +34,8 @@ mod entry_repository;
 mod entry_service;
 mod error;
 mod external_search;
+mod feedback_repository;
+mod feedback_service;
 mod for_you;
 mod glyphai_input;
 mod glyphai_prompt;
@@ -107,6 +109,8 @@ pub struct AccountConfig {
     pub refresh_ttl_days: i64,
     /// Segundos de gracia para dos pestañas que renuevan a la vez (RF-5: 60).
     pub refresh_reuse_grace_seconds: i64,
+    /// Cuenta que puede abrir el buzón de mensajes. Sin ella no lo abre nadie.
+    pub admin_user_id: Option<uuid::Uuid>,
 }
 
 impl Default for AccountConfig {
@@ -121,6 +125,7 @@ impl Default for AccountConfig {
             refresh_cookie_secure: true,
             refresh_ttl_days: 90,
             refresh_reuse_grace_seconds: 60,
+            admin_user_id: None,
         }
     }
 }

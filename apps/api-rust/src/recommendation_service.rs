@@ -17,6 +17,7 @@ use crate::{
     external_search::ExternalSearchService,
     import_input::integer,
     llm::{JsonLlm, LlmError},
+    profile_repository,
 };
 
 const SYSTEM: &str =
@@ -209,7 +210,7 @@ async fn analyze(
     db: &PgPool,
     user_id: Uuid,
     request: &Request,
-) -> Result<(Metadata, String), ApiError> {
+) -> Result<(Metadata, String, Vec<EntryType>), ApiError> {
     let _turn = collection_turn::read().await?;
     let mut entries = entry_repository::recommendation_entries(db, user_id)
         .await
@@ -223,6 +224,7 @@ async fn analyze(
         ));
     }
     entries.retain(|entry| request.kind.is_none_or(|kind| entry.r#type == kind));
+    let allowed = allowed_types(db, user_id, request).await?;
     if request.strict
         && entries.is_empty()
         && let Some(kind) = request.kind
@@ -296,8 +298,25 @@ async fn analyze(
         }
         formatted.push(')');
     }
-    let prompt = prompt(request, &metadata, &formatted, average);
-    Ok((metadata, prompt))
+    let prompt = prompt(request, &allowed, &metadata, &formatted, average);
+    Ok((metadata, prompt, allowed))
+}
+
+/// Los tipos que se pueden recomendar. Quien pide uno en concreto lo recibe aunque lo tenga
+/// apagado: eso ya no es una sugerencia.
+async fn allowed_types(
+    db: &PgPool,
+    user_id: Uuid,
+    request: &Request,
+) -> Result<Vec<EntryType>, ApiError> {
+    if let Some(kind) = request.kind {
+        return Ok(vec![kind]);
+    }
+    let hidden = profile_repository::hidden_types(db, user_id).await?;
+    Ok(EntryType::ALL
+        .into_iter()
+        .filter(|kind| !hidden.contains(kind))
+        .collect())
 }
 
 pub(crate) async fn generate(
@@ -307,7 +326,7 @@ pub(crate) async fn generate(
     user_id: Uuid,
     request: Request,
 ) -> Result<Response, ApiError> {
-    let (metadata, prompt) = analyze(db, user_id, &request).await?;
+    let (metadata, prompt, allowed) = analyze(db, user_id, &request).await?;
     let result = llm
         .invoke_json(
             &mut RequestBudget::new(db, user_id, ai_quota::RECOMMENDATIONS),
@@ -323,6 +342,7 @@ pub(crate) async fn generate(
         .iter()
         .take(request.limit)
         .filter_map(Recommendation::parse)
+        .filter(|rec| request.kind.is_some() || allowed.contains(&rec.r#type))
         .collect::<Vec<_>>();
     for rec in &mut recommendations {
         let matched = catalog.exact_match(&rec.title, rec.r#type, None).await;
@@ -374,11 +394,20 @@ fn model_name(model: String) -> String {
     }
 }
 
-fn prompt(request: &Request, metadata: &Metadata, entries: &str, average: Decimal) -> String {
+fn prompt(
+    request: &Request,
+    allowed: &[EntryType],
+    metadata: &Metadata,
+    entries: &str,
+    average: Decimal,
+) -> String {
     let limit = request.limit;
-    let type_filter = request
-        .kind
-        .map_or_else(String::new, |kind| format!(" (only {})", kind.as_str()));
+    let type_filter = if allowed.len() == EntryType::ALL.len() {
+        String::new()
+    } else {
+        let names: Vec<_> = allowed.iter().map(|kind| kind.as_str()).collect();
+        format!(" (only {})", names.join(" or "))
+    };
     let genres = if metadata.favorite_genres.is_empty() {
         "(none detected)".into()
     } else {
@@ -547,5 +576,26 @@ mod tests {
             .unwrap_or_else(|error| panic!("{error:?}"));
         assert_eq!(response.metadata.favorite_genres, Vec::<String>::new());
         assert!(prompts.lock().unwrap()[1].contains("Favorite genres: (none detected)"));
+
+        // Con el anime apagado, «Todos» no lo pide ni lo deja pasar. Pedirlo por su nombre, sí.
+        sqlx::query("UPDATE users SET hidden_types = '{anime,movie}' WHERE id = $1")
+            .bind(user)
+            .execute(&db)
+            .await
+            .unwrap();
+        let request = Request::parse(serde_json::json!({})).unwrap();
+        let response = generate(&db, &llm, &catalog, user, request)
+            .await
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert!(response.recommendations.is_empty());
+        let prompt = prompts.lock().unwrap()[2].clone();
+        assert!(
+            prompt.contains("10 new titles (only manga or game or series) that"),
+            "{prompt}"
+        );
+        let response = ask("anime")
+            .await
+            .unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(response.recommendations.len(), 2);
     }
 }

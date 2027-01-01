@@ -10,6 +10,7 @@ use crate::{
     account_input::{Credentials, normalize_email},
     auth_repository::{self, Account},
     error::ApiError,
+    feedback_service::Admin,
     google_auth::{GoogleVerifier, INVALID_GOOGLE_TOKEN},
     rate_limit::{AccountLimiter, RateLimiter},
     recovery_service,
@@ -26,6 +27,8 @@ pub(crate) struct AccountService {
     google: GoogleVerifier,
     pub(crate) limiter: RateLimiter,
     login_attempts: AccountLimiter,
+    /// Quién puede abrir el buzón de mensajes.
+    pub(crate) admin: Admin,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -74,6 +77,7 @@ impl AccountService {
             google: GoogleVerifier::new(config.google_client_id, config.google_jwks_url),
             limiter: RateLimiter::new(&config.rate_limit_register, &config.rate_limit_login),
             login_attempts: AccountLimiter::new(&config.rate_limit_login_account),
+            admin: Admin(config.admin_user_id),
         }
     }
 

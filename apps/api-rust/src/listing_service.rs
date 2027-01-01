@@ -3,13 +3,14 @@ use crate::{
     catalog_clients::{SearchResult, parse_igdb},
     collection_turn,
     discover_cache::{CachePolicy, DiscoverCache, LoadError, system_clock},
+    discover_service::{SeasonPeriod, iso_utc},
     entry_repository::{self, EntryStatus, EntryType, ExternalSource, ReleaseStatus},
     error::ApiError,
     external_search::ExternalSearchService,
-    season::{DateRange, Season, madrid_date},
+    season::{DateRange, Season, first_of_month, madrid_date},
     works_repository,
 };
-use chrono::{Datelike, Months, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Months, NaiveDate, Utc};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -283,6 +284,9 @@ impl ListingQuery {
 
 pub(crate) struct Listings {
     cache: DiscoverCache<Batch>,
+    /// Estrenos de Inicio ya traducidos. Sin ella, cada visita volvería a pedir los títulos
+    /// que Trakt no hubiera sabido dar.
+    releases: DiscoverCache<Vec<ListingItem>>,
     pub(crate) pause: Mutex<Option<Instant>>,
     http: Client,
 }
@@ -298,6 +302,7 @@ impl Default for Listings {
                 },
                 system_clock(),
             ),
+            releases: DiscoverCache::new(CachePolicy::default(), system_clock()),
             pause: Mutex::default(),
             http: Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
@@ -419,7 +424,66 @@ impl ExternalSearchService {
     }
 }
 
+#[derive(Serialize, utoipa::ToSchema)]
+pub(crate) struct ReleasesResponse {
+    items: Vec<ListingItem>,
+    #[schema(format = DateTime)]
+    fetched_at: String,
+    stale: bool,
+}
+
+/// Lo que admite `type` en los estrenos: el anime tiene su temporada y los juegos, su lista.
+pub(crate) fn screen_type(raw: Option<&str>) -> Result<EntryType, ApiError> {
+    match raw.and_then(EntryType::parse) {
+        Some(kind @ (EntryType::Series | EntryType::Movie)) => Ok(kind),
+        _ => Err(ApiError::Invalid(
+            "Input should be 'series' or 'movie'".into(),
+        )),
+    }
+}
+
 impl ExternalSearchService {
+    /// Series y películas que se estrenan este mes o el que viene, para Inicio. Son las del
+    /// chat, sin cruzar con ninguna colección: la respuesta es la misma para todo el mundo.
+    pub(crate) async fn releases(
+        &self,
+        kind: EntryType,
+        period: SeasonPeriod,
+        now: DateTime<Utc>,
+    ) -> Result<ReleasesResponse, ApiError> {
+        let month = first_of_month(madrid_date(now))
+            + Months::new(match period {
+                SeasonPeriod::Current => 0,
+                SeasonPeriod::Next => 1,
+            });
+        let query = ListingQuery {
+            source: ListingSource::Catalog,
+            r#type: kind,
+            year: Some(month.year()),
+            season: None,
+            month: Some(month.month()),
+            genre: None,
+            status: None,
+        };
+        let cached = self
+            .listings
+            .releases
+            .get_or_load(&format!("{}:{month}", kind.as_str()), || async {
+                let (items, _) = self
+                    .screen_page(&query, 0)
+                    .await
+                    .map_err(|_| LoadError::Failed)?;
+                Ok(items)
+            })
+            .await
+            .map_err(|_| DOWN)?;
+        Ok(ReleasesResponse {
+            items: cached.data.as_ref().clone(),
+            fetched_at: iso_utc(cached.fetched_at),
+            stale: cached.stale,
+        })
+    }
+
     async fn screen_page(
         &self,
         q: &ListingQuery,
