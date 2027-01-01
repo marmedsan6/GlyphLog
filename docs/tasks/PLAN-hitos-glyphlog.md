@@ -1,53 +1,53 @@
-# Plan de etapas — GlyphLog
+# Plan de hitos — GlyphLog
 
 > **Actualizado:** 1 de enero de 2027
-> **Qué es:** hoja de ruta por etapas. Recoge lo que ya está en producción y los hitos pendientes con sus criterios de aceptación.
+> **Qué es:** hoja de ruta por hitos. Recoge lo que ya está en producción y lo pendiente, con sus criterios de aceptación.
 > El estado del código manda sobre este documento: si uno lo contradice, avisa y se corrige.
 
 ---
 
 ## Resumen
 
-| Etapa | Qué | Estado |
+| Hito | Qué | Estado |
 |---|---|---|
-| 1. Cimientos | Backend en Rust, migración de la base y despliegue en `pod02` | Cerrada, salvo borrar el backend Python (`apps/api`) |
+| 1. Cimientos | Backend en Rust, migración de la base y despliegue en `pod02` | Cerrado, salvo borrar el backend Python (`apps/api`) |
 | 2. Biblioteca nueva | Colección nueva, edición directa en la ficha y tres fallos pequeños | En producción (PR 87) |
 | 3. Ficha completa | Pestañas, notas externas, episodios, relacionados y vínculo con el catálogo | En producción (PR 88) |
 | 3 bis. Conectar Simkl | Traer la lista de Simkl, enviar cambios y desconectar | En producción (PR 89 y 90) |
 | 4. Móvil | Web instalable, sesión duradera, borrar cuenta y recuperar contraseña | En producción (PR 98) |
 | 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión están hechos, sin desplegar |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
-| 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Pendiente (nueva) |
-| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nueva) |
+| 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Pendiente (nuevo) |
+| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nuevo) |
 | Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Definida, sin empezar |
 
-Fuera de las etapas: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Mario lo pida.
+Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Mario lo pida.
 
 ---
 
-## Etapa 1 — Cimientos
+## Hito 1 — Cimientos
 
-Cerrada: backend activo en `apps/api-rust`, migración adoptada sin tocar datos y despliegue en el mini PC.
+Cerrado: backend activo en `apps/api-rust`, migración adoptada sin tocar datos y despliegue en el mini PC.
 
 **Queda suelto:** borrar `apps/api` (backend Python sin uso). Toca a partir del 5 de enero, si producción sigue bien; la rama ya está preparada.
 
-## Etapa 2 — Biblioteca nueva
+## Hito 2 — Biblioteca nueva
 
 En producción. La colección nueva, la edición directa desde la ficha y tres fallos menores. El comentario opcional al apuntar un avance queda fuera.
 
-## Etapa 3 — Ficha completa
+## Hito 3 — Ficha completa
 
 En producción. Resumen, Episodios (Duración en juegos), Datos, Relacionado e Historial; notas de IMDb, MyAnimeList y Simkl junto a la propia; marcar hasta un episodio; aviso del próximo estreno; añadir obras relacionadas; vincular entradas escritas a mano con el catálogo.
 
 **Limitaciones conocidas y aceptadas:** visitas simultáneas a una obra sin datos recientes hacen cada una su consulta al catálogo; `--purge-source` exige dejar de usar la fuente antes de borrar sus datos.
 
-## Etapa 3 bis — Conectar Simkl
+## Hito 3 bis — Conectar Simkl
 
 En producción. Cada persona puede conectar su cuenta, revisar su lista antes de confirmarla, activar el envío de cambios y desconectar. Nadie está obligado a usarlo: las notas se piden con la clave de la app.
 
 **Pendiente de comprobar:** el recorrido con una cuenta real de Simkl. No consta ningún intento.
 
-## Etapa 4 — Móvil
+## Hito 4 — Móvil
 
 En producción (PR 98). Que la web se use como una app en el móvil sin pasar por ninguna tienda.
 
@@ -59,7 +59,7 @@ En producción (PR 98). Que la web se use como una app en el móvil sin pasar po
 
 **Criterio:** instalada en un Android real y en un iPhone, los cuatro recorridos completos sin teclado ni zoom, y las pruebas E2E en móvil en verde.
 
-## Etapa 5 — Series y películas
+## Hito 5 — Series y películas
 
 En producción (PR 99). GlyphLog entiende ya series y películas, con temporadas y episodios.
 
@@ -72,7 +72,7 @@ En producción (PR 99). GlyphLog entiende ya series y películas, con temporadas
 
 **Criterio:** un usuario puede seguir una serie con temporadas, una película y un anime sin que cambie nada de lo que ya tenía.
 
-## Etapa 6 — Google Play
+## Hito 6 — Google Play
 
 Publicar la app Android de GlyphLog.
 
@@ -81,13 +81,13 @@ Publicar la app Android de GlyphLog.
 - **25 USD una sola vez:** la ayuda de Google dice literalmente «There is a US$25 one-time registration fee». Por cuenta, no por app, sin renovación anual.
 - **Comisión:** 0 % mientras la app sea gratuita y no venda nada digital dentro. Si algún día vende, la tarifa depende del mercado y del programa: 15 % hasta 1 M USD al año en el tramo bonificado, 30 % por encima; las suscripciones renovables, 15 %.
 - **Prueba cerrada:** las cuentas personales creadas después del 13/11/2023 necesitan **12 personas** probando **14 días seguidos** antes de poder pedir acceso a producción. De ahí las 12 personas de prueba del plan.
-- **Alternativas gratis:** web instalable (etapa 4), Samsung Galaxy Store (sin alta ni cuota; el desarrollador se queda el 80 %, el 85 % en suscripciones) y Huawei AppGallery (alta gratis; comisión según contrato y región). Amazon Appstore dejó de aceptar apps nuevas para móviles Android en febrero de 2025. F-Droid exige software libre.
+- **Alternativas gratis:** web instalable (hito 4), Samsung Galaxy Store (sin alta ni cuota; el desarrollador se queda el 80 %, el 85 % en suscripciones) y Huawei AppGallery (alta gratis; comisión según contrato y región). Amazon Appstore dejó de aceptar apps nuevas para móviles Android en febrero de 2025. F-Droid exige software libre.
 - **APK directo:** ya no es del todo gratis. En dispositivos Android certificados hace falta verificación de desarrollador: cuenta limitada sin cuota para aficionados, con tope de dispositivos, o consola completa por los mismos 25 USD.
 - **Aparte:** el dominio propio se paga al registrador, no a Google. `glyphlog.qzz.io` es de un túnel gratuito.
 
-**Criterio:** ficha lista con capturas, política de privacidad y borrado de cuenta; 12 personas probando 14 días; la app instalada desde Play sin fallos en los cuatro recorridos de la etapa 4.
+**Criterio:** ficha lista con capturas, política de privacidad y borrado de cuenta; 12 personas probando 14 días; la app instalada desde Play sin fallos en los cuatro recorridos del hito 4.
 
-## Etapa 7 — Resistencia y seguridad (nueva)
+## Hito 7 — Resistencia y seguridad (nuevo)
 
 Demostrar, con pruebas ejecutadas, que GlyphLog aguanta a mucha gente a la vez, que nadie puede gastar la cuota de IA de otro y que no se puede leer ni tocar datos ajenos.
 
@@ -106,7 +106,7 @@ Demostrar, con pruebas ejecutadas, que GlyphLog aguanta a mucha gente a la vez, 
 
 **Límites:** todo se hace contra una copia, nunca contra producción sin avisar. Las pruebas de carga se anuncian antes y se acotan en el tiempo.
 
-## Etapa 8 — Donaciones y monetización (nueva)
+## Hito 8 — Donaciones y monetización (nuevo)
 
 Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir las condiciones de las tiendas.
 
@@ -126,21 +126,18 @@ Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir la
 
 Hoy el chat solo consulta tu colección y propone cambios en ella; no mira ningún catálogo. La versión 1.1 son tres hitos, definidos con sus criterios, costes y riesgos en [PLAN-version-1.1](./PLAN-version-1.1.md):
 
-1. **Listados del catálogo:** anime por temporada, y manga, juegos, series y películas por mes, en tarjetas con imagen y botón de añadir.
-2. **Tu colección y búsqueda por descripción:** «los que vi en invierno de 2025» y «un anime que iba de…».
-3. **Notas de voz:** transcritas en el propio dispositivo con TinyASR. Se puede adelantar.
+- **Hito 1.1.1. Listados del catálogo:** anime por temporada, y manga, juegos, series y películas por mes, en tarjetas con imagen y botón de añadir.
+- **Hito 1.1.2. Tu colección y búsqueda por descripción:** «los que vi en invierno de 2025» y «un anime que iba de…».
+- **Hito 1.1.3. Notas de voz:** transcritas en el propio dispositivo con TinyASR. Se puede adelantar.
 
 ---
 
-## Orden recomendado
+## Orden
 
-1. **Etapa 7** (Resistencia y seguridad): es la siguiente y no depende de nadie.
-2. **Etapa 6** (Google Play): publicar con la auditoría ya hecha.
-3. **Etapa 8** (Donaciones): en cualquier hueco; no bloquea nada.
-
-Se puede adelantar la 8 si apetece tenerla funcionando ya: toca solo la web y no depende de las demás.
-
-La **versión 1.1** no depende de las etapas 6 y 8. Falta decidir si va antes o después. Conviene pasar antes GlyphAI a Mistral.
+1. **Hito 7** (Resistencia y seguridad).
+2. **Versión 1.1** (Ampliar el chat de GlyphAI). Conviene pasar antes GlyphAI a Mistral.
+3. **Hito 8** (Donaciones): no bloquea nada y se puede adelantar a cualquier hueco.
+4. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
 
 ---
 

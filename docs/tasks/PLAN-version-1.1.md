@@ -1,7 +1,7 @@
 # Versión 1.1 — Ampliar el chat de GlyphAI
 
 Definido con Mario el 31/12/2026. Base revisada: `main` en `67a58ba`. Nada de esto está implementado.
-El resto de la hoja de ruta está en [PLAN-etapas-glyphlog](./PLAN-etapas-glyphlog.md).
+El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 ## Decisiones de Mario
 
@@ -12,7 +12,7 @@ El resto de la hoja de ruta está en [PLAN-etapas-glyphlog](./PLAN-etapas-glyphl
 - Se sigue con AniList aunque no haya contestado a la petición de permiso.
 - Voz con TinyASR. El texto se ve y se corrige antes de enviarlo; máximo 60 s; el audio no se guarda.
 - El paso a Mistral no entra en estos hitos: Mario lo quiere para el 1 o el 2 de enero de 2027.
-  Conviene hacerlo antes del hito 1, para ajustar y probar el chat una sola vez.
+  Conviene hacerlo antes del hito 1.1.1, para ajustar y probar el chat una sola vez.
 
 ## Coste estimado
 
@@ -27,7 +27,7 @@ de Haiku es el de `.env.production.example` (1,10 y 5,50 USD por millón de toke
 en AWS. El de Mistral es el de [su tabla](https://docs.mistral.ai/inference/pricing) (0,15 y 0,60 USD). Con el tope
 de 15 USD al mes y Haiku salen entre 1.000 y 2.400 listados.
 
-## Hito 1: listados del catálogo
+## Hito 1.1.1: listados del catálogo
 
 - Herramienta de solo lectura con tipo, temporada o mes, año y género opcional.
 - Fecha de hoy (Europe/Madrid) en las instrucciones del chat; ahora no está.
@@ -41,7 +41,7 @@ de 15 USD al mes y Haiku salen entre 1.000 y 2.400 listados.
 Hecho cuando: los cinco tipos se piden por periodo, salen con imagen, se añaden desde la tarjeta y una petición
 de un año entero devuelve los más populares y ofrece filtrar.
 
-## Hito 2: tu colección y búsqueda por descripción
+## Hito 1.1.2: tu colección y búsqueda por descripción
 
 - «Los que vi en invierno de 2025»: mismas tarjetas, sacadas de la colección. `entries.season` ya existe para anime.
 - «Un anime que iba de…»: de 1 a 3 candidatos, primero de la colección y después comprobados en el catálogo.
@@ -49,7 +49,7 @@ de un año entero devuelve los más populares y ofrece filtrar.
 
 Hecho cuando: ningún candidato aparece sin existir en el catálogo, y se ha medido el acierto con una lista de descripciones.
 
-## Hito 3: notas de voz con TinyASR
+## Hito 1.1.3: notas de voz con TinyASR
 
 No depende de los otros dos, así que se puede adelantar. Código y modelos: [dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), de Telegram, con licencia Apache 2.0.
 
