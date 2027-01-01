@@ -93,6 +93,10 @@ export function PrivacyPage() {
             red, incluida tu dirección IP.
           </li>
           <li>
+            <strong>Cloudflare Turnstile:</strong> al registrarte con contraseña, analiza tu IP y
+            señales del navegador para distinguir a las personas de los bots.
+          </li>
+          <li>
             <strong>Google Drive:</strong> guarda una copia de seguridad cifrada antes de salir de
             nuestro servidor.
           </li>

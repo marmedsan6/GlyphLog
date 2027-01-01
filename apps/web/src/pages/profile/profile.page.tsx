@@ -353,7 +353,7 @@ export function ProfilePage() {
 
       <DeviceManager />
 
-      {profile.has_password && <SecurityCard hasRecoveryCode={profile.has_recovery_code} />}
+      {profile.has_password && <SecurityCard googleLinked={profile.google_linked} hasRecoveryCode={profile.has_recovery_code} />}
 
       <SessionsCard />
 

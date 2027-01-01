@@ -4,6 +4,7 @@ import { useToast } from '@/hooks/use-toast'
 export interface GoogleLoginButtonProps {
   /** Deshabilita el botón sin deshabilitar visualmente el resto del formulario. */
   disabled?: boolean
+  linkAccount?: boolean
   /** Clases adicionales de Tailwind para personalizar el botón. */
   className?: string
 }
@@ -17,7 +18,7 @@ export interface GoogleLoginButtonProps {
  * 3. Redirige limpiamente de vuelta a /login con el `id_token` en el fragmento hash de la URL.
  * 4. Soporta todos los navegadores móviles y de escritorio de forma robusta.
  */
-export function GoogleLoginButton({ disabled = false, className = '' }: GoogleLoginButtonProps) {
+export function GoogleLoginButton({ disabled = false, className = '', linkAccount = false }: GoogleLoginButtonProps) {
   const { toast } = useToast()
 
   function handleClick() {
@@ -33,10 +34,21 @@ export function GoogleLoginButton({ disabled = false, className = '' }: GoogleLo
 
     const redirectUri = encodeURIComponent(`${window.location.origin}/login`)
     // Generar un nonce aleatorio para cumplir con OIDC
-    const nonce = Math.random().toString(36).substring(2) + Date.now().toString(36)
+    const nonce = crypto.randomUUID()
+    const state = linkAccount ? 'link-' + crypto.randomUUID() : ''
+    if (linkAccount) sessionStorage.setItem('google-link-state', state)
+    else sessionStorage.removeItem('google-link-state')
 
     // Redirigir a Google OAuth2 Consent Screen (flujo implícito OpenID Connect)
-    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=id_token&scope=openid%20email%20profile&nonce=${nonce}`
+    window.location.href = `https://accounts.google.com/o/oauth2/v2/auth?client_id=${clientId}&redirect_uri=${redirectUri}&response_type=id_token&scope=openid%20email%20profile&nonce=${nonce}${state ? '&state=' + state : ''}`
+  }
+
+  if (linkAccount) {
+    return (
+      <Button type="button" className="h-11" variant={disabled ? 'outline' : 'default'} disabled={disabled} onClick={handleClick}>
+        Vincular
+      </Button>
+    )
   }
 
   return (

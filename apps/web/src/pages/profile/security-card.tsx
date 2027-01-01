@@ -2,32 +2,41 @@ import { useState } from 'react'
 import { RecoveryCode } from '@/components/shared/recovery-code'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useChangePassword, useRenewRecoveryCode } from '@/hooks/useAccount'
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { newPasswordError } from '@/utils/new-password'
+import { GoogleLoginButton } from '@/components/shared/google-login-button'
+import { env } from '@/lib/env'
 
 type Panel = 'password' | 'code'
 
-/** Contraseña y código de recuperación. Las cuentas de Google no tienen ninguno. */
-export function SecurityCard({ hasRecoveryCode }: { hasRecoveryCode: boolean }) {
+/** Contraseña y código de recuperación. Solo se muestra cuando hay contraseña. */
+export function SecurityCard({
+  hasRecoveryCode,
+  googleLinked,
+}: {
+  hasRecoveryCode: boolean
+  googleLinked?: boolean
+}) {
   const [panel, setPanel] = useState<Panel | null>(null)
   const close = () => setPanel(null)
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle role="heading" aria-level={2}>
-          Contraseña y recuperación
+    <Card className="mx-2 rounded-[4px] shadow-none sm:mx-0">
+      <CardHeader className="p-5 pb-3">
+        <CardTitle
+          role="heading"
+          aria-level={2}
+          className="font-sans text-xl font-semibold tracking-normal"
+        >
+          Cómo entras
         </CardTitle>
-        {hasRecoveryCode && panel === null && (
-          <CardDescription>Ya tienes un código de recuperación.</CardDescription>
-        )}
       </CardHeader>
-      <CardContent className="space-y-4">
-        {!hasRecoveryCode && panel !== 'code' && (
+      <CardContent className="space-y-4 p-5 pt-0">
+        {!hasRecoveryCode && !googleLinked && panel !== 'code' && (
           <Alert>
             <AlertDescription>
               Aún no tienes código de recuperación. Sin él, si olvidas la contraseña no podrás
@@ -36,18 +45,42 @@ export function SecurityCard({ hasRecoveryCode }: { hasRecoveryCode: boolean }) 
           </Alert>
         )}
         {panel === null && (
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant={hasRecoveryCode ? 'outline' : 'default'}
-              onClick={() => setPanel('code')}
-            >
-              {hasRecoveryCode ? 'Generar otro código' : 'Crear código de recuperación'}
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setPanel('password')}>
-              Cambiar contraseña
-            </Button>
-          </div>
+          <ul className="divide-y divide-border text-sm">
+            <li className="flex items-center justify-between py-3">
+              Contraseña
+              <Button
+                type="button"
+                className="h-11"
+                variant="outline"
+                aria-label="Cambiar contraseña"
+                onClick={() => setPanel('password')}
+              >
+                Cambiar
+              </Button>
+            </li>
+            {(env.googleClientId || googleLinked) && (
+              <li className="flex items-center justify-between py-3">
+                Google
+                <GoogleLoginButton linkAccount disabled={googleLinked || !env.googleClientId} />
+              </li>
+            )}
+            <li className="flex items-center justify-between gap-2 py-3">
+              Código de recuperación
+              <Button
+                type="button"
+                className="h-11"
+                variant={hasRecoveryCode ? 'outline' : 'default'}
+                aria-label={
+                  hasRecoveryCode
+                    ? 'Crear otro código de recuperación'
+                    : 'Crear código de recuperación'
+                }
+                onClick={() => setPanel('code')}
+              >
+                {hasRecoveryCode ? 'Crear otro' : 'Crear'}
+              </Button>
+            </li>
+          </ul>
         )}
         {panel === 'password' && <PasswordForm hasRecoveryCode={hasRecoveryCode} onClose={close} />}
         {panel === 'code' && <RecoveryCodeForm replaces={hasRecoveryCode} onClose={close} />}
@@ -117,8 +150,8 @@ function PasswordForm({ hasRecoveryCode, onClose }: PasswordFormProps) {
         onChange={setRepeated}
       />
       <p className="text-xs text-muted-foreground">
-        Se cerrarán tus demás sesiones y se desconectarán la extensión y los asistentes.
-        Después te daremos un código de recuperación nuevo
+        Se cerrarán tus demás sesiones y se desconectarán la extensión y los asistentes. Después te
+        daremos un código de recuperación nuevo
         {replacesOld && ', porque el que tienes dejará de valer'}.
       </p>
       <FormError message={error} />

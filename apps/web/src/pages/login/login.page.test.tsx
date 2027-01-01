@@ -20,6 +20,7 @@ function renderLogin() {
     <MemoryRouter initialEntries={['/login']}>
       <Routes>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/profile" element={<p>Perfil</p>} />
         <Route path="/" element={<p>Portada</p>} />
         <Route path="/collection" element={<p>Colección</p>} />
       </Routes>
@@ -55,6 +56,25 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Portada')).toBeInTheDocument()
     expect(authService.loginWithGoogle).toHaveBeenCalledWith('google-token')
+  })
+
+  it('vincula desde el perfil sin cambiar de sesión', async () => {
+    sessionStorage.setItem('google-link-state', 'link-test')
+    window.history.replaceState(null, '', '/login#id_token=fixture&state=link-test')
+    renderLogin()
+    expect(await screen.findByText('Perfil')).toBeInTheDocument()
+    expect(authService.linkGoogle).toHaveBeenCalledWith('fixture')
+    expect(sessionStorage.getItem('google-link-state')).toBeNull()
+    expect(window.location.hash).toBe('')
+  })
+
+  it('rechaza una respuesta de vinculación de otra pestaña', async () => {
+    sessionStorage.setItem('google-link-state', 'link-test')
+    window.history.replaceState(null, '', '/login#id_token=other&state=link-other')
+    renderLogin()
+    expect(await screen.findByText(/solicitud de vinculación/)).toBeInTheDocument()
+    expect(authService.linkGoogle).not.toHaveBeenCalledWith('other')
+    expect(authService.loginWithGoogle).not.toHaveBeenCalledWith('other')
   })
 
   it('does not offer password recovery', () => {

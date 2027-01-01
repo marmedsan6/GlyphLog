@@ -6,12 +6,14 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { isAxiosError } from 'axios'
 import { useAuth } from '@/hooks/useAuth'
-import { loginUser, loginWithGoogle } from '@/services/auth.service'
+import { linkGoogle, loginUser, loginWithGoogle } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
 import { LegalLinks } from '@/components/shared/legal-page'
 import { env } from '@/lib/env'
 import { takeReturnTo } from '@/lib/return-to'
+import { queryClient } from '@/lib/query-client'
+import { toast } from '@/hooks/use-toast'
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -26,10 +28,23 @@ export function LoginPage() {
   const showGoogleButton = Boolean(env.googleClientId)
 
   useEffect(() => {
-    async function handleGoogleCallback(idToken: string) {
+    async function handleGoogleCallback(idToken: string, state: string | null) {
       setIsLoading(true)
       setError(null)
       try {
+        const pending = sessionStorage.getItem('google-link-state')
+        sessionStorage.removeItem('google-link-state')
+        if (state || pending) {
+          if (!pending || pending !== state) {
+            setError('La solicitud de vinculación no es válida. Vuelve a tu perfil.')
+            return
+          }
+          await linkGoogle(idToken)
+          await queryClient.invalidateQueries({ queryKey: ['profile'] })
+          toast({ title: 'Google vinculado: ya puedes entrar de las dos formas' })
+          navigate('/profile', { replace: true })
+          return
+        }
         const response = await loginWithGoogle(idToken)
         login(response.access_token)
         navigate(takeReturnTo(), { replace: true })
@@ -52,7 +67,7 @@ export function LoginPage() {
         // Limpiar el hash de la URL para seguridad
         window.history.replaceState(null, '', window.location.pathname + window.location.search)
 
-        void handleGoogleCallback(idToken)
+        void handleGoogleCallback(idToken, params.get('state'))
       }
     }
   }, [login, navigate])

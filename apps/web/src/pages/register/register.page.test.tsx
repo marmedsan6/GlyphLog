@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { RegisterPage } from './register.page'
+import { env } from '@/lib/env'
 import * as authService from '@/services/auth.service'
 
 vi.mock('@/services/auth.service')
@@ -10,7 +11,12 @@ vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: false, login: vi.fn(), logout: vi.fn() }),
 }))
 vi.mock('@/lib/env', () => ({
-  env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: '', googleClientId: '' },
+  env: {
+    apiUrl: 'http://localhost:8000/api/v1',
+    apiBaseUrl: '',
+    googleClientId: '',
+    turnstileSiteKey: '',
+  },
 }))
 
 describe('RegisterPage', () => {
@@ -59,4 +65,44 @@ describe('RegisterPage', () => {
     )
     expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacy')
   })
+})
+
+it('bloquea el alta al caducar la prueba y solicita otra tras un error', async () => {
+  const renderWidget = vi.fn((_node: HTMLElement, _options: Record<string, unknown>) => 'widget')
+  const remove = vi.fn()
+  vi.stubGlobal('turnstile', { render: renderWidget, remove })
+  Object.assign(env, { turnstileSiteKey: 'fixture' })
+  try {
+    vi.mocked(authService.registerUser).mockRejectedValueOnce(new Error('sin conexión'))
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <RegisterPage />
+      </MemoryRouter>
+    )
+    const submit = screen.getByRole('button', { name: 'Crear cuenta' })
+    expect(submit).toBeDisabled()
+    const options = renderWidget.mock.calls[0][1]
+    expect(options.action).toBe('register')
+    const solve = options.callback as (value: string) => void
+    const expire = options['expired-callback'] as () => void
+    act(() => solve('first'))
+    expect(submit).toBeEnabled()
+    act(expire)
+    expect(submit).toBeDisabled()
+    act(() => solve('second'))
+    await user.type(screen.getByLabelText('Email'), 'ana@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'secreto123')
+    await user.type(screen.getByLabelText('Confirmar contraseña'), 'secreto123')
+    await user.click(submit)
+    expect(authService.registerUser).toHaveBeenLastCalledWith(
+      expect.objectContaining({ captcha_token: 'second' })
+    )
+    expect(remove).toHaveBeenCalledWith('widget')
+    expect(renderWidget).toHaveBeenCalledTimes(2)
+    expect(submit).toBeDisabled()
+  } finally {
+    Object.assign(env, { turnstileSiteKey: '' })
+    vi.unstubAllGlobals()
+  }
 })

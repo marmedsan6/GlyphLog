@@ -50,3 +50,7 @@ export async function refreshAccessToken(): Promise<string> {
 export async function logoutSession(): Promise<void> {
   await authClient.post('/auth/logout')
 }
+
+export async function linkGoogle(idToken: string): Promise<void> {
+  await apiClient.post('/users/me/google', { id_token: idToken })
+}

@@ -2020,3 +2020,41 @@ web.
 **Alternativas.** Liberapay (su ayuda dice que los donativos de una sola vez no están bien resueltos:
 https://liberapay.com/about/faq), Buy Me a Coffee (cobra 5 %, según el plan de hitos) y cobro propio con
 Stripe (obliga a llevar reembolsos y datos de pago).
+
+## ADR-046
+
+### Vincular Google desde el perfil y verificar el registro con Turnstile
+
+**Fecha:** 2027-01-01 · **Estado:** primera parte del hito 1.2.3.
+
+**Acceso.** Conservamos el origen del alta en `provider`. La contraseña y el código dependen de sus
+hashes, y Google de `provider_id` (el `sub` firmado). El índice único de la 0013 cubre todos los
+orígenes. Así dos peticiones simultáneas no pueden asignar una identidad a dos cuentas. La subida
+no reescribe cuentas. La bajada elimina las vinculaciones nuevas de cuentas locales, conserva sus
+contraseñas y códigos y mantiene el acceso de las cuentas creadas con Google.
+
+**Sesión robada.** Solo se puede vincular con una sesión web abierta con identificador de sesión.
+Comprobamos la firma, el emisor, la audiencia, la caducidad y el correo verificado por Google.
+Exigimos que coincida con el de la cuenta y no permitimos sustituir un vínculo. No se vuelve a pedir
+la contraseña porque quien robe solo la sesión no podrá añadir su propio correo. Queda el riesgo de
+que también controle una identidad de Google con ese correo, por ejemplo si se reasigna una dirección
+de terceros. Permitir correos distintos exigiría volver a pedir la contraseña. La coincidencia por sí
+sola nunca vincula durante el acceso. El navegador distingue el retorno al perfil mediante un estado
+aleatorio de un solo uso por pestaña. La API vuelve a comprobar la sesión bajo bloqueo antes de escribir.
+Cambiar o recuperar la contraseña conserva el vínculo. Sigue vigente el código de la ADR-034.
+
+**Registro con contraseña.** Usamos el widget oficial y el cliente HTTPS existente. Tras limitar la
+frecuencia, la API canjea la prueba con Siteverify antes de consultar el correo o calcular el hash.
+Exige éxito, el host configurado y la acción `register`. Cloudflare invalida las pruebas usadas.
+Un fallo de red impide el alta. Solo la clave pública de prueba de éxito espera `example.com` sin acción.
+Sin `TURNSTILE_SECRET_KEY` la API avisa y desactiva la comprobación para desarrollo. En producción hay
+que configurar también `TURNSTILE_HOSTNAME` y compilar la web con `VITE_TURNSTILE_SITE_KEY`.
+La CSP permite el script y el marco de challenges.cloudflare.com.
+
+La CLI, MCP y el piloto Leptos usan el acceso con contraseña. La extensión se empareja mediante un código.
+Antes de extender el captcha al acceso habrá que prever esos clientes. El correo y los demás captchas
+quedan fuera de esta entrega.
+
+[Validación en el servidor](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/),
+[claves de prueba](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) y
+[CSP](https://developers.cloudflare.com/turnstile/reference/content-security-policy/).
