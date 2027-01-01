@@ -75,6 +75,11 @@ pub(crate) struct Model {
     pub(crate) requests: Arc<Mutex<Vec<Value>>>,
 }
 
+/// Un rechazo de AWS por exceso de peticiones.
+pub(crate) fn saturated() -> Vec<Value> {
+    vec![json!({"status": 429})]
+}
+
 /// Cliente que responde con `turns` en orden. Sin turnos restantes devuelve un error.
 pub(crate) async fn scripted(turns: Vec<Vec<Value>>) -> (ChatBedrock, Model) {
     let model = Model::default();
@@ -86,10 +91,16 @@ pub(crate) async fn scripted(turns: Vec<Vec<Value>>) -> (ChatBedrock, Model) {
                 |State(model): State<Model>, Json(request): Json<Value>| async move {
                     model.requests.lock().unwrap().push(request);
                     let turn = model.turns.lock().unwrap().pop_front();
-                    let status = if turn.is_some() { 200 } else { 400 };
+                    let status = match &turn {
+                        Some(frames) => frames
+                            .first()
+                            .and_then(|frame| frame["status"].as_u64())
+                            .unwrap_or(200),
+                        None => 400,
+                    };
                     let body: Vec<u8> = turn.iter().flatten().flat_map(event).collect();
                     (
-                        axum::http::StatusCode::from_u16(status).unwrap(),
+                        axum::http::StatusCode::from_u16(status as u16).unwrap(),
                         [(header::CONTENT_TYPE, "application/vnd.amazon.eventstream")],
                         body,
                     )
@@ -108,6 +119,7 @@ pub(crate) async fn scripted(turns: Vec<Vec<Value>>) -> (ChatBedrock, Model) {
         client: aws_sdk_bedrockruntime::Client::from_conf(config),
         model: "us.fixture:0".into(),
         read_timeout: Duration::from_secs(5),
+        saturated_wait: Duration::from_millis(1),
     };
     (client, model)
 }

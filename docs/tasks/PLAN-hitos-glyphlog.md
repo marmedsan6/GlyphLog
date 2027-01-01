@@ -19,7 +19,7 @@
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado y desplegado el 1/1/2027 |
 | 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nuevo) |
-| Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Hecha, a falta de probar las notas de voz en móviles reales |
+| Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Hecha y en producción el 1/1/2027 (PR 106, 107 y 108) |
 
 Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.
 

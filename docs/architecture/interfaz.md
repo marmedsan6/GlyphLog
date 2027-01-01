@@ -83,7 +83,7 @@ Toda la web usa `Skeleton` y `SkeletonScreen` de `apps/web/src/components/shared
 | Qué | Cómo |
 | --- | --- |
 | Código | `pnpm --filter web lint`, `pnpm --filter web typecheck` |
-| Tests | `NODE_OPTIONS=--no-experimental-webstorage pnpm --filter web test` |
+| Tests | `pnpm --filter web test` |
 | Ojo | Mirar la pantalla en el navegador, en móvil y en escritorio, con los tres temas |
 
 ## Pendiente

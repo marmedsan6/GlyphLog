@@ -1,7 +1,7 @@
 # Versión 1.1 — Ampliar el chat de GlyphAI
 
 Definido con Mario el 31/12/2026. Base revisada: `main` en `67a58ba`.
-Estado el 01/01/2027: hitos 1.1.1 y 1.1.2 hechos; 1.1.3 hecho a falta de la prueba en móviles reales.
+Estado el 01/01/2027: los tres hitos, hechos y en producción.
 El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 ## Decisiones de Mario
@@ -93,7 +93,7 @@ TinyASR `c2e03f2`, versión WebAssembly en Node, un hilo, Ryzen 5 6600H, 5 frase
 - Chrome con pantalla de móvil, procesador cuatro veces más lento, micrófono simulado y la configuración de nginx de
   producción: descarga única, frase de 4 s sin errores y el texto sale en 0,1 s al parar.
 - Después de recargar se puede grabar sin volver a descargar.
-- Falta un Android y un iPhone reales con la voz de Mario.
+- Mario la probó en su móvil el mismo día, ya en producción: funciona bien.
 
 ## Riesgo abierto
 

@@ -51,7 +51,7 @@ El estado del código manda sobre los documentos: si uno lo contradice, dilo.
 | Qué | Comando |
 |---|---|
 | Web | `pnpm --filter web lint`, `pnpm --filter web typecheck` |
-| Tests de la web | `NODE_OPTIONS=--no-experimental-webstorage pnpm --filter web test` (Node 26 rompe jsdom sin esa opción) |
+| Tests de la web | `pnpm --filter web test` |
 | Backend Rust | `cd apps/api-rust && cargo test --quiet`, o en Docker `bash scripts/migration/cargo.sh test --locked --manifest-path apps/api-rust/Cargo.toml` |
 | MCP y CLI | `pnpm --filter ./apps/mcp typecheck`, `pnpm --filter ./apps/mcp test`, `pnpm --filter ./apps/cli test` |
 | Stack local | `docker compose build && docker compose run --rm migrations && docker compose up -d` |

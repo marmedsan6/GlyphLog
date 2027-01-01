@@ -8,7 +8,7 @@ use super::*;
 use crate::{
     chat_bedrock::{
         ToolCall,
-        tests::{says, scripted, uses},
+        tests::{saturated, says, scripted, uses},
     },
     conversation_repository, conversation_service,
     entry_repository::EntryType,
@@ -396,6 +396,35 @@ async fn a_chat_streams_the_reply_and_persists_both_turns() {
         events[1..],
         [r#"{"error": "Error interno durante el streaming"}"#]
     );
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_saturated_model_is_retried_and_explained() {
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let user = api.session().await;
+    let ask = || json!({"messages": [{"role": "user", "content": "hola"}]});
+
+    // Cinco rechazos seguidos caben en los reintentos.
+    let mut turns = vec![saturated(); 5];
+    turns.push(says(&["Hola"]));
+    let (events, requests) = chat(&api.db, turns, user.id, ask()).await;
+    assert_eq!(events[1..], [r#"{"delta": "Hola"}"#, "[DONE]"]);
+    assert_eq!(requests.len(), 6);
+
+    // Con más, se dice qué pasa y no se cobra nada.
+    let (events, requests) = chat(&api.db, vec![saturated(); 7], user.id, ask()).await;
+    assert_eq!(requests.len(), 6);
+    assert_eq!(events.len(), 2);
+    assert!(events[1].contains("demasiadas peticiones"), "{}", events[1]);
+    let charged: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM ai_calls WHERE user_id = $1 AND cost_usd > 0")
+            .bind(user.id)
+            .fetch_one(&api.db)
+            .await
+            .unwrap();
+    assert_eq!(charged, 1, "solo la primera pregunta");
 }
 
 #[tokio::test]
