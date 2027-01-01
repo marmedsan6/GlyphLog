@@ -28,7 +28,10 @@ export function RegistrationCaptcha({ onToken }: { onToken: (token: string) => v
       setFailed(true)
     }
     function render() {
-      if (!container.current || !window.turnstile) return fail()
+      if (!container.current || !window.turnstile) {
+        script.remove()
+        return fail()
+      }
       widget = window.turnstile.render(container.current, {
         sitekey: env.turnstileSiteKey,
         action: 'register',
@@ -48,6 +51,8 @@ export function RegistrationCaptcha({ onToken }: { onToken: (token: string) => v
       script.addEventListener('load', render)
       script.addEventListener('error', fail)
       if (!script.isConnected) {
+        // Si falla mientras la pantalla está desmontada, tampoco debe quedar un script inerte.
+        script.addEventListener('error', () => script.remove(), { once: true })
         script.src = SOURCE
         document.head.appendChild(script)
       }

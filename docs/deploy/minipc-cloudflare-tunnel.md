@@ -204,6 +204,20 @@ cambiarlas obliga a reconstruir el servicio `web`.
 Con las dos variables vacías no aparece ningún enlace y `/support` no existe: no se puede activar sin
 recompilar. No hay webhooks ni tablas nuevas, así que la base y las migraciones no se tocan.
 
+## 8. Turnstile en el registro
+
+Configura las dos claves del mismo widget en `.env.production`. La API lee
+`TURNSTILE_SECRET_KEY` al arrancar. La web incorpora `VITE_TURNSTILE_SITE_KEY` al compilar,
+así que hay que recompilar la web al cambiar la clave pública. El secreto solo va en la API.
+`TURNSTILE_HOSTNAME` es el nombre de la web sin protocolo, puerto ni ruta. Si falta o está
+vacío se usa `glyphlog.qzz.io`. Autoriza ese dominio también en el widget de Cloudflare.
+
+- Con ambas claves, la API exige una prueba válida para el dominio y la acción `register`.
+  Si Cloudflare no responde, se rechaza el registro.
+- Con solo el secreto, la web no muestra el widget y la API rechaza el registro con contraseña.
+- Con solo la clave pública, la web muestra el widget pero la API acepta altas sin comprobarlo.
+- Sin claves, el registro queda sin captcha. La API avisa al arrancar siempre que falta el secreto.
+
 ## Rollback
 
 Si la VPS de Oracle revive: `docker compose -f docker-compose.prod.yml up -d`

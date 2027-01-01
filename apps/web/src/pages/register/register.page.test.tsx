@@ -106,3 +106,43 @@ it('bloquea el alta al caducar la prueba y solicita otra tras un error', async (
     vi.unstubAllGlobals()
   }
 })
+
+it('vuelve a cargar Turnstile al regresar al registro tras un fallo de red', () => {
+  Object.assign(env, { turnstileSiteKey: 'fixture' })
+  // Happy DOM dispara error al insertar scripts externos. Controlamos ambos eventos.
+  const append = document.head.appendChild.bind(document.head)
+  const spy = vi.spyOn(document.head, 'appendChild').mockImplementation((node) => {
+    if (node instanceof HTMLScriptElement) node.type = 'text/plain'
+    return append(node)
+  })
+  const selector = 'script[src*="challenges.cloudflare.com/turnstile"]'
+  const open = () =>
+    render(
+      <MemoryRouter>
+        <RegisterPage />
+      </MemoryRouter>
+    )
+  try {
+    const first = open()
+    const failed = document.querySelector(selector)
+    act(() => {
+      failed?.dispatchEvent(new Event('error'))
+    })
+    expect(screen.getByRole('alert')).toHaveTextContent('Cloudflare')
+    first.unmount()
+    open()
+    const retry = document.querySelector(selector)
+    expect(retry).not.toBe(failed)
+    const widget = vi.fn(() => 'widget')
+    vi.stubGlobal('turnstile', { render: widget, remove: vi.fn() })
+    act(() => {
+      retry?.dispatchEvent(new Event('load'))
+    })
+    expect(widget).toHaveBeenCalledOnce()
+  } finally {
+    spy.mockRestore()
+    document.querySelector(selector)?.remove()
+    Object.assign(env, { turnstileSiteKey: '' })
+    vi.unstubAllGlobals()
+  }
+})
