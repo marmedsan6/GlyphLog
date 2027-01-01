@@ -53,6 +53,7 @@ describe('FeedbackPage', () => {
       screen.getByLabelText('¿Qué estabas haciendo y qué ha pasado?'),
       'No responde'
     )
+    await user.click(screen.getByRole('checkbox', { name: /Podéis escribirme/ }))
     await user.click(screen.getByRole('button', { name: 'Enviar' }))
 
     expect(await screen.findByText('Recibido, gracias.')).toBeInTheDocument()
@@ -82,7 +83,8 @@ describe('FeedbackPage', () => {
     await user.click(screen.getByRole('button', { name: 'Me falta algo' }))
     expect(screen.queryByText('fallo.png')).not.toBeInTheDocument()
     await user.type(screen.getByLabelText('¿Qué te gustaría poder hacer?'), 'Letterboxd')
-    await user.click(screen.getByRole('checkbox', { name: /Podéis escribirme/ }))
+    // El permiso para escribir lo da la persona: la casilla empieza sin marcar.
+    expect(screen.getByRole('checkbox', { name: /Podéis escribirme/ })).not.toBeChecked()
     await user.click(screen.getByRole('button', { name: 'Enviar' }))
     await waitFor(() => expect(mockPost).toHaveBeenCalled())
     expect(sent()).toEqual({ kind: 'missing', message: 'Letterboxd', contact_allowed: 'false' })

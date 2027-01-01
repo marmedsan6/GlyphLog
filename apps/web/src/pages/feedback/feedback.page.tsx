@@ -29,7 +29,7 @@ export function FeedbackPage() {
     searchParams.get(BUG_PARAM.name) === BUG_PARAM.value ? 'bug' : 'missing'
   )
   const [message, setMessage] = useState('')
-  const [contactAllowed, setContactAllowed] = useState(true)
+  const [contactAllowed, setContactAllowed] = useState(false)
   const [screenshot, setScreenshot] = useState<File | null>(null)
   const [isPreparing, setIsPreparing] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
