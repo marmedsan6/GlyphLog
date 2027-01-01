@@ -1943,3 +1943,30 @@ el botón.
 
 **Alternativas.** La API de voz del navegador (en Chrome manda el audio a Google), Whisper en WASM (más
 pesado) y transcribir en el servidor (cuesta CPU o dinero, y el audio sale del dispositivo).
+
+## ADR-042
+
+### Buscar por descripción: el modelo propone y el servidor comprueba
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** «Un anime que iba de una elfa que vive mil años» no se puede buscar en AniList, IGDB ni
+Trakt, que solo entienden títulos. El modelo suele saber la respuesta, pero también se la inventa.
+
+**Decisión.** La herramienta `find_work` recibe de una a tres obras con título, tipo y año. El servidor
+busca cada una en la colección y, si no está, en el catálogo. Solo la da por buena si el título, traducido
+u original, es igual (sin contar acentos ni puntuación), o si comparte alguna palabra y el año difiere como
+mucho en uno. Entre varias gana el título igual y después el año más cercano. La tarjeta es la obra encontrada, nunca el
+texto del modelo. Se guarda en `metadata.candidates`, y al abrir la conversación se recalcula si ya está
+en la colección.
+
+Los listados de la colección (`list_collection`) usan la misma consulta guardada y el mismo endpoint que
+los del catálogo (ADR-040), con `source: "collection"`. La temporada es la de estreno: la fecha en que se
+vio una obra no se filtra.
+
+**Contrapartida.** Una obra que el modelo no conozca no aparece. Cada búsqueda son al menos dos llamadas
+al modelo, y la cuenta de AWS rechaza peticiones si llegan muchas en un minuto.
+
+**Alternativas.** Guardar sinopsis y buscar por significado con embeddings (encontraría obras
+desconocidas para el modelo, pero exige descargar y mantener un catálogo que AniList no permite
+acumular) y enseñar lo que diga el modelo sin comprobarlo.

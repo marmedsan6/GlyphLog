@@ -3,7 +3,7 @@ import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markd
 import remarkGfm from 'remark-gfm'
 import { cn } from '@/lib/utils'
 import type { AIChatMessage } from '@/hooks/useAIChat'
-import { ChatListing } from '@/components/shared/chat/chat-listing'
+import { ChatCandidates, ChatListing } from '@/components/shared/chat/chat-listing'
 import { ChatProposalList, type DecideProposal } from '@/components/shared/chat/chat-proposal-list'
 import { ChatRecommendationList } from '@/components/shared/chat/chat-recommendation-list'
 import { ChatYoutubeSuggestionList } from '@/components/shared/chat/chat-youtube-suggestion-list'
@@ -93,8 +93,8 @@ const MARKDOWN_COMPONENTS: Components = {
  * Burbuja de un mensaje del chat: usuario a la derecha (acento), GlyphAI a la
  * izquierda (superficie). Muestra un indicador pulsante mientras el asistente
  * genera su respuesta (burbuja vacía + isStreaming). Si el mensaje lleva
- * `metadata.recommendations`, `metadata.suggestions`, `metadata.proposals` o
- * `metadata.listings`, renderiza las tarjetas debajo del texto.
+ * `metadata.recommendations`, `metadata.suggestions`, `metadata.proposals`,
+ * `metadata.listings` o `metadata.candidates`, renderiza las tarjetas debajo del texto.
  */
 export function ChatMessage({
   message,
@@ -106,6 +106,7 @@ export function ChatMessage({
   const hasSuggestions = (message.metadata?.suggestions?.length ?? 0) > 0
   const hasProposals = (message.metadata?.proposals?.length ?? 0) > 0
   const listings = message.metadata?.listings ?? []
+  const candidates = message.metadata?.candidates ?? []
   const loadingType = message.metadata?.loading
 
   return (
@@ -116,7 +117,7 @@ export function ChatMessage({
           isUser
             ? 'whitespace-pre-wrap bg-primary text-primary-foreground'
             : 'border border-border bg-muted text-foreground',
-          listings.length > 0 && 'w-full'
+          (listings.length > 0 || candidates.length > 0) && 'w-full'
         )}
       >
         {loadingType === 'youtube' ? (
@@ -178,6 +179,7 @@ export function ChatMessage({
         {listings.map((query) => (
           <ChatListing key={JSON.stringify(query)} query={query} />
         ))}
+        {candidates.length > 0 && <ChatCandidates items={candidates} />}
         {hasProposals && (
           <ChatProposalList
             proposals={message.metadata!.proposals!}

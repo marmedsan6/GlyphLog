@@ -134,6 +134,7 @@ impl TraktClient {
             season: None,
             external_id: Some(id.to_string()),
             release_status: Some(release_status(kind, item)),
+            original_title: text(&item["title"]),
         }
     }
 
@@ -400,7 +401,7 @@ impl TraktClient {
         } else {
             let kind = if series { "shows" } else { "movies" };
             self.request(http, &format!("/{kind}/popular")).query(&[
-                ("years", q.year as usize),
+                ("years", q.year.ok_or(Failed)? as usize),
                 ("limit", BATCH),
                 ("page", page),
             ])

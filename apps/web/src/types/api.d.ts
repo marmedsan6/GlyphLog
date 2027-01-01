@@ -1477,11 +1477,13 @@ export interface components {
             cover_url: string | null;
             /** Format: uuid */
             entry_id: string | null;
-            external_id: string;
-            external_source: components["schemas"]["ExternalSource"];
+            external_id: string | null;
+            external_source: null | components["schemas"]["ExternalSource"];
             genres: string[];
             /** Format: double */
             progress_total: number | null;
+            /** Format: double */
+            rating: number | null;
             release_status: null | components["schemas"]["ReleaseStatus"];
             /** Format: double */
             score: number | null;
@@ -1496,6 +1498,19 @@ export interface components {
             items: components["schemas"]["ListingItem"][];
             page: number;
         };
+        ListingQuery: {
+            genre?: string | null;
+            /** Format: int32 */
+            month?: number | null;
+            season?: null | components["schemas"]["AnimeSeason"];
+            source: components["schemas"]["ListingSource"];
+            status?: null | components["schemas"]["EntryStatus"];
+            type: components["schemas"]["EntryType"];
+            /** Format: int32 */
+            year?: number | null;
+        };
+        /** @enum {string} */
+        ListingSource: "catalog" | "collection";
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -2416,11 +2431,15 @@ export interface operations {
         parameters: {
             query: {
                 type: components["schemas"]["EntryType"];
-                year: number;
+                /** @description Por defecto, catalog */
+                source?: components["schemas"]["ListingSource"];
+                status?: components["schemas"]["EntryStatus"];
+                /** @description Obligatorio en el catálogo */
+                year?: number;
                 season?: components["schemas"]["AnimeSeason"];
                 month?: number;
                 genre?: string;
-                /** @description Por defecto, 1 */
+                /** @description Por defecto, 1. Máximo de 50 en el catálogo */
                 page?: number;
             };
             header?: never;
@@ -2429,7 +2448,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Obras por popularidad */
+            /** @description Catálogo por popularidad o colección por nota */
             200: {
                 headers: {
                     [name: string]: unknown;

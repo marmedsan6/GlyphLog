@@ -78,7 +78,7 @@ async fn anilist_paginates_by_48_and_distinguishes_month_from_season() {
         assert_eq!(result.items.len(), 12);
         assert_eq!(
             result.items[0].external_id,
-            ((page - 1) * 12 + 1).to_string()
+            Some(((page - 1) * 12 + 1).to_string())
         );
         assert_eq!(result.items[0].score, Some(8.4));
         assert_eq!(result.items[0].progress_total, Some(12.));
@@ -88,7 +88,7 @@ async fn anilist_paginates_by_48_and_distinguishes_month_from_season() {
     origin.set(response(vec![anime(49, "Final", 1, None, &[])], false));
     let end = c.listing(&db, Uuid::nil(), &q, 5).await.unwrap();
     assert!(!end.has_more);
-    assert_eq!(end.items[0].external_id, "49");
+    assert_eq!(end.items[0].external_id.as_deref(), Some("49"));
     let requests = origin.bodies();
     for text in [
         "perPage: 48",
@@ -186,4 +186,69 @@ async fn trakt_merges_months_excludes_anime_and_translates_only_visible_titles()
             .unwrap()
             .contains("/movies/popular?years=2025&limit=48&page=1")
     );
+}
+
+#[test]
+fn old_queries_and_collection_filters() {
+    let old = query(
+        json!({"source":"catalog","type":"anime","year":2025,"season":"winter","month":null,"genre":null}),
+    );
+    assert!(old.status.is_none());
+    assert!(old.validate(1).is_ok());
+    for v in [
+        json!({"type":"anime"}),
+        json!({"type":"anime","year":2025,"status":"completed"}),
+        json!({"source":"collection","type":"anime","season":"winter"}),
+        json!({"source":"collection","type":"game","season":"winter","year":2025}),
+        json!({"source":"collection","type":"anime","month":1}),
+        json!({"source":"collection","type":"anime","genre":"action"}),
+    ] {
+        assert!(matches!(query(v).validate(1), Err(ApiError::Invalid(_))));
+    }
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn candidates_use_source_order_prefer_exact_titles_and_report_outages() {
+    let db = database().await;
+    let mut film = anime(4, "Your Name.", 1, None, &[]);
+    film["title"]["romaji"] = json!("Kimi no Na wa.");
+    let origin = FakeOrigin::start(response(
+        vec![
+            anime(1, "Zeta", 1, None, &[]),
+            anime(2, "Ámbar", 1, None, &[]),
+            anime(3, "Beta", 1, None, &[]),
+            film,
+        ],
+        false,
+    ))
+    .await;
+    let c = catalog_at(&origin);
+    let candidate = |title: &str, year: i32| json!({"type":"anime","title":title,"year":year});
+    let find = async |v: Value| find_work(&c, &db, Uuid::nil(), &v).await.unwrap();
+    for bad in [
+        json!([]),
+        json!([{"type":"anime","title":"Sin año"}]),
+        json!(vec![candidate("A", 2026); 4]),
+    ] {
+        let (_, items) = find(json!({"candidates":bad})).await;
+        assert!(items.is_empty());
+    }
+    assert_eq!(origin.count(), 0);
+    let (_,items)=find(json!({"candidates":[candidate("La leyenda de Zeta",2025),candidate("AMBAR",2000),candidate("Beta",2026)]})).await;
+    assert_eq!(
+        items.iter().map(|i| i.title.as_str()).collect::<Vec<_>>(),
+        ["Zeta", "Ámbar", "Beta"]
+    );
+    let (text, items) = find(json!({"candidates":[candidate("Inventada",2026)]})).await;
+    assert!(items.is_empty() && text.contains("No se han encontrado"));
+    // El nombre japonés también vale, aunque la tarjeta enseñe el inglés.
+    let (_, items) = find(json!({"candidates":[candidate("Kimi no na wa",2000)]})).await;
+    assert_eq!(items[0].title, "Your Name.");
+    origin.set(Reply::Status(400, None));
+    for _ in 0..2 {
+        let (text, items) = find(json!({"candidates":[candidate("Otra",2026)]})).await;
+        assert!(items.is_empty() && text.contains("catálogo no responde"));
+    }
+    assert_eq!(origin.count(), 6);
 }

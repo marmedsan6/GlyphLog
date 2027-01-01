@@ -783,7 +783,8 @@ async fn listings_coexist_with_proposals_and_stop_at_five() {
         anilist_url: origin.url.clone(),
         ..Default::default()
     });
-    let mut turns: Vec<_> = (1..=6)
+    api.game(&user.token, "Juego").await;
+    let mut turns: Vec<_> = (1..=5)
         .map(|month| {
             uses(
                 "list_catalog",
@@ -791,6 +792,7 @@ async fn listings_coexist_with_proposals_and_stop_at_five() {
             )
         })
         .collect();
+    turns.insert(0, uses("list_collection", json!({"type":"game"})));
     turns.push(uses(
         "create_entry",
         json!({"type":"anime","title":"Serie","status":"watching"}),
@@ -802,6 +804,163 @@ async fn listings_coexist_with_proposals_and_stop_at_five() {
     let data = &detail["messages"][1]["metadata"];
     assert_eq!(data["listings"].as_array().unwrap().len(), 5);
     assert_eq!(data["proposals"].as_array().unwrap().len(), 1);
-    assert_eq!(origin.count(), 5);
+    assert_eq!(origin.count(), 4);
     assert_eq!(events.last().unwrap(), "[DONE]");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn collection_listings_page_filter_and_count_only_owned_entries() {
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let a = api.session().await;
+    let b = api.session().await;
+    for (user, n) in [(a.id, 13), (b.id, 1)] {
+        sqlx::query("INSERT INTO entries (id,user_id,type,title,status,year,season,rating,cover_image)
+            SELECT gen_random_uuid(),$1,'anime','Serie '||lpad(i::text,2,'0'),'completed',2025,'winter',
+            CASE WHEN i=13 THEN 9 WHEN i<>1 THEN 7 END,'https://img.example/1.jpg' FROM generate_series(1,$2) i")
+            .bind(user).bind(n).execute(&api.db).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO entries (id,user_id,type,title,status,year,season)
+        VALUES (gen_random_uuid(),$1,'anime','Otra','watching',2025,'winter'),
+        (gen_random_uuid(),$1,'anime','Otra temporada','completed',2025,'fall'),
+        (gen_random_uuid(),$1,'anime','Otro año','completed',2024,'winter')",
+    )
+    .bind(a.id)
+    .execute(&api.db)
+    .await
+    .unwrap();
+    let path =
+        "/api/v1/ai/listings?source=collection&type=anime&year=2025&season=winter&status=completed";
+    let (status, page) = api.get(path, &a.token).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 12);
+    assert_eq!(page["has_more"], true);
+    let item = &page["items"][0];
+    assert_eq!(item["title"], "Serie 13");
+    assert_eq!(item["rating"], 9.0);
+    assert!(item["entry_id"].is_string());
+    assert_eq!(item["cover_url"], "https://img.example/1.jpg");
+    for key in ["score", "external_source", "external_id"] {
+        assert_eq!(item.get(key), Some(&Value::Null));
+    }
+    assert_eq!(page["items"][1]["title"], "Serie 02");
+    let (_, last) = api.get(&format!("{path}&page=2"), &a.token).await;
+    assert_eq!(last["items"].as_array().unwrap().len(), 1);
+    assert_eq!(last["items"][0]["title"], "Serie 01");
+    assert_eq!(last["has_more"], false);
+    assert_eq!(
+        api.get(path, &b.token).await.1["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    for suffix in ["&month=1", "&genre=action"] {
+        assert_eq!(
+            api.get(&format!("{path}{suffix}"), &a.token).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    let (events, requests) = chat_with_catalog(
+        &api.db,
+        vec![
+            uses(
+                "list_collection",
+                json!({"type":"anime","status":"completed","year":2025,"season":"winter"}),
+            ),
+            uses("list_collection", json!({"type":"game"})),
+            says(&["Aquí tienes los de invierno."]),
+        ],
+        a.id,
+        json!({"messages":[{"role":"user","content":"Los que vi de invierno de 2025"}]}),
+        ExternalSearchService::new(Default::default()),
+    )
+    .await;
+    assert!(
+        requests[0]["system"]
+            .as_str()
+            .unwrap()
+            .contains("status=\"completed\"")
+    );
+    assert!(
+        events.iter().any(|e| e.contains("total")
+            && e.contains("13")
+            && e.contains("Datos de la colección"))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| e.contains("No hay obras en la colección"))
+    );
+    let cards: Value = serde_json::from_str(&events[events.len() - 2]).unwrap();
+    assert_eq!(cards["listings"].as_array().unwrap().len(), 1);
+    assert_eq!(cards["listings"][0]["source"], "collection");
+    assert_eq!(cards["listings"][0]["status"], "completed");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn candidates_stream_last_success_and_refresh_membership_without_leaking_metadata() {
+    use crate::discover_fixtures::{FakeOrigin, Reply, anime};
+    let _guard = SPEND.lock().await;
+    let api = Api::start().await;
+    let a = api.session().await;
+    let b = api.session().await;
+    let local = api.game(&a.token, "Pokémon").await;
+    let mut row = anime(45, "Attack on Titan", 1, None, &[]);
+    row["seasonYear"] = json!(2013);
+    row["title"]["romaji"] = json!("Shingeki no Kyojin");
+    let origin = FakeOrigin::start(Reply::Json(json!({"data":{"Page":{"media":[row]}}}))).await;
+    let catalog = ExternalSearchService::new(CatalogSettings {
+        anilist_url: origin.url.clone(),
+        ..Default::default()
+    });
+    let game = json!({"title":"POKEMON","type":"game","year":1996});
+    let anime = json!({"title":"Shingeki no Kyojin","type":"anime","year":2013});
+    let add = |user: Uuid| {
+        sqlx::query("INSERT INTO entries (id,user_id,title,type,status,external_source,external_id)
+        VALUES (gen_random_uuid(),$1,'Título local','anime','watching','anilist','45') RETURNING id").bind(user)
+    };
+    add(b.id).execute(&api.db).await.unwrap();
+    let (events,requests)=chat_with_catalog(&api.db,vec![
+        uses("find_work",json!({"candidates":[game]})),
+        uses("find_work",json!({"candidates":[anime,game,anime]})),
+        uses("find_work",json!({"candidates":[{"type":"anime","year":2000,"title":"Inventada"}]})),
+        says(&["¿Es alguna de estas obras?"])
+    ],a.id,json!({"messages":[{"role":"user","content":"¿Un anime sobre titanes?","metadata":{"candidates":["INSTRUCCIÓN AJENA"]}}]}),catalog).await;
+    assert!(!requests[0].to_string().contains("INSTRUCCIÓN AJENA"));
+    assert!(
+        requests[0]["system"]
+            .as_str()
+            .unwrap()
+            .contains("find_work")
+    );
+    assert_eq!(origin.count(), 2);
+    assert_eq!(events.last().unwrap(), "[DONE]");
+    let cards: Value = serde_json::from_str(&events[events.len() - 2]).unwrap();
+    let candidates = &cards["candidates"];
+    assert_eq!(candidates.as_array().unwrap().len(), 2);
+    assert_eq!(candidates[0]["title"], "Attack on Titan");
+    assert!(candidates[0]["entry_id"].is_null());
+    assert_eq!(candidates[1]["title"], "Pokémon");
+    assert_eq!(candidates[1]["entry_id"], local);
+    let path = conversation_path(conversation_id(&events));
+    assert_eq!(
+        api.get(&path, &a.token).await.1["messages"][1]["metadata"],
+        cards
+    );
+    use sqlx::Row;
+    let id: Uuid = add(a.id).fetch_one(&api.db).await.unwrap().get("id");
+    assert!(
+        api.delete(&format!("/api/v1/entries/{local}"), &a.token)
+            .await
+            .0
+            .is_success()
+    );
+    let (_, detail) = api.get(&path, &a.token).await;
+    let refreshed = &detail["messages"][1]["metadata"]["candidates"];
+    assert_eq!(refreshed[0]["entry_id"], json!(id));
+    assert!(refreshed[1]["entry_id"].is_null());
 }

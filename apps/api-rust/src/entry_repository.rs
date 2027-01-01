@@ -898,6 +898,40 @@ pub(crate) async fn delete_owned(
     .await
 }
 
+#[derive(sqlx::FromRow)]
+pub(crate) struct ListingRow {
+    #[sqlx(flatten)]
+    pub entry: Entry,
+    pub total: i64,
+}
+
+pub(crate) async fn listing(
+    db: &PgPool,
+    user: Uuid,
+    q: &crate::listing_service::ListingQuery,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<Vec<ListingRow>> {
+    sqlx::query_as(
+        "SELECT id,user_id,title,type,status,rating,year,notes,cover_image,
+        NULLIF(genres::jsonb,'null'::jsonb) AS genres,season,external_source,external_id,
+        progress_unit,progress_total,current_progress,false AS has_history,created_at,updated_at,
+        release_status::text,NULL::jsonb AS seasons,COUNT(*) OVER() AS total
+        FROM entries WHERE user_id=$1 AND type=$2 AND ($3::integer IS NULL OR year=$3)
+        AND ($4::text IS NULL OR season=$4) AND ($5::entry_status IS NULL OR status=$5)
+        ORDER BY rating DESC NULLS LAST,title,id LIMIT $6 OFFSET $7",
+    )
+    .bind(user)
+    .bind(q.r#type)
+    .bind(q.year)
+    .bind(q.season.map(Season::as_str))
+    .bind(q.status)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
 const OWNED_ENTRY: &str = "
     SELECT e.id, e.user_id, e.title, e.type, e.status, e.rating, e.year, e.notes,
         e.cover_image, NULLIF(e.genres::jsonb, 'null'::jsonb) AS genres,

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { ChatListing } from './chat-listing'
+import { ChatCandidates, ChatListing } from './chat-listing'
 import { getListing, type ListingItem, type ListingQuery } from '@/services/ai.service'
 import { createEntry } from '@/services/entry.service'
 import type { EntryResponse } from '@/types'
@@ -30,6 +30,7 @@ function makeItem(id: number, overrides: Partial<ListingItem> = {}): ListingItem
     cover_url: 'https://example.com/cover.jpg',
     genres: [],
     score: 8.2,
+    rating: null,
     external_source: 'anilist',
     external_id: String(id),
     season: 'winter',
@@ -40,10 +41,10 @@ function makeItem(id: number, overrides: Partial<ListingItem> = {}): ListingItem
   }
 }
 
-function renderListing() {
+function renderListing(listing = query) {
   return render(
     <TestQueryProvider>
-      <ChatListing query={query} />
+      <ChatListing query={listing} />
     </TestQueryProvider>
   )
 }
@@ -120,6 +121,32 @@ describe('ChatListing', () => {
     mockGetListing.mockResolvedValue({ items: [], page: 1, has_more: false })
     renderListing()
 
-    expect(await screen.findByText(/No hay nada en el catálogo/)).toBeInTheDocument()
+    expect(await screen.findByText(/No hay nada con esos filtros/)).toBeInTheDocument()
+  })
+
+  it('en la colección enseña tu nota y enlaza la ficha, aunque la obra se escribiera a mano', async () => {
+    const mine = { external_source: null, external_id: null, score: null, entry_id: 'e1' }
+    mockGetListing.mockResolvedValue({
+      items: [makeItem(1, { ...mine, rating: 9 }), makeItem(2, { ...mine, entry_id: 'e2' })],
+      page: 1,
+      has_more: false,
+    })
+    renderListing({ ...query, source: 'collection', status: 'completed' })
+
+    expect(await screen.findByText('Tu nota: 9,0')).toBeInTheDocument()
+    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: 'Ver ficha: abrir tu ficha de Obra 2' })).toBeVisible()
+  })
+
+  it('los candidatos enseñan el año y se pueden añadir', () => {
+    render(
+      <TestQueryProvider>
+        <ChatCandidates items={[makeItem(1, { year: 2023 }), makeItem(2, { entry_id: 'e2' })]} />
+      </TestQueryProvider>
+    )
+    const list = screen.getByRole('list', { name: 'Obras que encajan' })
+    expect(within(list).getByText('2023')).toBeInTheDocument()
+    expect(within(list).getByRole('button', { name: 'Añadir Obra 1' })).toBeEnabled()
+    expect(within(list).getByRole('link', { name: /Obra 2/ })).toHaveAttribute('href', '/entries/e2')
   })
 })

@@ -550,13 +550,30 @@
             }
           },
           {
+            "name": "source",
+            "in": "query",
+            "description": "Por defecto, catalog",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListingSource"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EntryStatus"
+            }
+          },
+          {
             "name": "year",
             "in": "query",
-            "required": true,
+            "description": "Obligatorio en el catálogo",
+            "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32",
-              "minimum": 1950
+              "format": "int32"
             }
           },
           {
@@ -589,18 +606,17 @@
           {
             "name": "page",
             "in": "query",
-            "description": "Por defecto, 1",
+            "description": "Por defecto, 1. Máximo de 50 en el catálogo",
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 50,
               "minimum": 1
             }
           }
         ],
         "responses": {
           "200": {
-            "description": "Obras por popularidad",
+            "description": "Catálogo por popularidad o colección por nota",
             "content": {
               "application/json": {
                 "schema": {
@@ -7430,6 +7446,7 @@
           "cover_url",
           "genres",
           "score",
+          "rating",
           "external_source",
           "external_id",
           "season",
@@ -7452,10 +7469,20 @@
             "format": "uuid"
           },
           "external_id": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "external_source": {
-            "$ref": "#/components/schemas/ExternalSource"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ExternalSource"
+              }
+            ]
           },
           "genres": {
             "type": "array",
@@ -7464,6 +7491,13 @@
             }
           },
           "progress_total": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "rating": {
             "type": [
               "number",
               "null"
@@ -7534,6 +7568,70 @@
             "minimum": 0
           }
         }
+      },
+      "ListingQuery": {
+        "type": "object",
+        "required": [
+          "source",
+          "type"
+        ],
+        "properties": {
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "month": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "season": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AnimeSeason"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/ListingSource"
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EntryStatus"
+              }
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/EntryType"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListingSource": {
+        "type": "string",
+        "enum": [
+          "catalog",
+          "collection"
+        ]
       },
       "LoginRequest": {
         "type": "object",

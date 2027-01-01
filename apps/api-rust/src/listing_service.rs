@@ -3,7 +3,7 @@ use crate::{
     catalog_clients::{SearchResult, parse_igdb},
     collection_turn,
     discover_cache::{CachePolicy, DiscoverCache, LoadError, system_clock},
-    entry_repository::{EntryType, ExternalSource, ReleaseStatus},
+    entry_repository::{self, EntryStatus, EntryType, ExternalSource, ReleaseStatus},
     error::ApiError,
     external_search::ExternalSearchService,
     season::{DateRange, Season, madrid_date},
@@ -25,19 +25,26 @@ pub(crate) const BATCH: usize = 48;
 const DOWN: ApiError =
     ApiError::Unavailable("No se ha podido consultar el catálogo. Vuelve a intentarlo más tarde.");
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum ListingSource {
+    #[default]
+    Catalog,
+    Collection,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ListingQuery {
-    #[serde(default = "catalog")]
-    pub source: String,
+    #[serde(default)]
+    #[schema(required)]
+    pub source: ListingSource,
     pub r#type: EntryType,
-    pub year: i32,
+    pub year: Option<i32>,
     pub season: Option<Season>,
     pub month: Option<u32>,
     pub genre: Option<String>,
-}
-fn catalog() -> String {
-    "catalog".into()
+    pub status: Option<EntryStatus>,
 }
 
 #[derive(Serialize, utoipa::ToSchema)]
@@ -45,9 +52,11 @@ pub(crate) struct ListingPage {
     pub items: Vec<ListingItem>,
     page: usize,
     pub has_more: bool,
+    #[serde(skip)]
+    pub total: Option<i64>,
 }
 
-#[derive(Clone, Serialize, utoipa::ToSchema)]
+#[derive(Clone, Serialize, Deserialize, utoipa::ToSchema)]
 pub(crate) struct ListingItem {
     r#type: EntryType,
     pub title: String,
@@ -58,9 +67,12 @@ pub(crate) struct ListingItem {
     genres: Vec<String>,
     #[schema(required)]
     score: Option<f64>,
-    #[schema(value_type=ExternalSource)]
-    external_source: &'static str,
-    external_id: String,
+    #[schema(required)]
+    rating: Option<f64>,
+    #[schema(required,value_type=Option<ExternalSource>)]
+    external_source: Option<String>,
+    #[schema(required)]
+    external_id: Option<String>,
     #[schema(required)]
     season: Option<Season>,
     #[schema(required)]
@@ -70,7 +82,75 @@ pub(crate) struct ListingItem {
     #[schema(required)]
     pub entry_id: Option<Uuid>,
 }
+impl From<entry_repository::Entry> for ListingItem {
+    fn from(e: entry_repository::Entry) -> Self {
+        use rust_decimal::prelude::ToPrimitive;
+        Self {
+            r#type: e.r#type,
+            title: e.title,
+            year: e.year,
+            cover_url: e.cover_image,
+            genres: e.genres.map(|g| g.0).unwrap_or_default(),
+            score: None,
+            rating: e.rating.and_then(|n| n.to_f64()),
+            external_source: e.external_source,
+            external_id: e.external_id,
+            season: e.season.as_deref().and_then(Season::parse),
+            progress_total: e.progress_total.and_then(|n| n.to_f64()),
+            release_status: e.release_status,
+            entry_id: Some(e.id),
+        }
+    }
+}
+
+/// Sin acentos ni signos: «Journey's» y «Journey’s» son el mismo título.
+fn title_key(title: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
+    let plain: String = title
+        .nfd()
+        .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+        .collect();
+    crate::title_match::normalize_title(if plain.trim().is_empty() {
+        title
+    } else {
+        &plain
+    })
+}
+
+/// Las fuentes devuelven algo parecido aunque la obra no exista: sin una palabra en común, que
+/// coincida el año no dice nada.
+fn share_word(a: &str, b: &str) -> bool {
+    let words = |text: &str| {
+        text.split(|c: char| !c.is_alphanumeric())
+            .filter(|word| word.chars().count() > 3)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let other = words(b);
+    words(a).iter().any(|word| other.contains(word))
+}
+
 impl ListingItem {
+    pub(crate) fn refresh(&mut self, owned: &[works_repository::OwnedWork]) {
+        let mut same = owned.iter().filter(|e| e.r#type == self.r#type);
+        self.entry_id = same
+            .clone()
+            .find(|e| {
+                self.external_id.is_some()
+                    && e.external_source == self.external_source
+                    && e.external_id == self.external_id
+            })
+            .or_else(|| {
+                let key = title_key(&self.title);
+                same.find(|e| {
+                    (self.external_id.is_none() || e.external_id.is_none())
+                        && (e.year.is_none() || self.year.is_none() || e.year == self.year)
+                        && title_key(&e.title) == key
+                })
+            })
+            .map(|e| e.id);
+    }
+
     pub(crate) fn new(result: SearchResult, score: Option<f64>) -> Result<Self, LoadError> {
         Ok(Self {
             r#type: result.entry_type,
@@ -79,8 +159,9 @@ impl ListingItem {
             cover_url: result.cover_image,
             genres: result.genres,
             score: score.filter(|s| (0.0..=10.0).contains(s)),
-            external_source: ExternalSource::for_type(result.entry_type).as_str(),
-            external_id: result.external_id.ok_or(LoadError::Failed)?,
+            rating: None,
+            external_source: Some(ExternalSource::for_type(result.entry_type).as_str().into()),
+            external_id: Some(result.external_id.ok_or(LoadError::Failed)?),
             season: result.season,
             progress_total: result.progress_total.and_then(|s| s.parse().ok()),
             release_status: result.release_status,
@@ -148,9 +229,23 @@ impl ListingQuery {
 
     fn validate(&self, page: usize) -> Result<(), ApiError> {
         let max = madrid_date(Utc::now()).year() + 2;
-        let error = if self.source != "catalog" {
-            "Fuente de catálogo desconocida."
-        } else if !(1950..=max).contains(&self.year) {
+        let error = if page == 0 || page > i64::MAX as usize / SIZE {
+            "Página no válida."
+        } else if self.source == ListingSource::Collection {
+            if self.month.is_some() || self.genre.is_some() {
+                "La colección no admite filtros por mes ni género."
+            } else if self.season.is_some()
+                && (self.r#type != EntryType::Anime || self.year.is_none())
+            {
+                "La temporada de la colección requiere anime y año de estreno."
+            } else {
+                return Ok(());
+            }
+        } else if self.status.is_some() {
+            "El estado solo se puede filtrar en la colección."
+        } else if self.year.is_none() {
+            "Indica el año del catálogo."
+        } else if self.year.is_some_and(|year| !(1950..=max).contains(&year)) {
             return Err(ApiError::Invalid(format!(
                 "El año debe estar entre 1950 y {max}."
             )));
@@ -177,7 +272,8 @@ impl ListingQuery {
             (_, Some(Season::Fall)) => (10, 3),
             _ => (1, 12),
         };
-        let from = NaiveDate::from_ymd_opt(self.year, month, 1).unwrap();
+        let from =
+            NaiveDate::from_ymd_opt(self.year.expect("catálogo validado"), month, 1).unwrap();
         DateRange {
             from,
             to: from + Months::new(count),
@@ -226,6 +322,19 @@ impl ExternalSearchService {
     ) -> Result<ListingPage, ApiError> {
         q.validate(page)?;
         let skip = (page - 1) * SIZE;
+        if q.source == ListingSource::Collection {
+            let rows = entry_repository::listing(db, user, q, SIZE as i64, skip as i64).await?;
+            let total = rows.first().map_or(0, |row| row.total);
+            return Ok(ListingPage {
+                has_more: total > (skip + rows.len()) as i64,
+                items: rows
+                    .into_iter()
+                    .map(|row| ListingItem::from(row.entry))
+                    .collect(),
+                page,
+                total: Some(total),
+            });
+        }
         let (mut items, more) = match q.r#type {
             EntryType::Series | EntryType::Movie => self.screen_page(q, skip).await?,
             _ => {
@@ -258,28 +367,14 @@ impl ExternalSearchService {
             let _turn = collection_turn::read().await?;
             let owned = works_repository::owned_works(db, user).await?;
             for item in &mut items {
-                let mut same = owned.iter().filter(|e| e.r#type == item.r#type);
-                // Igual que has_duplicate en el alta: un año desconocido admite cualquiera.
-                item.entry_id = same
-                    .clone()
-                    .find(|e| {
-                        e.external_source.as_deref() == Some(item.external_source)
-                            && e.external_id.as_deref() == Some(&item.external_id)
-                    })
-                    .or_else(|| {
-                        same.find(|e| {
-                            e.external_id.is_none()
-                                && e.title == item.title
-                                && (e.year.is_none() || item.year.is_none() || e.year == item.year)
-                        })
-                    })
-                    .map(|e| e.id);
+                item.refresh(&owned);
             }
         }
         Ok(ListingPage {
             items,
             page,
             has_more: more && page < 50,
+            total: None,
         })
     }
 
@@ -316,7 +411,7 @@ impl ExternalSearchService {
                     parse_igdb(v).ok_or(LoadError::Failed)?,
                     v["total_rating"].as_f64().map(|n| n / 10.),
                 )?;
-                item.year = Some(q.year);
+                item.year = q.year;
                 Ok(item)
             })
             .collect::<Result<_, LoadError>>()?;
@@ -389,6 +484,119 @@ impl ExternalSearchService {
         .await?;
         Ok((items, more))
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Candidate {
+    title: String,
+    r#type: EntryType,
+    year: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FindInput {
+    candidates: Vec<Candidate>,
+}
+
+pub(crate) async fn find_work(
+    catalog: &ExternalSearchService,
+    db: &PgPool,
+    user: Uuid,
+    input: &Value,
+) -> Result<(String, Vec<ListingItem>), ApiError> {
+    let invalid = || {
+        (
+            "Indica de una a tres obras con título, tipo y año.".to_owned(),
+            vec![],
+        )
+    };
+    let Ok(FindInput { candidates }) = serde_json::from_value(input.clone()) else {
+        return Ok(invalid());
+    };
+    if !(1..=3).contains(&candidates.len())
+        || candidates
+            .iter()
+            .any(|c| c.title.trim().is_empty() || c.title.chars().count() > 300)
+    {
+        return Ok(invalid());
+    }
+    let owned = {
+        let _turn = collection_turn::read().await?;
+        works_repository::owned_works(db, user).await?
+    };
+    let mut items: Vec<ListingItem> = Vec::new();
+    let mut failed = false;
+    for candidate in candidates {
+        let key = title_key(&candidate.title);
+        let kind = candidate.r#type;
+        let local = owned
+            .iter()
+            .filter(|e| e.r#type == kind && title_key(&e.title) == key)
+            .min_by_key(|e| e.year != Some(candidate.year));
+        let item = if let Some(entry) = local {
+            let Some(entry) =
+                entry_repository::find_owned(&mut *db.acquire().await?, entry.id, user).await?
+            else {
+                continue;
+            };
+            ListingItem::from(entry)
+        } else {
+            let response = catalog.search(candidate.title.trim(), Some(kind)).await;
+            failed |= response.failed;
+            let Some(mut item) = response
+                .results
+                .into_iter()
+                .filter(|r| r.entry_type == kind)
+                .filter_map(|r| {
+                    let names = [
+                        Some(title_key(&r.title)),
+                        r.original_title.as_deref().map(title_key),
+                    ];
+                    let exact = names.iter().flatten().any(|name| *name == key);
+                    let similar = names.iter().flatten().any(|name| share_word(name, &key));
+                    let item = ListingItem::new(r, None).ok()?;
+                    // Con el año justo antes que con uno de margen: las secuelas y los cortos
+                    // de la misma obra suelen salir el año de al lado.
+                    let gap = item.year.map_or(2, |y| y.abs_diff(candidate.year));
+                    (exact || (similar && gap <= 1)).then_some(((!exact, gap), item))
+                })
+                .min_by_key(|(rank, _)| *rank)
+                .map(|(_, item)| item)
+            else {
+                continue;
+            };
+            item.refresh(&owned);
+            item
+        };
+        if !items.iter().any(|other| {
+            (item.entry_id.is_some() && item.entry_id == other.entry_id)
+                || (item.r#type == other.r#type
+                    && item.external_id.is_some()
+                    && item.external_id == other.external_id
+                    && item.external_source == other.external_source)
+        }) {
+            items.push(item);
+        }
+    }
+    let mut text = if items.is_empty() {
+        if failed {
+            String::new()
+        } else {
+            "No se han encontrado coincidencias. Pide otro detalle.".into()
+        }
+    } else {
+        let confirmed:Vec<_>=items.iter().map(|i|serde_json::json!({"título":i.title,"tipo":i.r#type,"año":i.year,"en_colección":i.entry_id.is_some()})).collect();
+        format!(
+            "Obras confirmadas en las tarjetas: {}",
+            Value::Array(confirmed)
+        )
+    };
+    if failed {
+        text.push_str(" El catálogo no responde. No se han podido comprobar todos los candidatos.");
+    }
+    Ok((text, items))
 }
 
 #[cfg(test)]

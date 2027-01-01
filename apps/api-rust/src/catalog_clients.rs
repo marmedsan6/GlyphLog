@@ -66,6 +66,9 @@ pub(crate) struct SearchResult {
     pub(crate) external_id: Option<String>,
     #[serde(skip)]
     pub(crate) release_status: Option<ReleaseStatus>,
+    /// El otro nombre de la obra: el japonés en AniList y el original en Trakt.
+    #[serde(skip)]
+    pub(crate) original_title: Option<String>,
 }
 
 impl SearchResult {
@@ -302,6 +305,7 @@ pub(crate) fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec
                 Some(genres) => serde_json::from_value(genres.clone()).ok()?,
                 None => Vec::new(),
             };
+            let original_title = optional_string(title.get("romaji"))?;
             let title = title
                 .get("english")
                 .filter(|value| truthy(value))
@@ -331,6 +335,7 @@ pub(crate) fn parse_anilist(body: &Value, kind: Option<EntryType>) -> Option<Vec
                 genres,
                 season,
                 external_id: external_id(item.get("id")),
+                original_title,
             });
         }
     }
@@ -550,6 +555,7 @@ pub(crate) fn parse_igdb(item: &Value) -> Option<SearchResult> {
         entry_type: EntryType::Game,
         source: "IGDB",
         release_status: None,
+        original_title: None,
         progress_total: None,
         slug: optional_string(item.get("slug"))?,
         genres,
