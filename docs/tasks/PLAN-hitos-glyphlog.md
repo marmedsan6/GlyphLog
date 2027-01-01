@@ -18,8 +18,13 @@
 | 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión también |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado y desplegado el 1/1/2027 |
-| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | En curso: web hecha, solo con Ko-fi; faltan el despliegue y el pago de prueba |
+| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Cerrado y en producción el 1/1/2027 (PR 110), solo con Ko-fi |
 | Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Hecha y en producción el 1/1/2027 (PR 106, 107 y 108) |
+| 1.2.1. Retoques, feedback e importaciones | YouTube en el chat, series y películas en Inicio, Companion beta, feedback e importaciones comprobadas | Definido; falta aprobar la maqueta |
+| 1.2.2. Listas | Favoritas y listas propias, a mano o con filtros | Definido; falta aprobar la maqueta |
+| 1.2.3. Cuenta | Recuperar la contraseña por correo, vincular Google y captcha | Definido; falta aprobar la maqueta |
+| 1.2.4. Comentarios y amigos | Comentarios en cada ficha con un mínimo, amigos y moderación | Definido; falta aprobar la maqueta |
+| 1.2.5. Foro | Pestaña Comunidad con publicaciones, respuestas y votos | Definido; falta aprobar la maqueta |
 
 Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.
 
@@ -29,7 +34,7 @@ Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar Gl
 
 Cerrado: backend activo en `apps/api-rust`, migración adoptada sin tocar datos y despliegue en el mini PC.
 
-**Queda suelto:** borrar `apps/api` (backend Python sin uso). Toca a partir del 5 de enero, si producción sigue bien; la rama ya está preparada.
+**Queda suelto:** borrar `apps/api` (backend Python sin uso). Toca a partir del 5 de enero, si producción sigue bien; está preparado en la rama `chore/borrar-python`, que hay que actualizar con `main` antes de usarla.
 
 ## Hito 2 — Biblioteca nueva
 
@@ -119,12 +124,7 @@ cobra nada por su cuenta. GitHub Sponsors queda para el futuro: la web ya lo adm
 aporta se mira en el panel de Ko-fi. Hay una página pública `/support` que cuenta en qué se
 gasta el dinero (servidor, dominio, IA), sin importes.
 
-**Queda pendiente:**
-
-- Poner `https://ko-fi.com/elgatomista` en `VITE_SUPPORT_KOFI_URL` de `.env.production` y desplegar.
-- Un pago real pequeño y su reembolso.
-- Preguntar a Trakt si admite donativos. Sus condiciones no se han podido leer.
-- Vigilar el umbral de 150 USD al mes de AniList y de Simkl.
+**Cerrado por Mario el 1/1/2027.** `/support` está en producción. Queda vigilar el umbral de 150 USD al mes de AniList y de Simkl.
 
 Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir las condiciones de las tiendas.
 
@@ -148,12 +148,26 @@ Hoy el chat solo consulta tu colección y propone cambios en ella; no mira ning�
 - **Hito 1.1.2. Tu colección y búsqueda por descripción:** «los que vi en invierno de 2025» y «un anime que iba de…».
 - **Hito 1.1.3. Notas de voz:** transcritas en el propio dispositivo con TinyASR. Se puede adelantar.
 
+## Versión 1.2 — Listas, comunidad y cuenta
+
+Son cinco hitos independientes: cada uno se aprueba, se desarrolla y se despliega por separado. Están definidos con sus criterios, costes y límites en [PLAN-version-1.2](./PLAN-version-1.2.md). **Ninguno se empieza a programar hasta que Mario aprueba la maqueta de sus pantallas.**
+
+- **Hito 1.2.1. Retoques, feedback e importaciones:** Descubrir pasa al chat, series y películas en Inicio, Companion como beta, un sitio para enviar feedback e importaciones comprobadas con listas reales.
+- **Hito 1.2.2. Listas:** Favoritas para todo el mundo y listas propias, a mano o con filtros.
+- **Hito 1.2.3. Cuenta:** recuperar la contraseña con un enlace por correo sin coste, vincular Google y captcha.
+- **Hito 1.2.4. Comentarios y amigos:** comentarios en cada ficha con un mínimo visto, leído o jugado, amigos en el perfil y moderación.
+- **Hito 1.2.5. Foro:** pestaña Comunidad con publicaciones, respuestas y votos.
+
 ---
 
 ## Orden
 
-1. **Hito 8** (Donaciones). La versión 1.1 ya está hecha y en producción, así que el orden empieza aquí.
-2. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
+1. **Hito 1.2.1** (Retoques, feedback e importaciones).
+2. **Hito 1.2.2** (Listas).
+3. **Hito 1.2.3** (Cuenta): antes de la comunidad, para no abrir textos públicos sin captcha ni correo confirmado.
+4. **Hito 1.2.4** (Comentarios y amigos).
+5. **Hito 1.2.5** (Foro).
+6. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
 
 ---
 
