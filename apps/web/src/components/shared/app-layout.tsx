@@ -1,6 +1,6 @@
 import { Suspense, useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Bot, ChevronDown, Compass, House, Library, LogOut, Menu, Plus, User } from 'lucide-react'
+import { Bot, ChevronDown, Compass, House, Library, List, LogOut, Menu, Plus, User } from 'lucide-react'
 import { BottomNav } from '@/components/shared/bottom-nav'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { ConnectionBanner } from '@/components/shared/connection-banner'
@@ -28,6 +28,7 @@ import { cn } from '@/lib/utils'
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: House },
   { to: '/collection', label: 'Colección', icon: Library },
+  { to: '/lists', label: 'Mis listas', icon: List },
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 

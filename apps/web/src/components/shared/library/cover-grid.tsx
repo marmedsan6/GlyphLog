@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Skeleton, SkeletonScreen } from '@/components/shared/skeleton'
 import { Button } from '@/components/ui/button'
 import type { EntryListItem } from '@/types'
@@ -10,7 +11,10 @@ export const COVER_GRID_CLASS =
 
 interface CoverGridProps {
   entries: EntryListItem[]
-  selection: Selection
+  // Solo la biblioteca deja elegir varias.
+  selection?: Selection
+  // Una acción propia debajo de cada obra.
+  renderAction?: (entry: EntryListItem) => ReactNode
   hasMore: boolean
   isLoadingMore: boolean
   onLoadMore: () => void
@@ -19,6 +23,7 @@ interface CoverGridProps {
 export function CoverGrid({
   entries,
   selection,
+  renderAction,
   hasMore,
   isLoadingMore,
   onLoadMore,
@@ -27,13 +32,16 @@ export function CoverGrid({
     <>
       <ul className={COVER_GRID_CLASS}>
         {entries.map((entry) => (
-          <li key={entry.id} className="min-w-0">
-            <CoverCard
-              entry={entry}
-              selecting={selection.selecting}
-              selected={selection.isSelected(entry.id)}
-              onToggle={() => selection.toggle(entry)}
-            />
+          <li key={entry.id} className="flex min-w-0 flex-col">
+            <div className="flex-1">
+              <CoverCard
+                entry={entry}
+                selecting={selection?.selecting ?? false}
+                selected={selection?.isSelected(entry.id) ?? false}
+                onToggle={() => selection?.toggle(entry)}
+              />
+            </div>
+            {renderAction?.(entry)}
           </li>
         ))}
       </ul>

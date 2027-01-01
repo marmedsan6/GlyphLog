@@ -31,6 +31,7 @@ function makeEntry(id: string, title: string, status: EntryStatus = 'watching'):
     current_progress: 10,
     release_status: 'finished',
     has_history: false,
+    is_favorite: false,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   } as EntryListItem

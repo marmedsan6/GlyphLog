@@ -19,15 +19,15 @@ describe('BottomNav', () => {
     const nav = renderAt('/')
 
     const labels = nav.getAllByRole('link').map((link) => link.textContent)
-    expect(labels).toEqual(['Inicio', 'Biblioteca', 'Añadir', 'GlyphAI', 'Perfil'])
+    expect(labels).toEqual(['Inicio', 'Colección', 'Añadir', 'GlyphAI', 'Perfil'])
     expect(nav.getByRole('link', { name: 'Añadir' })).toHaveAttribute('href', '/entries/new')
-    expect(nav.getByRole('link', { name: 'Biblioteca' })).toHaveAttribute('href', '/collection')
+    expect(nav.getByRole('link', { name: 'Colección' })).toHaveAttribute('href', '/collection')
   })
 
   it('marca el destino en el que estás y solo ese', () => {
     const nav = renderAt('/collection')
 
-    expect(nav.getByRole('link', { name: 'Biblioteca' })).toHaveAttribute('aria-current', 'page')
+    expect(nav.getByRole('link', { name: 'Colección' })).toHaveAttribute('aria-current', 'page')
     expect(nav.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('aria-current')
   })
 
