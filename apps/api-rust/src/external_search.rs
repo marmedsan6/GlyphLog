@@ -29,8 +29,9 @@ const MINUTE: Duration = Duration::from_secs(60);
 const SEARCH_DEADLINE: Duration = Duration::from_secs(6);
 
 pub(crate) struct ExternalSearchService {
-    anilist: AniListClient,
-    igdb: IgdbClient,
+    pub(crate) listings: crate::listing_service::Listings,
+    pub(crate) anilist: AniListClient,
+    pub(crate) igdb: IgdbClient,
     search_cache: TtlCache<Vec<SearchResult>>,
     failures: TtlCache<()>,
     /// Búsquedas de la misma clave que están en curso: comparten una sola consulta.
@@ -40,7 +41,7 @@ pub(crate) struct ExternalSearchService {
     playtimes: SingleFlight<GamePlaytime>,
     simkl: SimklClient,
     steam: SteamClient,
-    trakt: TraktClient,
+    pub(crate) trakt: TraktClient,
     pub(crate) images: CatalogImages,
     /// Turno de las consultas que nadie está esperando. Es uno para todos porque la cuota
     /// del catálogo la comparten todas las cuentas. Guarda cuándo acabó la anterior.
@@ -117,6 +118,7 @@ impl ExternalSearchService {
     pub(crate) fn new(settings: CatalogSettings) -> Self {
         let signer = ImageSigner::new(&settings.image_secret);
         Self {
+            listings: Default::default(),
             anilist: AniListClient {
                 url: settings.anilist_url,
                 limited_until: Default::default(),

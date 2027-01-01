@@ -168,6 +168,17 @@ impl<T> DiscoverCache<T> {
         let mut slots = self.slots.lock().expect("lock de caché de descubrimiento");
         if !slots.contains_key(key) {
             self.prune(&mut slots, now);
+            if slots.len() >= 500 {
+                let oldest = slots
+                    .iter()
+                    .filter(|(_, slot)| Arc::strong_count(&slot.loading) == 1)
+                    .min_by_key(|(_, slot)| slot.value.as_ref().map(|(_, time)| *time))
+                    .map(|(key, _)| key.clone());
+                let Some(oldest) = oldest else {
+                    return Turn::Served(Err(Unavailable));
+                };
+                slots.remove(&oldest);
+            }
         }
         let slot = slots.entry(key.to_owned()).or_default();
         if let Some(cached) = self.usable(slot, now).filter(|cached| !cached.stale) {
@@ -487,6 +498,23 @@ mod tests {
         let (_, (empty, elapsed)) = tokio::join!(loading, peek);
         assert!(empty);
         assert!(elapsed < Duration::from_millis(50));
+    }
+
+    #[tokio::test]
+    async fn capacity_preserves_running_loads() {
+        let (cache, _) = cache();
+        let Turn::Load(loading) = cache.turn("pending") else {
+            panic!()
+        };
+        for i in 0..510 {
+            cache
+                .get_or_load(&i.to_string(), || async { Ok(i) })
+                .await
+                .unwrap();
+        }
+        let slots = cache.slots.lock().unwrap();
+        assert_eq!(slots.len(), 500);
+        assert!(Arc::ptr_eq(&slots["pending"].loading, &loading));
     }
 
     #[tokio::test]

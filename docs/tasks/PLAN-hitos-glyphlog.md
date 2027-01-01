@@ -15,13 +15,13 @@
 | 3. Ficha completa | Pestañas, notas externas, episodios, relacionados y vínculo con el catálogo | En producción (PR 88) |
 | 3 bis. Conectar Simkl | Traer la lista de Simkl, enviar cambios y desconectar | En producción (PR 89 y 90) |
 | 4. Móvil | Web instalable, sesión duradera, borrar cuenta y recuperar contraseña | En producción (PR 98) |
-| 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión están hechos, sin desplegar |
+| 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión también |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
-| 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado el 1/1/2027; los últimos arreglos, sin desplegar |
+| 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado y desplegado el 1/1/2027 |
 | 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nuevo) |
-| Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Definida, sin empezar |
+| Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | En curso: hito 1.1.1 hecho |
 
-Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Mario lo pida.
+Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.
 
 ---
 
@@ -68,7 +68,7 @@ En producción (PR 99). GlyphLog entiende ya series y películas, con temporadas
 - Sincronización con Simkl de series y películas, con el mismo modelo de confirmación que el anime.
 - Importación desde otras fuentes y búsqueda global que las incluyan.
 
-**Hecho y sin desplegar:** la sincronización con Simkl de series y películas, la importación de listas que conserva el progreso y el zip de la extensión, que se construye con la imagen de la web.
+**También en producción:** la sincronización con Simkl de series y películas, la importación de listas que conserva el progreso y el zip de la extensión, que se construye con la imagen de la web.
 
 **Criterio:** un usuario puede seguir una serie con temporadas, una película y un anime sin que cambie nada de lo que ya tenía.
 
@@ -136,7 +136,7 @@ Hoy el chat solo consulta tu colección y propone cambios en ella; no mira ning�
 
 ## Orden
 
-1. **Versión 1.1** (Ampliar el chat de GlyphAI). Conviene pasar antes GlyphAI a Mistral.
+1. **Versión 1.1** (Ampliar el chat de GlyphAI).
 2. **Hito 8** (Donaciones): no bloquea nada y se puede adelantar a cualquier hueco.
 3. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
 

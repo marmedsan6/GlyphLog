@@ -1,3 +1,4 @@
+import type { ListingItem } from '@/services/ai.service'
 import type { EntryCreate, RelatedItem } from '@/types'
 import type { DiscoverAnimeItem, DiscoverGameItem, DiscoverMangaItem } from '@/types/discover'
 
@@ -65,6 +66,20 @@ export function relatedToEntry(item: RelatedItem): EntryCreate {
     status: 'plan_to_watch',
     ...optionalYear(item.year),
     ...optionalCover(item.cover_image),
+    ...(item.external_source === 'trakt' ? {} : optionalTotal(item.progress_total)),
+    ...(item.season ? { season: item.season } : {}),
+    external_source: item.external_source,
+    external_id: item.external_id,
+  }
+}
+
+export function listingToEntry(item: ListingItem): EntryCreate {
+  return {
+    title: item.title,
+    type: item.type,
+    status: 'plan_to_watch',
+    ...optionalYear(item.year),
+    ...optionalCover(item.cover_url),
     ...(item.external_source === 'trakt' ? {} : optionalTotal(item.progress_total)),
     ...(item.season ? { season: item.season } : {}),
     external_source: item.external_source,

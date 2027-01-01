@@ -70,7 +70,11 @@ impl FakeOrigin {
 }
 
 async fn respond(State(shared): State<Shared>, uri: Uri, body: Bytes) -> Response {
-    let path = uri.path().to_owned();
+    let path = if uri.path() == "/token" {
+        uri.path().to_owned()
+    } else {
+        uri.to_string()
+    };
     shared
         .requests
         .lock()

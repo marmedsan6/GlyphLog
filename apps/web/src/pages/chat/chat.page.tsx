@@ -12,6 +12,7 @@ import {
   useDeleteConversation,
 } from '@/hooks/useConversations'
 import { ChatInput } from '@/components/shared/chat/chat-input'
+import { scrollToLatest } from '@/utils/chat-scroll'
 import { ChatMessage } from '@/components/shared/chat/chat-message'
 import { ChatErrorBoundary } from '@/components/shared/chat-error-boundary'
 import { ConversationSidebar, ConversationSidebarContent } from '@/pages/chat/conversation-sidebar'
@@ -75,10 +76,7 @@ export function ChatPage() {
 
   // Auto-scroll al último mensaje (deltas del streaming incluidos).
   useEffect(() => {
-    const el = scrollRef.current
-    if (el) {
-      el.scrollTop = el.scrollHeight
-    }
+    if (scrollRef.current) scrollToLatest(scrollRef.current, chat.messages)
   }, [chat.messages])
 
   function handleNew(): void {

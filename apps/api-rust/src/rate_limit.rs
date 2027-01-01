@@ -22,6 +22,7 @@ pub(crate) enum Route {
     Activate,
     Simkl,
     Search,
+    Listings,
     Playtime,
     ImportExecute,
     AvatarUpload,
@@ -93,6 +94,7 @@ impl RateLimiter {
             Route::Register
             | Route::Simkl
             | Route::Search
+            | Route::Listings
             | Route::Playtime
             | Route::ImportExecute
             | Route::AvatarUpload

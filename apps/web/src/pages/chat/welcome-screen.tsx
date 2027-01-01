@@ -6,7 +6,7 @@ interface WelcomeScreenProps {
 
 const SUGGESTIONS = [
   '¿Qué anime me recomiendas según mi colección?',
-  '¿Cuántos animes tengo completados?',
+  '¿Qué animes salen esta temporada?',
   '¿Qué manga debería leer a continuación?',
   '¿Qué juego encaja con mis gustos?',
 ]

@@ -146,6 +146,7 @@ async fn sync_series(
 pub(crate) struct OwnedWork {
     pub(crate) id: Uuid,
     pub(crate) title: String,
+    pub(crate) year: Option<i32>,
     pub(crate) r#type: EntryType,
     pub(crate) status: EntryStatus,
     pub(crate) external_source: Option<String>,
@@ -154,7 +155,7 @@ pub(crate) struct OwnedWork {
 
 pub(crate) async fn owned_works(db: &PgPool, user_id: Uuid) -> sqlx::Result<Vec<OwnedWork>> {
     sqlx::query_as(
-        "SELECT id, title, type, status, external_source, external_id FROM entries
+        "SELECT id, title, year, type, status, external_source, external_id FROM entries
          WHERE user_id = $1 ORDER BY created_at",
     )
     .bind(user_id)

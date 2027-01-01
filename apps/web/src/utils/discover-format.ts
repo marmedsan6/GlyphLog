@@ -5,7 +5,7 @@ const scoreFormat = new Intl.NumberFormat('es-ES', {
   maximumFractionDigits: 1,
 })
 
-const MONTHS = [
+export const MONTHS = [
   'enero',
   'febrero',
   'marzo',

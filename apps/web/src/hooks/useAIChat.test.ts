@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { useAIChat, type AIChatMessage } from './useAIChat'
-import { decideProposal, streamChat, type AIStreamEvent, type ChatProposal } from '@/services/ai.service'
+import { decideProposal, streamChat, type AIStreamEvent, type ChatProposal, type ListingQuery } from '@/services/ai.service'
 import { generateChatYoutubeDiscovery, type GenerateChatYoutubeResponse } from '@/services/youtube-discovery.service'
 import { queryClient } from '@/lib/query-client'
 
@@ -57,6 +57,27 @@ describe('useAIChat', () => {
     expect(result.current.messages[1].metadata?.proposals?.[0].status).toBe('saved')
     expect(invalidate).toHaveBeenLastCalledWith(undefined)
     invalidate.mockRestore()
+  })
+
+  it('conserva el listado y las propuestas que llegan en el mismo mensaje', async () => {
+    const proposal = { id: 'p1' } as ChatProposal
+    const listing = { source: 'catalog', type: 'anime', year: 2025 } as ListingQuery
+    mockStreamChat.mockImplementation(async function* () {
+      yield { type: 'delta', delta: 'Aquí tienes.' }
+      yield { type: 'listings', listings: [listing] }
+      yield { type: 'proposals', proposals: [proposal] }
+      yield { type: 'done' }
+    })
+    const { result } = renderHook(() => useAIChat())
+
+    await act(async () => {
+      await result.current.sendMessage('Animes de 2025 y añade Frieren')
+    })
+
+    expect(result.current.messages[1].metadata).toEqual({
+      listings: [listing],
+      proposals: [proposal],
+    })
   })
 
   it('no refresca la caché si GlyphAI solo responde', async () => {

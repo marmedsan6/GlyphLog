@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import { Bot } from 'lucide-react'
 import { useAIChat } from '@/hooks/useAIChat'
 import { ChatInput } from './chat-input'
+import { scrollToLatest } from '@/utils/chat-scroll'
 import { ChatMessage } from './chat-message'
 
 export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
@@ -11,10 +12,7 @@ export function ChatWidgetPanel({ isOpen }: { isOpen: boolean }) {
   const scrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
-    const el = scrollRef.current
-    if (el) {
-      el.scrollTop = el.scrollHeight
-    }
+    if (scrollRef.current) scrollToLatest(scrollRef.current, messages)
   }, [messages, isOpen])
 
   if (!isOpen) return null
