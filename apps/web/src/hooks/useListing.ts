@@ -9,6 +9,7 @@ export function useListing(query: ListingQuery) {
     queryFn: ({ pageParam }) => getListing(query, pageParam),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_more ? last.page + 1 : undefined),
-    staleTime: 5 * 60 * 1000,
+    // La colección cambia al editar una ficha; el catálogo, no.
+    staleTime: query.source === 'collection' ? 0 : 5 * 60 * 1000,
   })
 }

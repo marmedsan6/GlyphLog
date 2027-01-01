@@ -34,7 +34,10 @@ impl AniListClient {
             "type: MANGA, format_in: [MANGA, ONE_SHOT]".to_owned()
         };
         if q.r#type == EntryType::Anime && q.month.is_none() {
-            filters.push_str(&format!(", seasonYear: {}", q.year));
+            filters.push_str(&format!(
+                ", seasonYear: {}",
+                q.year.ok_or(LoadError::Failed)?
+            ));
             if let Some(s) = q.season {
                 filters.push_str(&format!(", season: {}", s.anilist()))
             }

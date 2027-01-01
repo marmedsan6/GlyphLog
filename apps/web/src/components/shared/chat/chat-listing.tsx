@@ -18,13 +18,13 @@ const ACTION_CLASS =
   'inline-flex min-h-11 items-center self-start text-[13px] font-semibold underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 const PAGE_SIZE = 12
 
-/** Listado del catálogo pedido en el chat. «Ver más» va directo al catálogo, sin gastar IA. */
+/** Listado pedido en el chat, del catálogo o de la colección. «Ver más» no gasta IA. */
 export function ChatListing({ query }: { query: ListingQuery }) {
   const titleId = useId()
   const listing = useListing(query)
   const items = listing.data?.pages.flatMap((page) => page.items) ?? []
   // Entre dos páginas el catálogo puede reordenarse y repetir una obra.
-  const unique = [...new Map(items.map((item) => [item.external_id, item])).values()]
+  const unique = [...new Map(items.map((item) => [cardKey(item), item])).values()]
 
   return (
     <section aria-labelledby={titleId} className="mt-3">
@@ -33,12 +33,16 @@ export function ChatListing({ query }: { query: ListingQuery }) {
       </h3>
       {listing.isPending && <ListingSkeleton />}
       {listing.data && unique.length === 0 && (
-        <p className="text-muted-foreground">No hay nada en el catálogo con esos filtros.</p>
+        <p className="text-muted-foreground">No hay nada con esos filtros.</p>
       )}
       {unique.length > 0 && (
         <ul className={GRID_CLASS}>
           {unique.map((item) => (
-            <ListingCard key={item.external_id} item={item} />
+            <ListingCard
+              key={cardKey(item)}
+              item={item}
+              linkLabel={query.source === 'collection' ? 'Ver ficha' : undefined}
+            />
           ))}
         </ul>
       )}
@@ -62,7 +66,29 @@ export function ChatListing({ query }: { query: ListingQuery }) {
   )
 }
 
-function ListingCard({ item }: { item: ListingItem }) {
+/** Las obras que pueden ser la que se describió. El año ayuda a reconocerlas. */
+export function ChatCandidates({ items }: { items: ListingItem[] }) {
+  return (
+    <ul aria-label="Obras que encajan" className={`${GRID_CLASS} mt-3`}>
+      {items.map((item) => (
+        <ListingCard key={cardKey(item)} item={item} showYear />
+      ))}
+    </ul>
+  )
+}
+
+/** Lo escrito a mano no tiene identificador de catálogo, pero sí ficha. */
+function cardKey(item: ListingItem): string {
+  return item.external_id ? `${item.type}/${item.external_id}` : `ficha/${item.entry_id}`
+}
+
+interface ListingCardProps {
+  item: ListingItem
+  linkLabel?: string
+  showYear?: boolean
+}
+
+function ListingCard({ item, linkLabel = 'En tu lista', showYear = false }: ListingCardProps) {
   const { toast } = useToast()
   const createEntry = useCreateEntry({
     onError: (error) =>
@@ -80,20 +106,29 @@ function ListingCard({ item }: { item: ListingItem }) {
       <span className="mt-1.5 line-clamp-2 break-words text-[13px] font-semibold leading-tight">
         {item.title}
       </span>
-      {item.score != null && (
+      {showYear && item.year != null && (
+        <span className="mt-0.5 text-xs text-muted-foreground">{item.year}</span>
+      )}
+      {item.rating != null ? (
         <span className="mt-0.5 text-xs text-muted-foreground">
-          <span className="sr-only">Nota: </span>
-          {formatScore(item.score)}
+          Tu nota: {formatScore(item.rating)}
         </span>
+      ) : (
+        item.score != null && (
+          <span className="mt-0.5 text-xs text-muted-foreground">
+            <span className="sr-only">Nota: </span>
+            {formatScore(item.score)}
+          </span>
+        )
       )}
       <div className="mt-auto flex">
         {entryId ? (
           <Link
             to={`/entries/${entryId}`}
-            aria-label={`En tu lista: abrir tu ficha de ${item.title}`}
+            aria-label={`${linkLabel}: abrir tu ficha de ${item.title}`}
             className={`${ACTION_CLASS} text-success underline`}
           >
-            En tu lista
+            {linkLabel}
           </Link>
         ) : (
           <button

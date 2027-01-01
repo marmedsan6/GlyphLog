@@ -118,7 +118,7 @@ pub(crate) static DEFINITIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         json!({"name": name, "description": description,
                "input_schema": {"type": "object", "properties": properties, "required": required}})
     })
-    .chain(std::iter::once(crate::listing_tool::definition()))
+    .chain(crate::listing_tool::definitions())
     .collect()
 });
 
@@ -137,7 +137,7 @@ pub(crate) async fn execute(
             let detail = result(
                 &call,
                 format!(
-                    "Error: {} is not a valid tool, try one of [search_collection, create_entry, update_entry, list_catalog].",
+                    "Error: {} is not a valid tool, try one of [search_collection, create_entry, update_entry, list_catalog, list_collection, find_work].",
                     call.name
                 ),
             );

@@ -157,6 +157,8 @@ export function useAIChat(
             attach({ proposals: event.proposals })
           } else if (event.type === 'listings') {
             attach({ listings: event.listings })
+          } else if (event.type === 'candidates') {
+            attach({ candidates: event.candidates })
           } else if (event.type === 'error') {
             setFailure({ message: event.message, paused: isGlyphAiPaused(event) })
             break

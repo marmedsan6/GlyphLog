@@ -54,7 +54,9 @@ pub(crate) struct ExternalSearchService {
 #[derive(utoipa::ToSchema, Clone, Serialize)]
 #[schema(as = ExternalSearchResponse)]
 pub(crate) struct SearchResponse {
-    results: Vec<SearchResult>,
+    pub(crate) results: Vec<SearchResult>,
+    #[serde(skip)]
+    pub(crate) failed: bool,
 }
 
 #[derive(utoipa::ToSchema, Clone, Serialize)]
@@ -153,11 +155,15 @@ impl ExternalSearchService {
         let kind_key = kind.map_or("all", EntryType::as_str);
         let key = format!("{}::{kind_key}", python_trim(query).to_lowercase());
         if let Some(results) = self.search_cache.get(&key) {
-            return SearchResponse { results };
+            return SearchResponse {
+                results,
+                failed: false,
+            };
         }
         if self.failures.get(&key).is_some() {
             return SearchResponse {
                 results: Vec::new(),
+                failed: true,
             };
         }
         // Las búsquedas iguales que llegan a la vez comparten una sola consulta: la cuota
@@ -168,11 +174,15 @@ impl ExternalSearchService {
         }
         // La consulta anterior pudo terminar mientras esta esperaba su turno.
         if let Some(results) = self.search_cache.get(&key) {
-            return turn.publish(SearchResponse { results });
+            return turn.publish(SearchResponse {
+                results,
+                failed: false,
+            });
         }
         if self.failures.get(&key).is_some() {
             return turn.publish(SearchResponse {
                 results: Vec::new(),
+                failed: true,
             });
         }
         let mut results = Vec::new();
@@ -231,7 +241,15 @@ impl ExternalSearchService {
             }
             None => failed = true,
         }
-        results.sort_by_cached_key(|result| result.title.to_lowercase());
+        // find_work necesita la relevancia original de la fuente individual.
+        if kind.is_none() {
+            results.sort_by_cached_key(|result| result.title.to_lowercase());
+        }
+        failed |= match kind {
+            Some(EntryType::Game) => !self.igdb.has_credentials(),
+            Some(EntryType::Series | EntryType::Movie) => !self.trakt.is_configured(),
+            _ => false,
+        };
         if limited {
             // La pausa de AniList ya evita insistir, y el fallo no debe durar más que ella.
         } else if failed {
@@ -239,7 +257,7 @@ impl ExternalSearchService {
         } else {
             self.search_cache.insert(key, results.clone());
         }
-        turn.publish(SearchResponse { results })
+        turn.publish(SearchResponse { results, failed })
     }
 
     pub(crate) async fn playtime(&self, title: &str) -> GamePlaytime {

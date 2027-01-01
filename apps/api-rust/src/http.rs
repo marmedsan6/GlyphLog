@@ -195,7 +195,11 @@ fn api_routes() -> OpenApiRouter<AppState> {
     use utoipa::OpenApi;
 
     #[derive(OpenApi)]
-    #[openapi(components(schemas(crate::collection::SortField, crate::collection::SortOrder)))]
+    #[openapi(components(schemas(
+        ListingQuery,
+        crate::collection::SortField,
+        crate::collection::SortOrder
+    )))]
     struct Api;
 
     OpenApiRouter::with_openapi(Api::openapi())
@@ -1576,7 +1580,12 @@ async fn search_external(
     state
         .catalog_limit
         .check_user(rate_limit::Route::Search, user)?;
-    let response = state.catalog.search(query, kind).await;
+    let mut response = state.catalog.search(query, kind).await;
+    if kind.is_some() {
+        response
+            .results
+            .sort_by_cached_key(|item| item.title.to_lowercase());
+    }
     Ok(Json(response))
 }
 
@@ -2057,14 +2066,16 @@ async fn web_user(state: &AppState, headers: &HeaderMap) -> Result<Uuid, ApiErro
     security(("bearer"=[])),
     params(
         ("type"=EntryType, Query),
-        ("year"=i32, Query, minimum=1950),
+        ("source"=Option<crate::listing_service::ListingSource>, Query,nullable=false,description="Por defecto, catalog"),
+        ("status"=Option<crate::entry_repository::EntryStatus>, Query,nullable=false),
+        ("year"=Option<i32>, Query,nullable=false,description="Obligatorio en el catálogo"),
         ("season"=Option<crate::season::Season>, Query,nullable=false),
         ("month"=Option<u32>, Query,nullable=false, minimum=1,maximum=12),
         ("genre"=Option<String>, Query,nullable=false),
-        ("page"=Option<usize>, Query,nullable=false, minimum=1,maximum=50,description="Por defecto, 1")
+        ("page"=Option<usize>, Query,nullable=false, minimum=1,description="Por defecto, 1. Máximo de 50 en el catálogo")
     ),
     responses(
-        (status=200,description="Obras por popularidad",body=ListingPage),
+        (status=200,description="Catálogo por popularidad o colección por nota",body=ListingPage),
         (status=401,description="Sesión ausente o inválida",body=ErrorBody),
         (status=422,description="Filtros no válidos",body=ErrorBody),
         (status=429,description="Demasiadas consultas",body=ErrorBody),
@@ -2086,9 +2097,8 @@ async fn listings(
         .map_err(|_| ApiError::Invalid("Página no válida.".into()))?
         .unwrap_or(1);
     let query = serde_urlencoded::to_string(params).map_err(|_| ApiError::Internal)?;
-    let q: ListingQuery = serde_urlencoded::from_str(&query).map_err(|_| {
-        ApiError::Invalid("Indica un tipo y un año válidos y revisa los filtros.".into())
-    })?;
+    let q: ListingQuery = serde_urlencoded::from_str(&query)
+        .map_err(|_| ApiError::Invalid("Indica un tipo válido y revisa los filtros.".into()))?;
     state
         .catalog_limit
         .check_user(rate_limit::Route::Listings, user)?;

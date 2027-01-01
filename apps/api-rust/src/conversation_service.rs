@@ -1,6 +1,6 @@
 //! Propiedad, título y paginación de las conversaciones.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -91,9 +91,24 @@ pub(crate) async fn detail(db: &PgPool, user: Uuid, id: Uuid) -> Result<Detail, 
         Some(first) => conversation_repository::has_older(db, id, first).await?,
         None => false,
     };
+    let mut owned = None;
     for message in &mut messages {
         if let Some(metadata) = &mut message.metadata {
             keep_catalog_urls(metadata);
+            if let Some(items) = metadata.get_mut("candidates").and_then(Value::as_array_mut) {
+                for value in items {
+                    if let Ok(mut item) = crate::listing_service::ListingItem::deserialize(&*value)
+                    {
+                        if owned.is_none() {
+                            let turn = crate::collection_turn::read().await?;
+                            owned =
+                                Some((turn, crate::works_repository::owned_works(db, user).await?));
+                        }
+                        item.refresh(&owned.as_ref().unwrap().1);
+                        value["entry_id"] = serde_json::json!(item.entry_id);
+                    }
+                }
+            }
         }
     }
     Ok(Detail {

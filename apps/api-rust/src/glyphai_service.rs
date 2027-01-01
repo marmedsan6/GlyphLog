@@ -23,7 +23,7 @@ use crate::{
     glyphai_prompt,
     glyphai_proposals::Proposal,
     glyphai_tools,
-    listing_service::ListingQuery,
+    listing_service::{self, ListingItem, ListingQuery, ListingSource},
     llm::{JsonLlm, LlmError},
     recommendation_service,
     youtube_client::YoutubeClient,
@@ -133,15 +133,13 @@ async fn stream_chat(
         return;
     }
     let mut collected = String::new();
-    let mut proposals = Vec::new();
-    let mut listings = Vec::new();
+    let mut cards = Cards::default();
     let turn = Agent {
-        listings: &mut listings,
+        cards: &mut cards,
         db: &db,
         user,
         sender: &sender,
         collected: &mut collected,
-        proposals: &mut proposals,
     };
     let result = tokio::select! {
         biased;
@@ -161,8 +159,8 @@ async fn stream_chat(
             frame("error", STREAM_ERROR)
         }
     };
-    if !proposals.is_empty() || !listings.is_empty() {
-        finish_with_cards(&db, id, collected, &proposals, &listings, &sender, terminal).await;
+    if !cards.proposals.is_empty() || !cards.listings.is_empty() || !cards.candidates.is_empty() {
+        finish_with_cards(&db, id, collected, &cards, &sender, terminal).await;
         return;
     }
     if send(&sender, terminal).await.is_ok()
@@ -174,36 +172,55 @@ async fn stream_chat(
     }
 }
 
+#[derive(Default)]
+struct Cards {
+    proposals: Vec<Proposal>,
+    listings: Vec<ListingQuery>,
+    candidates: Vec<ListingItem>,
+}
+
 /// Guarda el mensaje antes de enseñar las propuestas: si el usuario confirma al momento,
 /// ya tienen que estar en la base de datos.
 async fn finish_with_cards(
     db: &PgPool,
     id: Uuid,
     mut collected: String,
-    proposals: &[Proposal],
-    listings: &[ListingQuery],
+    cards: &Cards,
     sender: &mpsc::Sender<Bytes>,
     terminal: Bytes,
 ) {
+    let Cards {
+        proposals,
+        listings,
+        candidates,
+    } = cards;
     let mut frames = Vec::new();
     if collected.trim().is_empty() {
-        let text = if proposals.is_empty() {
-            "Aquí tienes los resultados del catálogo."
-        } else {
+        let text = if !proposals.is_empty() {
             PROPOSALS_TEXT
+        } else if !candidates.is_empty() {
+            "¿Es alguna de estas obras?"
+        } else if listings
+            .iter()
+            .any(|q| q.source == ListingSource::Collection)
+        {
+            "Aquí tienes los resultados."
+        } else {
+            "Aquí tienes los resultados del catálogo."
         };
         collected.push_str(text);
         frames.push(frame("delta", text));
     }
     let mut data = json!({});
-    if !proposals.is_empty() {
-        data["proposals"] = json!(proposals);
-        frames.push(Bytes::from(format!("data: {data}\n\n")));
-    }
-    if !listings.is_empty() {
-        let event = json!({"listings":listings});
-        frames.push(Bytes::from(format!("data: {event}\n\n")));
-        data["listings"] = json!(listings);
+    for (key, values) in [
+        ("proposals", json!(proposals)),
+        ("listings", json!(listings)),
+        ("candidates", json!(candidates)),
+    ] {
+        if values.as_array().is_some_and(|v| !v.is_empty()) {
+            frames.push(Bytes::from(format!("data: {}\n\n", json!({key:values}))));
+            data[key] = values;
+        }
     }
     frames.push(terminal);
     if let Err(error) =
@@ -224,8 +241,7 @@ struct Agent<'a> {
     user: Uuid,
     sender: &'a mpsc::Sender<Bytes>,
     collected: &'a mut String,
-    proposals: &'a mut Vec<Proposal>,
-    listings: &'a mut Vec<ListingQuery>,
+    cards: &'a mut Cards,
 }
 
 enum ChatEnd {
@@ -286,12 +302,12 @@ impl Agent<'_> {
             }
             history.push(json!({"role": "assistant", "content": content}));
             let catalog = &catalog;
-            let mut remaining = 5 - self.listings.len();
+            let mut remaining = 5 - self.cards.listings.len();
             let mut pending = calls
                 .into_iter()
                 .enumerate()
                 .map(|(index, call)| {
-                    let listing = call.name == "list_catalog";
+                    let listing = matches!(call.name.as_str(), "list_catalog" | "list_collection");
                     let allowed = remaining > 0;
                     if listing && allowed {
                         remaining -= 1
@@ -304,41 +320,71 @@ impl Agent<'_> {
                             } else {
                                 ("Máximo de cinco listados por mensaje.".into(), None)
                             };
-                            (index, Ok((glyphai_tools::result(&call, text), None)), query)
+                            (
+                                index,
+                                Ok((glyphai_tools::result(&call, text), None)),
+                                query,
+                                vec![],
+                            )
+                        } else if call.name == "find_work" {
+                            let (text, items) = listing_service::find_work(
+                                catalog,
+                                self.db,
+                                self.user,
+                                &call.input,
+                            )
+                            .await
+                            .unwrap_or_else(|_| {
+                                ("No se ha podido consultar la colección.".into(), vec![])
+                            });
+                            (
+                                index,
+                                Ok((glyphai_tools::result(&call, text), None)),
+                                None,
+                                items,
+                            )
                         } else {
                             (
                                 index,
                                 glyphai_tools::execute(self.db, self.user, call).await,
                                 None,
+                                vec![],
                             )
                         }
                     }
                 })
                 .collect::<FuturesUnordered<_>>();
             let mut results = Vec::with_capacity(pending.len());
-            while let Some((index, result, query)) = pending.next().await {
+            while let Some((index, result, query, items)) = pending.next().await {
                 let (result, proposal) =
                     result.map_err(|error| format!("Falló la herramienta: {error:?}"))?;
                 let text = result["content"]
                     .as_str()
                     .ok_or("Resultado de herramienta sin texto")?;
                 send(self.sender, frame("tool", text)).await?;
-                results.push((index, result, proposal, query));
+                results.push((index, result, proposal, query, items));
             }
             // ToolNode emite al terminar cada tool, pero agrega al historial en orden de llamada.
             results.sort_unstable_by_key(|(index, ..)| *index);
             let results = results
                 .into_iter()
-                .map(|(_, result, proposal, query)| {
+                .map(|(_, result, proposal, query, items)| {
+                    if !items.is_empty() {
+                        self.cards.candidates = items;
+                    }
                     if let Some(q) = query
-                        && !self.listings.contains(&q)
+                        && !self.cards.listings.contains(&q)
                     {
-                        self.listings.push(q)
+                        self.cards.listings.push(q)
                     }
                     if let Some(proposal) = proposal
-                        && !self.proposals.iter().any(|other| other.repeats(&proposal))
+                        && !self
+                            .cards
+                            .proposals
+                            .iter()
+                            .any(|other| other.repeats(&proposal))
                     {
-                        self.proposals.push(proposal);
+                        self.cards.proposals.push(proposal);
                     }
                     result
                 })

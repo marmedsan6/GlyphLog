@@ -13,7 +13,7 @@ import { env } from '@/lib/env'
 import { getAccessToken } from '@/lib/auth-token'
 import { clearSession } from '@/lib/session'
 import type { components } from '@/types/api'
-import type { EntryType } from '@/types'
+import type { EntryStatus, EntryType } from '@/types'
 import type { Recommendation } from '@/services/recommendation.service'
 import type { YoutubeSuggestion } from '@/types/youtube-discovery'
 
@@ -33,12 +33,15 @@ export type ProposalDecision = 'save' | 'discard'
 
 /** Lo que se pidió, no los resultados: las tarjetas se piden aparte y no gastan IA. */
 export interface ListingQuery {
-  source: 'catalog'
+  /** El catálogo, o lo que ya está en la colección. */
+  source: 'catalog' | 'collection'
   type: EntryType
-  year: number
+  year: number | null
   season: components['schemas']['AnimeSeason'] | null
   month: number | null
   genre: string | null
+  /** Solo en la colección. Los mensajes guardados antes del hito 1.1.2 no lo traen. */
+  status?: EntryStatus | null
 }
 export type ListingItem = components['schemas']['ListingItem']
 export type ListingPage = components['schemas']['ListingPage']
@@ -49,6 +52,8 @@ export interface ChatMessageMetadata {
   suggestions?: YoutubeSuggestion[]
   proposals?: ChatProposal[]
   listings?: ListingQuery[]
+  /** Obras que encajan con una descripción, ya comprobadas en la colección o el catálogo. */
+  candidates?: ListingItem[]
   loading?: 'youtube' | 'recommendations' | boolean
 }
 
@@ -63,6 +68,7 @@ export type AIStreamEvent =
   | { type: 'tool'; result: string }
   | { type: 'proposals'; proposals: ChatProposal[] }
   | { type: 'listings'; listings: ListingQuery[] }
+  | { type: 'candidates'; candidates: ListingItem[] }
   | { type: 'done' }
   | { type: 'error'; message: string; code?: string }
 
@@ -76,8 +82,9 @@ const CHAT_ENDPOINT = `${env.apiUrl}/ai/chat`
  *   2. `data: {"delta": "texto"}` × N, intercalado con `data: {"tool": "resultado"}`
  *      cada vez que GlyphAI usa una herramienta sobre la colección
  *   3. `data: {"proposals": [...]}` — solo si propone cambios; ya están persistidos
- *   4. `data: {"listings": [...]}` — solo si enseña listados del catálogo
- *   5. `data: [DONE]` — o `data: {"error": "..."}` si falla a mitad del stream
+ *   4. `data: {"listings": [...]}` — solo si enseña listados
+ *   5. `data: {"candidates": [...]}` — solo si busca una obra por su descripción
+ *   6. `data: [DONE]` — o `data: {"error": "..."}` si falla a mitad del stream
  *
  * Errores HTTP: 401 → sesión expirada (limpiar y redirigir, como el interceptor
  * de axios); 503 → servicio no configurado; 422/502 → detail del backend.
@@ -146,6 +153,8 @@ export async function* streamChat(
           yield { type: 'proposals', proposals: data.proposals as ChatProposal[] }
         } else if (Array.isArray(data.listings)) {
           yield { type: 'listings', listings: data.listings as ListingQuery[] }
+        } else if (Array.isArray(data.candidates)) {
+          yield { type: 'candidates', candidates: data.candidates as ListingItem[] }
         } else if (typeof data.error === 'string') {
           yield { type: 'error', message: data.error, code: typeof data.code === 'string' ? data.code : undefined }
         }
@@ -227,11 +236,13 @@ export async function decideProposal(
 
 /** Una página de un listado. Los campos vacíos no se mandan: la API los rechaza. */
 export async function getListing(query: ListingQuery, page: number): Promise<ListingPage> {
-  const { type, year, season, month, genre } = query
+  const { source, type, year, season, month, genre, status } = query
   const response = await apiClient.get<ListingPage>('/ai/listings', {
     params: {
+      source,
       type,
-      year,
+      ...(year ? { year } : {}),
+      ...(status ? { status } : {}),
       ...(season ? { season } : {}),
       ...(month ? { month } : {}),
       ...(genre ? { genre } : {}),

@@ -1,6 +1,7 @@
 import type { ListingQuery } from '@/services/ai.service'
 import type { AnimeSeason, EntryType } from '@/types'
 import { MONTHS } from './discover-format'
+import { getStatusLabel } from './entry-labels'
 
 const TYPES: Record<EntryType, string> = {
   anime: 'Anime',
@@ -57,8 +58,20 @@ const GENRES: Record<NonNullable<ListingQuery['genre']>, string> = {
   western: 'del Oeste',
 }
 
-/** «Anime de invierno de 2025», «Juegos de terror de 2025». */
-export function getListingTitle({ type, year, season, month, genre }: ListingQuery): string {
-  const period = season ? `de ${SEASONS[season]} ` : month ? `de ${MONTHS[month - 1]} ` : ''
-  return `${TYPES[type]} ${genre ? `${GENRES[genre] ?? genre} ` : ''}${period}de ${year}`
+/**
+ * «Anime de invierno de 2025», «Juegos de terror de 2025»; de lo tuyo, «Tu colección: anime de
+ * invierno de 2025 · Completado».
+ */
+export function getListingTitle(query: ListingQuery): string {
+  const { source, type, year, season, month, genre, status } = query
+  const title = [
+    TYPES[type],
+    genre && (GENRES[genre] ?? genre),
+    season ? `de ${SEASONS[season]}` : month && `de ${MONTHS[month - 1]}`,
+    year && `de ${year}`,
+  ]
+    .filter(Boolean)
+    .join(' ')
+  if (source === 'catalog') return title
+  return `Tu colección: ${title.toLowerCase()}${status ? ` · ${getStatusLabel(type, status)}` : ''}`
 }
