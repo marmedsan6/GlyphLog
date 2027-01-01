@@ -20,6 +20,10 @@ out/
 # en local, `pnpm --filter glyphlog-companion-extension build` + zip.
 apps/web/public/extension/
 
+# ─── Motor y modelos de voz ───────────────────────────────────────────────────
+# 35 MB de TinyASR. Los baja apps/web/scripts/fetch-voice-model.mjs.
+apps/web/public/voz/
+
 # ─── Turborepo ─────────────────────────────────────────────────────────────────
 .turbo/
 

@@ -25,6 +25,11 @@ COPY apps/api/package.json ./apps/api/
 # Instalar dependencias respetando el lockfile
 RUN pnpm install --frozen-lockfile
 
+# Motor y modelos de las notas de voz (35 MB, con suma fijada). Antes que el código para que
+# la capa se reutilice mientras no cambie el script.
+COPY apps/web/scripts/fetch-voice-model.mjs ./apps/web/scripts/
+RUN node apps/web/scripts/fetch-voice-model.mjs
+
 # Copiar código del frontend
 COPY apps/web ./apps/web
 

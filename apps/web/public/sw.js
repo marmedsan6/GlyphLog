@@ -11,9 +11,12 @@
 // Estrategia:
 // - Navegación: red primero, y si falla, el documento cacheado.
 // - Ficheros estáticos: caché primero y se refresca en segundo plano.
+// - Motor y modelos de voz (/voz/, 35 MB): los guarda la app en su propia caché, solo si la
+//   persona acepta descargarlos (ver src/voice/files.ts). Aquí ni se piden ni se borran.
 // - Todo lo demás (API incluida): directo a la red, sin tocar.
 
 const VERSION = 'glyphlog-v1'
+const VOICE = 'glyphlog-voz-'
 const SHELL = `${VERSION}-shell`
 const ASSETS = `${VERSION}-assets`
 
@@ -53,7 +56,11 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((key) => !key.startsWith(VERSION)).map((key) => caches.delete(key)))
+        Promise.all(
+          keys
+            .filter((key) => !key.startsWith(VERSION) && !key.startsWith(VOICE))
+            .map((key) => caches.delete(key))
+        )
       )
       .then(() => self.clients.claim())
   )
@@ -63,6 +70,7 @@ function cacheable(url) {
   if (url.origin !== self.location.origin) return false
   if (url.pathname.startsWith('/api/')) return false
   if (url.pathname.startsWith('/uploads/')) return false
+  if (url.pathname.startsWith('/voz/')) return false
   return true
 }
 
