@@ -147,3 +147,6 @@ start-brave-extension.sh
 # ─── Config local de Command Code (no es código del proyecto) ──────────────────
 .commandcode/
 scripts/auditoria/.imagenes-propias
+
+# ─── Maquetas: llevan portadas reales y el repositorio es público ──────────────
+docs/maquetas/
