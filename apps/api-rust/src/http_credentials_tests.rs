@@ -820,3 +820,96 @@ async fn borrar_la_cuenta_no_deja_filas_ni_archivos_y_respeta_los_ajenos() {
         .unwrap();
     assert_eq!(spend, None);
 }
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn vincular_google_es_exclusivo_y_conserva_las_credenciales() {
+    let api = google_api().await;
+    let (a, first) = api.sign_up().await;
+    let (b, second) = api.sign_up().await;
+    let sub = Uuid::new_v4().to_string();
+    let path = "/api/v1/users/me/google";
+    let link = |session: &Browser, email: &str| {
+        let request = api
+            .request(Method::POST, path, &session.token)
+            .json(&google_token(email, &sub, true));
+        send(request)
+    };
+    assert_eq!(link(&first, &b).await.0, StatusCode::CONFLICT);
+    let (left, right) = tokio::join!(link(&first, &a), link(&second, &b));
+    let (email, winner, other, loser, conflict) = if left.0 == StatusCode::NO_CONTENT {
+        (a, first, b, second, right)
+    } else {
+        assert_eq!(right.0, StatusCode::NO_CONTENT);
+        (b, second, a, first, left)
+    };
+    assert_eq!(conflict.0, StatusCode::CONFLICT);
+    assert!(
+        conflict.1["detail"]
+            .as_str()
+            .unwrap()
+            .contains("otra cuenta")
+    );
+    assert_eq!(link(&loser, &other).await.0, StatusCode::CONFLICT);
+    assert_eq!(api.get(ME, &loser.token).await.1["google_linked"], false);
+    assert_eq!(api.get(ME, &winner.token).await.1["google_linked"], true);
+    assert_eq!(api.login_status(&email, PASSWORD).await, StatusCode::OK);
+    let google = || api.post("/api/v1/auth/google", "", google_token(&email, &sub, true));
+    assert_eq!(google().await.1["user"]["email"], email);
+    assert_eq!(
+        api.recover(&email, winner.code.as_deref().unwrap(), NEW_PASSWORD)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
+    assert_eq!(google().await.1["user"]["email"], email);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn registro_exige_una_prueba_valida_de_un_solo_uso() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let used = Arc::new(AtomicBool::new(false));
+    let fake = Router::new().route(
+        "/",
+        axum::routing::post(move |body: String| async move {
+            let mut result =
+                json!({"success":true,"hostname":"glyphlog.qzz.io","action":"register"});
+            match body.as_str() {
+                "secret=test&response=ok" if !used.swap(true, Ordering::SeqCst) => (),
+                "secret=test&response=host" => result["hostname"] = json!("otro.example"),
+                "secret=test&response=action" => result["action"] = json!("login"),
+                "secret=test&response=down" => return (StatusCode::BAD_GATEWAY, Json(result)),
+                _ => result = json!({"success":false,"error-codes":["timeout-or-duplicate"]}),
+            }
+            (StatusCode::OK, Json(result))
+        }),
+    );
+    let api = Api::with(AccountConfig {
+        turnstile_url: serve(fake).await,
+        turnstile_secret: "test".into(),
+        ..unlimited()
+    })
+    .await;
+    let register = |token: Option<&str>| {
+        let mut input =
+            json!({"email":format!("{}@example.com", Uuid::new_v4()),"password":PASSWORD});
+        if let Some(value) = token {
+            input["captcha_token"] = json!(value);
+        }
+        api.post("/api/v1/auth/register", "", input)
+    };
+    for token in [None, Some("bad"), Some("host"), Some("action")] {
+        assert_eq!(register(token).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(
+        register(Some("down")).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(register(Some("ok")).await.0, StatusCode::CREATED);
+    assert_eq!(register(Some("ok")).await.0, StatusCode::BAD_REQUEST);
+}

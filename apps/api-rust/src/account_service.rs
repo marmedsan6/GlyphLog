@@ -24,6 +24,7 @@ pub(crate) struct AccountService {
     algorithm: Algorithm,
     expiry_minutes: i64,
     google: GoogleVerifier,
+    turnstile: crate::turnstile::Turnstile,
     pub(crate) limiter: RateLimiter,
     login_attempts: AccountLimiter,
 }
@@ -72,6 +73,11 @@ impl AccountService {
             algorithm,
             expiry_minutes: config.access_token_expire_minutes,
             google: GoogleVerifier::new(config.google_client_id, config.google_jwks_url),
+            turnstile: crate::turnstile::Turnstile::new(
+                config.turnstile_secret,
+                config.turnstile_hostname,
+                config.turnstile_url,
+            ),
             limiter: RateLimiter::new(&config.rate_limit_register, &config.rate_limit_login),
             login_attempts: AccountLimiter::new(&config.rate_limit_login_account),
         }
@@ -81,7 +87,9 @@ impl AccountService {
         &self,
         pool: &PgPool,
         credentials: Credentials,
+        captcha: Option<&str>,
     ) -> Result<(Account, String), ApiError> {
+        self.turnstile.check(captcha).await?;
         if auth_repository::account_by_email(pool, &credentials.email)
             .await?
             .is_some()
@@ -155,6 +163,55 @@ impl AccountService {
             }
             Err(error) => Err(map_integrity(error, true)),
         }
+    }
+
+    pub(crate) async fn link_google(
+        &self,
+        pool: &PgPool,
+        jwt: &crate::auth::JwtVerifier,
+        bearer: &str,
+        token: Result<String, ApiError>,
+    ) -> Result<(), ApiError> {
+        let session =
+            crate::auth::authenticate_session(&mut *pool.acquire().await?, jwt, bearer).await?;
+        if session.session_id.is_none() {
+            return Err(ApiError::Unauthorized(
+                "Inicia sesión de nuevo para vincular Google",
+            ));
+        }
+        let identity = self
+            .google
+            .verify(&token?)
+            .await
+            .map_err(|error| match error {
+                ApiError::Unauthorized(_) => {
+                    ApiError::BadRequest("El acceso de Google no es válido o ha caducado")
+                }
+                other => other,
+            })?;
+        let email = normalize_email(&identity.email)
+            .ok_or(ApiError::BadRequest("Correo de Google no válido"))?;
+        let mut tx = pool.begin().await?;
+        auth_repository::lock_user(&mut tx, session.user_id).await?;
+        crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
+        match auth_repository::link_google(&mut tx, session.user_id, &email, &identity.sub).await {
+            Ok(true) => tx.commit().await?,
+            Ok(false) => {
+                return Err(ApiError::Conflict(
+                    "El correo de Google debe coincidir con el de tu cuenta y no puedes sustituir una vinculación existente.",
+                ));
+            }
+            Err(e)
+                if e.as_database_error()
+                    .is_some_and(|e| e.is_unique_violation()) =>
+            {
+                return Err(ApiError::Conflict(
+                    "Esa cuenta de Google ya está vinculada a otra cuenta de GlyphLog.",
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
     }
 
     pub(crate) fn register_response(
@@ -247,7 +304,7 @@ fn map_integrity(error: sqlx::Error, google: bool) -> ApiError {
 }
 
 fn google_email_conflict(user: &Account) -> ApiError {
-    if user.provider == "local" {
+    if !user.google_linked {
         ApiError::Conflict(
             "Ya existe una cuenta con este email. Inicia sesión con tu contraseña y vincula Google desde tu perfil.",
         )

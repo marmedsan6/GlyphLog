@@ -61,7 +61,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let origins = allowed_origins()?;
     let defaults = AccountConfig::default();
+    let turnstile_secret = env::var("TURNSTILE_SECRET_KEY").unwrap_or_default();
+    if turnstile_secret.is_empty() {
+        eprintln!("Aviso: TURNSTILE_SECRET_KEY sin configurar. Registro sin captcha.");
+    }
     let account = AccountConfig {
+        turnstile_secret,
+        turnstile_hostname: env::var("TURNSTILE_HOSTNAME").unwrap_or(defaults.turnstile_hostname),
+        turnstile_url: defaults.turnstile_url,
         access_token_expire_minutes: env::var("ACCESS_TOKEN_EXPIRE_MINUTES")
             .map_or(Ok(defaults.access_token_expire_minutes), |value| {
                 value.trim().parse()

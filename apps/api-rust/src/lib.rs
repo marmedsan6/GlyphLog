@@ -78,6 +78,7 @@ mod stats_service;
 mod support_tests;
 mod title_match;
 mod trakt_client;
+mod turnstile;
 mod work;
 mod work_clients;
 mod works_repository;
@@ -100,6 +101,9 @@ pub struct AccountConfig {
     /// Intentos de contraseña fallidos por cuenta, vengan de la IP que vengan.
     pub rate_limit_login_account: String,
     pub google_client_id: String,
+    pub turnstile_secret: String,
+    pub turnstile_hostname: String,
+    pub turnstile_url: String,
     pub google_jwks_url: String,
     /// La cookie de refresco viaja con `Secure`. Se apaga en desarrollo sobre http.
     pub refresh_cookie_secure: bool,
@@ -117,6 +121,9 @@ impl Default for AccountConfig {
             rate_limit_login: "5/minute".into(),
             rate_limit_login_account: "10/15 minutes".into(),
             google_client_id: String::new(),
+            turnstile_secret: String::new(),
+            turnstile_hostname: "glyphlog.qzz.io".into(),
+            turnstile_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify".into(),
             google_jwks_url: google_auth::DEFAULT_JWKS_URL.into(),
             refresh_cookie_secure: true,
             refresh_ttl_days: 90,

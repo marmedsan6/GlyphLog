@@ -288,7 +288,8 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,13]);
+        success(command(url, "--migrate-revert").output().unwrap()); // 0013
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
         for _ in 0..4 {
             success(command(url, "--migrate-revert").output().unwrap());
@@ -393,6 +394,7 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
 async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
+        success(command(url, "--migrate-revert").output().unwrap()); // 0013
         for _ in 0..2 {
             success(command(url, "--migrate-revert").output().unwrap());
         }
@@ -422,6 +424,7 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
         )
         .await
         .unwrap();
+        success(command(url, "--migrate-revert").output().unwrap()); // 0013
         for _ in 0..3 {
             success(command(url, "--migrate-revert").output().unwrap());
         }
@@ -440,6 +443,7 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
 async fn sending_series_to_simkl_starts_from_what_is_already_there() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
+        success(command(url, "--migrate-revert").output().unwrap()); // 0013
         success(command(url, "--migrate-revert").output().unwrap());
         db.execute(
             "INSERT INTO users (id, email) VALUES
@@ -465,6 +469,7 @@ async fn sending_series_to_simkl_starts_from_what_is_already_there() {
         db.execute("UPDATE simkl_connections SET activities = '{\"all\": \"a\", \"lists\": [\"shows\"]}'")
             .await
             .unwrap();
+        success(command(url, "--migrate-revert").output().unwrap()); // 0013
         success(command(url, "--migrate-revert").output().unwrap());
         let rows: Vec<String> = sqlx::query_scalar(synced).fetch_all(&mut *db).await.unwrap();
         assert!(rows.is_empty());
@@ -475,6 +480,33 @@ async fn sending_series_to_simkl_starts_from_what_is_already_there() {
         .await
         .unwrap();
         assert_eq!(lists, 0);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn google_link_preserves_existing_credentials_in_both_directions() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        success(command(url, "--migrate-revert").output().unwrap());
+        db.execute(
+            "INSERT INTO users (id, email, provider, provider_id, hashed_password, recovery_code_hash)
+             VALUES (gen_random_uuid(), 'local@example.com', 'local', NULL, 'hash', decode(repeat('00',32),'hex')),
+                    (gen_random_uuid(), 'google@example.com', 'google', 'original', NULL, NULL)",
+        )
+        .await
+        .unwrap();
+        let credentials = "SELECT email, provider, provider_id, hashed_password, recovery_code_hash
+                           FROM users ORDER BY email";
+        type Row = (String, String, Option<String>, Option<String>, Option<Vec<u8>>);
+        let before = sqlx::query_as::<_, Row>(credentials).fetch_all(&mut *db).await.unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        assert_eq!(sqlx::query_as::<_, Row>(credentials).fetch_all(&mut *db).await.unwrap(), before);
+        assert!(db.execute("UPDATE users SET provider_id = 'original' WHERE provider = 'local'").await.is_err());
+        db.execute("UPDATE users SET provider_id = 'nuevo' WHERE provider = 'local'").await.unwrap();
+        success(command(url, "--migrate-revert").output().unwrap());
+        assert_eq!(sqlx::query_as::<_, Row>(credentials).fetch_all(db).await.unwrap(), before);
     })
     .await;
 }

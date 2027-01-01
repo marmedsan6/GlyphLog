@@ -32,6 +32,7 @@ pub(crate) struct ProfileResponse {
     /// Las cuentas de Google no tienen contraseña ni código de recuperación.
     has_password: bool,
     has_recovery_code: bool,
+    google_linked: bool,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -125,6 +126,7 @@ impl Profile {
             bio: self.bio,
             has_password: self.has_password,
             has_recovery_code: self.has_recovery_code,
+            google_linked: self.google_linked,
         }
     }
 }

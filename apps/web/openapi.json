@@ -1283,6 +1283,16 @@
               }
             }
           },
+          "400": {
+            "description": "Captcha no válido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Conflicto con el estado actual",
             "content": {
@@ -1325,6 +1335,16 @@
           },
           "500": {
             "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Cloudflare no disponible",
             "content": {
               "application/json": {
                 "schema": {
@@ -4809,6 +4829,114 @@
           },
           "503": {
             "description": "Servicio no disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/users/me/google": {
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "operationId": "link_google",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Google vinculado"
+          },
+          "400": {
+            "description": "Identidad no válida",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Se requiere una sesión web",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Cuenta incompatible o ya vinculada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de peticiones alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google no disponible",
             "content": {
               "application/json": {
                 "schema": {
@@ -9197,6 +9325,12 @@
           "password"
         ],
         "properties": {
+          "captcha_token": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "email": {
             "type": "string",
             "format": "email"
@@ -9218,7 +9352,8 @@
           "avatar_url",
           "bio",
           "has_password",
-          "has_recovery_code"
+          "has_recovery_code",
+          "google_linked"
         ],
         "properties": {
           "avatar_url": {
@@ -9232,6 +9367,9 @@
           },
           "email": {
             "type": "string"
+          },
+          "google_linked": {
+            "type": "boolean"
           },
           "has_password": {
             "type": "boolean",

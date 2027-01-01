@@ -9,14 +9,14 @@ pub(crate) struct Account {
     pub(crate) id: Uuid,
     pub(crate) email: String,
     pub(crate) hashed_password: Option<String>,
-    pub(crate) provider: String,
+    pub(crate) google_linked: bool,
 }
 
 pub(crate) async fn account_by_email(
     pool: &PgPool,
     email: &str,
 ) -> Result<Option<Account>, sqlx::Error> {
-    sqlx::query_as("SELECT id, email, hashed_password, provider FROM users WHERE email = $1")
+    sqlx::query_as("SELECT id, email, hashed_password, provider_id IS NOT NULL AS google_linked FROM users WHERE email = $1")
         .bind(email)
         .fetch_optional(pool)
         .await
@@ -27,7 +27,7 @@ pub(crate) async fn google_account(
     sub: &str,
 ) -> Result<Option<Account>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, email, hashed_password, provider FROM users WHERE provider = 'google' AND provider_id = $1",
+        "SELECT id, email, hashed_password, provider_id IS NOT NULL AS google_linked FROM users WHERE provider_id = $1",
     )
     .bind(sub)
     .fetch_optional(pool)
@@ -44,7 +44,7 @@ pub(crate) async fn insert_account(
 ) -> Result<Account, sqlx::Error> {
     sqlx::query_as(
         "INSERT INTO users (id, email, hashed_password, provider, provider_id, recovery_code_hash)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, email, hashed_password, provider",
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, email, hashed_password, provider_id IS NOT NULL AS google_linked",
     )
     .bind(Uuid::new_v4())
     .bind(email)
@@ -214,4 +214,22 @@ pub(crate) async fn touch_device(
         .execute(db)
         .await?;
     Ok(touched.rows_affected() == 1)
+}
+
+pub(crate) async fn link_google(
+    db: &mut PgConnection,
+    user: Uuid,
+    email: &str,
+    sub: &str,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "UPDATE users SET provider_id = $3
+        WHERE id = $1 AND email = $2 AND hashed_password IS NOT NULL AND provider_id IS NULL",
+    )
+    .bind(user)
+    .bind(email)
+    .bind(sub)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() == 1)
 }

@@ -212,6 +212,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(register).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(login).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(google).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(link_google).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(refresh_token))
         .routes(routes!(logout))
         .routes(routes!(list_sessions))
@@ -300,6 +301,8 @@ async fn health() -> Json<Health> {
     post, path = "/api/v1/auth/register", tag = "auth",
     request_body = openapi::UserCreate,
     responses(
+        (status = 400, description = "Captcha no válido", body = ErrorBody),
+        (status = 503, description = "Cloudflare no disponible", body = ErrorBody),
         (status = 201, description = "Creado", body = RegisterResponse),
         (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
         (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
@@ -315,12 +318,14 @@ async fn register(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<(StatusCode, HeaderMap, Json<RegisterResponse>), ApiError> {
-    let credentials = Credentials::parse(parse_json(&headers, &body)?, true)?;
+    let input = parse_json(&headers, &body)?;
+    let captcha = input.get("captcha_token").and_then(Value::as_str).map(str::to_owned);
+    let credentials = Credentials::parse(input, true)?;
     state
         .account
         .limiter
         .check(rate_limit::Route::Register, client_host(peer, client))?;
-    let (user, code) = state.account.register(&state.pool, credentials).await?;
+    let (user, code) = state.account.register(&state.pool, credentials, captcha.as_deref()).await?;
     let (cookies, session) = open_session(&state, &user, &headers).await?;
     let response = state.account.register_response(user, session, Some(code))?;
     Ok((StatusCode::CREATED, cookies, Json(response)))
@@ -386,6 +391,36 @@ async fn google(
     let (cookies, session) = open_session(&state, &user, &headers).await?;
     let response = state.account.register_response(user, session, None)?;
     Ok((cookies, Json(response)))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/users/me/google", tag = "users",
+    security(("bearer" = [])),
+    request_body = openapi::GoogleLoginRequest,
+    responses(
+        (status = 204, description = "Google vinculado"),
+        (status = 400, description = "Identidad no válida", body = ErrorBody),
+        (status = 401, description = "Se requiere una sesión web", body = ErrorBody),
+        (status = 409, description = "Cuenta incompatible o ya vinculada", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Google no disponible", body = ErrorBody),
+    )
+)]
+async fn link_google(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    let bearer = bearer_token(&headers)?;
+    let token = parse_json(&headers, &body).and_then(google_token);
+    state.account.limiter.check(rate_limit::Route::Google, client_host(peer, client))?;
+    state.account.link_google(&state.pool, &state.jwt, bearer, token).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ── Sesión web con cookie de refresco (etapa 4, RF-5) ───────────────────────
