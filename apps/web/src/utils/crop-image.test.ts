@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { getCroppedImage } from './crop-image'
+import { fitImage, getCroppedImage } from './crop-image'
 
 class LoadedImage {
   private onLoad: () => void = () => {}
@@ -25,6 +25,44 @@ async function crop(width: number, height: number) {
   await getCroppedImage('blob:foto', { x: 10, y: 20, width, height })
   return { canvas, drawImage }
 }
+
+describe('fitImage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  async function fit(width: number, height: number) {
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => ({ drawImage: vi.fn() }),
+      toBlob: (callback: (blob: Blob) => void) => callback(new Blob(['x'])),
+    }
+    class SizedImage extends LoadedImage {
+      naturalWidth = width
+      naturalHeight = height
+    }
+    vi.stubGlobal('Image', SizedImage)
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:captura', revokeObjectURL: vi.fn() })
+    vi.spyOn(document, 'createElement').mockReturnValue(canvas as unknown as HTMLElement)
+    const original = new File(['x'], 'mi.captura.png', { type: 'image/png' })
+    return { original, canvas, result: await fitImage(original) }
+  }
+
+  it('reduce la captura de un monitor más ancho de lo que admite la API', async () => {
+    const { canvas, result } = await fit(5120, 1440)
+
+    expect([canvas.width, canvas.height]).toEqual([1600, 450])
+    expect([result.name, result.type]).toEqual(['mi.captura.jpg', 'image/jpeg'])
+  })
+
+  it('no toca una captura que ya cabe', async () => {
+    const { original, result } = await fit(1920, 1080)
+
+    expect(result).toBe(original)
+  })
+})
 
 describe('getCroppedImage', () => {
   afterEach(() => {

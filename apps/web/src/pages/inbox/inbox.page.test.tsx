@@ -90,4 +90,12 @@ describe('InboxPage', () => {
     expect(await screen.findByText(/solo lo puede ver quien administra/)).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Mensajes' })).not.toBeInTheDocument()
   })
+
+  it('un correo no puede añadir destinatarios al borrador', async () => {
+    const email = 'a?bcc=otro@example.com&body=x@example.com'
+    vi.mocked(getInbox).mockResolvedValue([{ ...BUG, email }])
+    renderPage()
+    const link = await screen.findByRole('link', { name: email })
+    expect(new URL(link.getAttribute('href') ?? '').search).toBe('')
+  })
 })

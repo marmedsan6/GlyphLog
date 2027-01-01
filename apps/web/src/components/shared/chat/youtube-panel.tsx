@@ -6,7 +6,7 @@ import { toast } from '@/hooks/use-toast'
 import { useYoutubeChannels } from '@/hooks/useYoutubeChannels'
 
 // Las direcciones que entiende la API: @nombre, /channel/, /c/ y /user/.
-const CHANNEL_URL = /youtube\.com\/(@|channel\/|c\/|user\/)[\w.-]/i
+const CHANNEL_URL = /youtube\.com\/(@|channel\/|c\/|user\/)[\p{L}\p{N}_.%-]/iu
 
 function shortUrl(url: string): string {
   return url.replace(/^https?:\/\/(www\.)?/i, '')

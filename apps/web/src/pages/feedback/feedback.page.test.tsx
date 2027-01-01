@@ -12,6 +12,8 @@ import { FeedbackPage } from './feedback.page'
 vi.mock('@/lib/api-client')
 vi.mock('@/services/entry.service')
 vi.mock('@/services/profile.service')
+// jsdom no decodifica imágenes: aquí basta con que la captura llegue.
+vi.mock('@/utils/crop-image', () => ({ fitImage: async (file: File) => file }))
 vi.mock('@/lib/env', () => ({ env: { apiBaseUrl: '', appVersion: '2027-01-01T10:00' } }))
 
 const mockPost = vi.mocked(apiClient.post)
@@ -46,7 +48,7 @@ describe('FeedbackPage', () => {
     )
     const shot = new File(['x'], 'fallo.png', { type: 'image/png' })
     await user.upload(screen.getByLabelText('Captura de pantalla'), shot)
-    expect(screen.getByText('fallo.png')).toBeInTheDocument()
+    expect(await screen.findByText('fallo.png')).toBeInTheDocument()
     await user.type(
       screen.getByLabelText('¿Qué estabas haciendo y qué ha pasado?'),
       'No responde'

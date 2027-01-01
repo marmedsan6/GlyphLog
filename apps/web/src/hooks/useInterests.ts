@@ -22,6 +22,8 @@ export function useInterests({ enabled = true } = {}) {
     hidden,
     /** Todavía no se sabe: enseñar algo ahora podría obligar a quitarlo después. */
     isLoading: enabled && profile.isLoading,
+    /** Sin perfil no se sabe qué estaba apagado, y guardar un cambio lo borraría. */
+    canChange: profile.data !== undefined,
   }
 }
 

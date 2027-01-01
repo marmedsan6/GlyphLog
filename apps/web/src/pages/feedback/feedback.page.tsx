@@ -9,7 +9,8 @@ import { cn } from '@/lib/utils'
 import { sendFeedback, type FeedbackKind } from '@/services/feedback.service'
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { BUG_PARAM, FEEDBACK_LABELS, readOrigin } from '@/utils/feedback'
-import { validateImageFile } from '@/utils/image-validation'
+import { fitImage } from '@/utils/crop-image'
+import { validateImageType } from '@/utils/image-validation'
 
 const KINDS: FeedbackKind[] = ['missing', 'bug', 'other']
 
@@ -30,20 +31,28 @@ export function FeedbackPage() {
   const [message, setMessage] = useState('')
   const [contactAllowed, setContactAllowed] = useState(true)
   const [screenshot, setScreenshot] = useState<File | null>(null)
+  const [isPreparing, setIsPreparing] = useState(false)
   const fileInput = useRef<HTMLInputElement>(null)
   const messageId = useId()
   const send = useMutation({ mutationFn: sendFeedback })
 
-  function chooseScreenshot(file: File | null): void {
+  async function chooseScreenshot(file: File | null): Promise<void> {
     // Sin vaciarlo, elegir otra vez el mismo archivo no avisaría.
     if (fileInput.current) fileInput.current.value = ''
     if (!file) return
-    const problem = validateImageFile(file)
+    const problem = validateImageType(file)
     if (problem) {
       toast({ variant: 'destructive', title: problem })
       return
     }
-    setScreenshot(file)
+    setIsPreparing(true)
+    try {
+      setScreenshot(await fitImage(file))
+    } catch {
+      toast({ variant: 'destructive', title: 'No se ha podido leer la imagen' })
+    } finally {
+      setIsPreparing(false)
+    }
   }
 
   function handleSubmit(event: React.FormEvent): void {
@@ -134,7 +143,7 @@ export function FeedbackPage() {
                 aria-label="Captura de pantalla"
                 tabIndex={-1}
                 className="sr-only"
-                onChange={(event) => chooseScreenshot(event.target.files?.[0] ?? null)}
+                onChange={(event) => void chooseScreenshot(event.target.files?.[0] ?? null)}
               />
               {screenshot ? (
                 <div className="flex items-center gap-2 text-sm">
@@ -177,7 +186,7 @@ export function FeedbackPage() {
             Podéis escribirme a mi correo si hace falta
           </label>
 
-          <Button type="submit" className="h-11" disabled={send.isPending}>
+          <Button type="submit" className="h-11" disabled={send.isPending || isPreparing}>
             {send.isPending ? 'Enviando…' : 'Enviar'}
           </Button>
         </form>

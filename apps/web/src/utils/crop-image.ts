@@ -1,4 +1,5 @@
 import { Area } from 'react-easy-crop'
+import { MAX_IMAGE_SIZE } from '@/utils/image-validation'
 
 /**
  * Crea un objeto HTMLImageElement a partir de un URL o base64
@@ -68,4 +69,26 @@ export async function getCroppedImage(
       0.92
     )
   })
+}
+
+/** Lo que la API admite por lado (`MAX_DIMENSION` en `image_upload.rs`). */
+const MAX_UPLOAD_SIDE = 4096
+
+/**
+ * Deja la imagen como está si la API la admite y, si no, la reduce. Un monitor ultraancho o
+ * una captura larga de móvil pasan del límite, y esa persona solo quiere contar un fallo.
+ */
+export async function fitImage(file: File): Promise<File> {
+  const url = URL.createObjectURL(file)
+  try {
+    const { naturalWidth: width, naturalHeight: height } = await createImage(url)
+    if (file.size <= MAX_IMAGE_SIZE && Math.max(width, height) <= MAX_UPLOAD_SIDE) return file
+    return await getCroppedImage(
+      url,
+      { x: 0, y: 0, width, height },
+      file.name.replace(/\.[^.]*$/, '') + '.jpg'
+    )
+  } finally {
+    URL.revokeObjectURL(url)
+  }
 }

@@ -4,7 +4,7 @@ import { ENTRY_TYPES, TYPE_PLURALS } from '@/utils/entry-labels'
 
 // El mismo control en el diálogo de Inicio y en el perfil.
 export function InterestSwitches() {
-  const { isOn } = useInterests()
+  const { isOn, canChange } = useInterests()
   const toggle = useToggleInterest()
 
   return (
@@ -18,8 +18,9 @@ export function InterestSwitches() {
                 type="button"
                 role="switch"
                 aria-checked={on}
+                disabled={!canChange}
                 onClick={() => toggle(type)}
-                className="flex min-h-12 w-full items-center justify-between gap-4 rounded-[2px] text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="flex min-h-12 w-full items-center justify-between gap-4 rounded-[2px] text-left text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               >
                 {TYPE_PLURALS[type]}
                 <span

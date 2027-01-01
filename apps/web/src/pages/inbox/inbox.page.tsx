@@ -78,7 +78,8 @@ function InboxRow({ item }: { item: InboxItem }) {
           )}
           {item.email && (
             <a
-              href={`mailto:${item.email}`}
+              // Un correo con «?bcc=» añadiría destinatarios ocultos al borrador.
+              href={`mailto:${encodeURIComponent(item.email)}`}
               className="inline-flex min-h-11 items-center break-all text-[13px] font-semibold text-primary underline-offset-4 hover:underline"
             >
               {item.email}
