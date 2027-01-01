@@ -5,6 +5,7 @@ import {
   type InfiniteData,
   type QueryClient,
 } from '@tanstack/react-query'
+import { withoutOfflineRefresh } from '@/lib/offline-library'
 import {
   FAVORITES_LIST_ID,
   setListMember,
@@ -34,15 +35,17 @@ function markFavorite(queryClient: QueryClient, entryId: string, included: boole
   const mark = <T extends Pick<EntryListItem, 'id' | 'is_favorite'>>(entry: T): T =>
     entry.id === entryId ? { ...entry, is_favorite: included } : entry
 
-  queryClient.setQueryData<EntryResponse>(['entry', entryId], (entry) => entry && mark(entry))
-  queryClient.setQueriesData<InfiniteData<PaginatedEntryResponse>>(
-    { queryKey: [ENTRIES_QUERY_KEY] },
-    (data) =>
-      data && {
-        ...data,
-        pages: data.pages.map((page) => ({ ...page, entries: page.entries.map(mark) })),
-      }
-  )
+  withoutOfflineRefresh(() => {
+    queryClient.setQueryData<EntryResponse>(['entry', entryId], (entry) => entry && mark(entry))
+    queryClient.setQueriesData<InfiniteData<PaginatedEntryResponse>>(
+      { queryKey: [ENTRIES_QUERY_KEY] },
+      (data) =>
+        data && {
+          ...data,
+          pages: data.pages.map((page) => ({ ...page, entries: page.entries.map(mark) })),
+        }
+    )
+  })
   queryClient.setQueriesData<InfiniteData<ListPage>>(
     { queryKey: LIST_DETAIL_QUERY_KEY },
     (data) =>

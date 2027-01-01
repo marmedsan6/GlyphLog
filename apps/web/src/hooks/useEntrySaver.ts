@@ -9,7 +9,21 @@ import { ENTRIES_QUERY_KEY } from './useEntries'
 
 const savers = new WeakMap<QueryClient, EntrySaver>()
 
-function writeToCache(queryClient: QueryClient, saved: EntryResponse): void {
+function cachedFavorite(queryClient: QueryClient, id: string): boolean | undefined {
+  const detail = queryClient.getQueryData<EntryResponse>(['entry', id])
+  if (detail) return detail.is_favorite
+  return queryClient
+    .getQueriesData<InfiniteData<PaginatedEntryResponse>>({ queryKey: [ENTRIES_QUERY_KEY] })
+    .flatMap(([, data]) => data?.pages.flatMap((page) => page.entries) ?? [])
+    .find((entry) => entry.id === id)?.is_favorite
+}
+
+function writeToCache(queryClient: QueryClient, response: EntryResponse): void {
+  // El corazón va en otra petición: si la cruza, esta respuesta puede traer el de antes.
+  const saved = {
+    ...response,
+    is_favorite: cachedFavorite(queryClient, response.id) ?? response.is_favorite,
+  }
   queryClient.setQueryData(['entry', saved.id], saved)
   queryClient.setQueriesData<InfiniteData<PaginatedEntryResponse>>(
     { queryKey: [ENTRIES_QUERY_KEY] },

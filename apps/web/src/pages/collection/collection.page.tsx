@@ -14,6 +14,7 @@ import { SkeletonScreen } from '@/components/shared/skeleton'
 import { useBulkActions, type BulkFailure, type SelectedEntry } from '@/hooks/useBulkActions'
 import { useCollapsedSections } from '@/hooks/useCollapsedSections'
 import { useSectionEntries } from '@/hooks/useEntries'
+import { useFreshEntries } from '@/hooks/useEntry'
 import { useEntrySaver } from '@/hooks/useEntrySaver'
 import { useLibraryParams } from '@/hooks/useLibraryParams'
 import { useStableOrder } from '@/hooks/useStableOrder'
@@ -90,6 +91,7 @@ export function CollectionPage() {
         : CONTINUE_PREVIEW,
   })
   const stable = useStableOrder(base.entries, filterKey)
+  const shown = useFreshEntries(stable.items, base.entries)
 
   const counts = base.counts
   const total = counts ? ENTRY_STATUSES.reduce((sum, item) => sum + counts[item], 0) : 0
@@ -187,7 +189,7 @@ export function CollectionPage() {
     }
   }
 
-  const continueEntries = stable.items.map((entry) => saver.view(entry))
+  const continueEntries = shown.map((entry) => saver.view(entry))
   const hidden = base.total - continueEntries.length
 
   const continueSection = (
