@@ -13,6 +13,7 @@ import { LegalLinks } from '@/components/shared/legal-page'
 import { env } from '@/lib/env'
 import { takeReturnTo } from '@/lib/return-to'
 import { queryClient } from '@/lib/query-client'
+import { getSaveErrorMessage } from '@/utils/api-errors'
 import { toast } from '@/hooks/use-toast'
 
 export function LoginPage() {
@@ -28,23 +29,37 @@ export function LoginPage() {
   const showGoogleButton = Boolean(env.googleClientId)
 
   useEffect(() => {
-    async function handleGoogleCallback(idToken: string, state: string | null) {
+    const params = new URLSearchParams(window.location.hash.slice(1))
+    const idToken = params.get('id_token')
+    const state = params.get('state')
+    const pending = sessionStorage.getItem('google-link-state')
+    if (!idToken && !params.has('error')) return
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+
+    async function finishLink() {
+      sessionStorage.removeItem('google-link-state')
       setIsLoading(true)
-      setError(null)
       try {
-        const pending = sessionStorage.getItem('google-link-state')
-        sessionStorage.removeItem('google-link-state')
-        if (state || pending) {
-          if (!pending || pending !== state) {
-            setError('La solicitud de vinculación no es válida. Vuelve a tu perfil.')
-            return
-          }
+        if (!pending || pending !== state) {
+          toast({ title: 'La solicitud de vinculación no es válida.', variant: 'destructive' })
+        } else if (!idToken || params.has('error')) {
+          toast({ title: 'Se ha cancelado la vinculación de Google.' })
+        } else {
           await linkGoogle(idToken)
           await queryClient.invalidateQueries({ queryKey: ['profile'] })
           toast({ title: 'Google vinculado: ya puedes entrar de las dos formas' })
-          navigate('/profile', { replace: true })
-          return
         }
+      } catch (err) {
+        toast({ title: 'No se pudo vincular Google', description: getSaveErrorMessage(err), variant: 'destructive' })
+      } finally {
+        navigate('/profile', { replace: true })
+      }
+    }
+
+    async function handleGoogleCallback(idToken: string) {
+      setIsLoading(true)
+      setError(null)
+      try {
         const response = await loginWithGoogle(idToken)
         login(response.access_token)
         navigate(takeReturnTo(), { replace: true })
@@ -59,17 +74,8 @@ export function LoginPage() {
       }
     }
 
-    const hash = window.location.hash
-    if (hash) {
-      const params = new URLSearchParams(hash.substring(1))
-      const idToken = params.get('id_token')
-      if (idToken) {
-        // Limpiar el hash de la URL para seguridad
-        window.history.replaceState(null, '', window.location.pathname + window.location.search)
-
-        void handleGoogleCallback(idToken, params.get('state'))
-      }
-    }
+    if (pending || state) void finishLink()
+    else if (idToken) void handleGoogleCallback(idToken)
   }, [login, navigate])
 
   async function handleSubmit(e: React.FormEvent) {

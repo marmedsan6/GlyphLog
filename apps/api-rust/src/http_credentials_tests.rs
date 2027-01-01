@@ -863,7 +863,30 @@ async fn vincular_google_es_exclusivo_y_conserva_las_credenciales() {
         StatusCode::OK
     );
     assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
-    assert_eq!(google().await.1["user"]["email"], email);
+    assert_eq!(google().await.0, StatusCode::CONFLICT);
+    let restored = api.sign_in(&email, NEW_PASSWORD).await;
+    assert_eq!(api.get(ME, &restored.token).await.1["google_linked"], false);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn cambiar_la_contrasena_desde_el_perfil_conserva_google() {
+    let api = google_api().await;
+    let (email, browser) = api.sign_up().await;
+    let identity = google_token(&email, &Uuid::new_v4().to_string(), true);
+    let link = api
+        .post("/api/v1/users/me/google", &browser.token, identity.clone())
+        .await;
+    assert_eq!(link.0, StatusCode::NO_CONTENT);
+    let change = json!({"current_password": PASSWORD, "new_password": NEW_PASSWORD});
+    assert_eq!(
+        api.put("/api/v1/users/me/password", &browser.token, change)
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let google = api.post("/api/v1/auth/google", "", identity).await;
+    assert_eq!(google.1["user"]["email"], email);
 }
 
 #[tokio::test]

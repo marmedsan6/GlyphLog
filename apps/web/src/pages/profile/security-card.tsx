@@ -36,11 +36,10 @@ export function SecurityCard({
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4 p-5 pt-0">
-        {!hasRecoveryCode && !googleLinked && panel !== 'code' && (
+        {!hasRecoveryCode && panel !== 'code' && (
           <Alert>
             <AlertDescription>
-              Aún no tienes código de recuperación. Sin él, si olvidas la contraseña no podrás
-              volver a entrar.
+              Aún no tienes código de recuperación. Crea uno para recuperar tu cuenta si olvidas la contraseña.
             </AlertDescription>
           </Alert>
         )}

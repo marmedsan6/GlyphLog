@@ -5,6 +5,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { LoginPage } from './login.page'
 import * as authService from '@/services/auth.service'
 
+const toast = vi.hoisted(() => vi.fn())
+vi.mock('@/hooks/use-toast', () => ({ toast, useToast: () => ({ toast }) }))
 vi.mock('@/services/auth.service')
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: false, login: vi.fn(), logout: vi.fn() }),
@@ -72,9 +74,39 @@ describe('LoginPage', () => {
     sessionStorage.setItem('google-link-state', 'link-test')
     window.history.replaceState(null, '', '/login#id_token=other&state=link-other')
     renderLogin()
-    expect(await screen.findByText(/solicitud de vinculación/)).toBeInTheDocument()
+    expect(await screen.findByText('Perfil')).toBeInTheDocument()
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: expect.stringMatching(/solicitud de vinculación/) })
+    )
     expect(authService.linkGoogle).not.toHaveBeenCalledWith('other')
     expect(authService.loginWithGoogle).not.toHaveBeenCalledWith('other')
+  })
+
+  it('muestra en el perfil el motivo del conflicto sin cambiar de cuenta', async () => {
+    sessionStorage.setItem('google-link-state', 'link-test')
+    window.history.replaceState(null, '', '/login#id_token=conflict&state=link-test')
+    vi.mocked(authService.linkGoogle).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { detail: 'El correo no coincide' } },
+    })
+    renderLogin()
+    expect(await screen.findByText('Perfil')).toBeInTheDocument()
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ description: 'El correo no coincide' })
+    )
+    expect(authService.loginWithGoogle).not.toHaveBeenCalledWith('conflict')
+  })
+
+  it('vuelve al perfil con aviso al cancelar en Google sin recibir token', async () => {
+    sessionStorage.setItem('google-link-state', 'link-test')
+    window.history.replaceState(null, '', '/login#error=access_denied&state=link-test')
+    renderLogin()
+    expect(await screen.findByText('Perfil')).toBeInTheDocument()
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: expect.stringMatching(/cancelado/) })
+    )
+    expect(sessionStorage.getItem('google-link-state')).toBeNull()
+    expect(window.location.hash).toBe('')
   })
 
   it('does not offer password recovery', () => {

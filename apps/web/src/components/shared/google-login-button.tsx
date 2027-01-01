@@ -1,6 +1,13 @@
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/hooks/use-toast'
 
+// getRandomValues también funciona en HTTP al probar desde la red local.
+function randomId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0')
+  ).join('')
+}
+
 export interface GoogleLoginButtonProps {
   /** Deshabilita el botón sin deshabilitar visualmente el resto del formulario. */
   disabled?: boolean
@@ -34,8 +41,8 @@ export function GoogleLoginButton({ disabled = false, className = '', linkAccoun
 
     const redirectUri = encodeURIComponent(`${window.location.origin}/login`)
     // Generar un nonce aleatorio para cumplir con OIDC
-    const nonce = crypto.randomUUID()
-    const state = linkAccount ? 'link-' + crypto.randomUUID() : ''
+    const nonce = randomId()
+    const state = linkAccount ? 'link-' + randomId() : ''
     if (linkAccount) sessionStorage.setItem('google-link-state', state)
     else sessionStorage.removeItem('google-link-state')
 

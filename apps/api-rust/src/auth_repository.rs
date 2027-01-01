@@ -104,8 +104,9 @@ pub(crate) async fn redeem_recovery_code(
     next: &[u8],
 ) -> Result<bool, sqlx::Error> {
     let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now()
-         WHERE id = $1 AND recovery_code_hash = $2",
+        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now(),
+                provider_id = CASE WHEN provider = 'local' THEN NULL ELSE provider_id END
+         WHERE id = $1 AND recovery_code_hash = $2 AND hashed_password IS NOT NULL",
     )
     .bind(user)
     .bind(used)

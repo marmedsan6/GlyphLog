@@ -2041,7 +2041,14 @@ que también controle una identidad de Google con ese correo, por ejemplo si se 
 de terceros. Permitir correos distintos exigiría volver a pedir la contraseña. La coincidencia por sí
 sola nunca vincula durante el acceso. El navegador distingue el retorno al perfil mediante un estado
 aleatorio de un solo uso por pestaña. La API vuelve a comprobar la sesión bajo bloqueo antes de escribir.
-Cambiar o recuperar la contraseña conserva el vínculo. Sigue vigente el código de la ADR-034.
+
+**Recuperación.** Cambiar la contraseña desde el perfil conserva el vínculo. Recuperarla con el
+código de la ADR-034 elimina también el acceso por Google añadido a una cuenta local, en la misma
+transacción que sustituye el código y revoca las sesiones y dispositivos. Así, quien hubiera robado
+una sesión y controlado el buzón no mantiene esa vía de entrada tras la recuperación. Las cuentas
+creadas con Google conservan su acceso original. Aún no hay botón para desvincular. Si alguien sigue
+controlando el buzón y consigue otra sesión web, podría volver a vincular Google. Hay que proteger
+también el buzón.
 
 **Registro con contraseña.** Usamos el widget oficial y el cliente HTTPS existente. Tras limitar la
 frecuencia, la API canjea la prueba con Siteverify antes de consultar el correo o calcular el hash.
