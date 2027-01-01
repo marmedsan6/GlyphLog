@@ -23,8 +23,8 @@ test.describe('YouTube Discovery — añadir sugerencia a la colección', () => 
     await chatPage.navigate();
 
     // ACT — lanzar el descubrimiento de YouTube desde el chat
-    await chatPage.openYoutubeDialog();
-    await chatPage.fillYoutubeUrls('https://www.youtube.com/@iLuTV');
+    await chatPage.openYoutubePanel();
+    await chatPage.addYoutubeChannel('https://www.youtube.com/@iLuTV');
     await chatPage.submitYoutubeAnalysis();
 
     // ASSERT — aparecen las sugerencias mockeadas

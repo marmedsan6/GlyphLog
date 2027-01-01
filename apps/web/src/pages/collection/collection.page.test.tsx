@@ -5,10 +5,15 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { CollectionPage } from './collection.page'
 import { Toaster } from '@/components/ui/toaster'
 import * as entryService from '@/services/entry.service'
+import { getProfile } from '@/services/profile.service'
+import { getUserStats } from '@/services/stats.service'
 import { createTestQueryClient } from '@/test/create-test-query-client'
+import { makeProfile } from '@/test/fixtures/profile'
 import type { EntryListItem, EntryResponse, EntryStatus } from '@/types'
 
 vi.mock('@/services/entry.service')
+vi.mock('@/services/profile.service')
+vi.mock('@/services/stats.service')
 vi.mock('@/lib/env', () => ({
   env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: 'http://localhost:8000' },
 }))
@@ -83,9 +88,29 @@ beforeEach(() => {
     makeEntry('c', 'Monster', 'completed'),
   ]
   serveLibrary()
+  vi.mocked(getProfile).mockResolvedValue(makeProfile())
 })
 
 describe('CollectionPage', () => {
+  it('esconde el filtro de un tipo apagado solo si no hay ninguna obra suya', async () => {
+    vi.mocked(getProfile).mockResolvedValue(makeProfile({ hidden_types: ['anime', 'manga'] }))
+    vi.mocked(getUserStats).mockResolvedValue({
+      by_type: { anime: 3, manga: 0, game: 0, series: 0, movie: 0 },
+    } as never)
+    renderPage()
+    const filters = within(await screen.findByRole('group', { name: 'Filtrar por tipo' }))
+    await waitFor(() =>
+      expect(filters.queryByRole('button', { name: 'Manga' })).not.toBeInTheDocument()
+    )
+    expect(filters.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Todos',
+      'Anime',
+      'Juego',
+      'Serie',
+      'Película',
+    ])
+  })
+
   it('suma cinco toques seguidos con un solo aviso que deshace los cinco', async () => {
     let saved = { ...library[0] } as EntryResponse
     let tick = 0

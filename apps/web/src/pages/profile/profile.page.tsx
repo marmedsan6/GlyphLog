@@ -4,6 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { ImageCropper } from '@/components/shared/entry-form/image-cropper'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
 import { DeviceManager } from '@/components/shared/device-manager'
+import { InterestSwitches } from '@/components/shared/interest-switches'
 import { ThemeSelector } from '@/components/shared/theme-selector'
 import { SupportLink } from '@/components/shared/support-link'
 import { Button } from '@/components/ui/button'
@@ -36,12 +37,12 @@ export function ProfilePage() {
   const [avatarError, setAvatarError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Por campo y no por perfil entero: apagar un tipo lo cambia y borraría lo que se está
+  // escribiendo aquí.
   useEffect(() => {
-    if (profile) {
-      setUsername(profile.username ?? '')
-      setBio(profile.bio ?? '')
-    }
-  }, [profile])
+    setUsername(profile?.username ?? '')
+    setBio(profile?.bio ?? '')
+  }, [profile?.username, profile?.bio])
 
   if (isLoading) {
     return (
@@ -324,6 +325,17 @@ export function ProfilePage() {
         </CardHeader>
         <CardContent>
           <ThemeSelector />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle role="heading" aria-level={2}>
+            Qué te interesa
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <InterestSwitches />
         </CardContent>
       </Card>
 

@@ -4,10 +4,11 @@ import type { AvatarUploadResponse, UserProfileResponse, UserProfileUpdate } fro
 
 export const PROFILE_QUERY_KEY = 'profile'
 
-export function useProfile() {
+export function useProfile({ enabled = true } = {}) {
   return useQuery<UserProfileResponse, Error>({
     queryKey: [PROFILE_QUERY_KEY],
     queryFn: getProfile,
+    enabled,
     staleTime: 10 * 60 * 1000, // 10 minutos - el perfil cambia raramente
   })
 }

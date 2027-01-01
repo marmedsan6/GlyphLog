@@ -4,33 +4,8 @@
 
 import { apiClient } from '@/lib/api-client'
 import { createEntry } from '@/services/entry.service'
-import type {
-  YoutubeAnalysisRequest,
-  YoutubeAnalysisResponse,
-} from '@/types/youtube-discovery'
 import type { EntryCreate, EntryType } from '@/types'
 import type { components } from '@/types/api'
-
-/**
- * Analiza canales de YouTube y genera sugerencias de contenido.
- *
- * @param channelUrls - Lista de URLs de canales (máximo 5)
- * @returns Sugerencias y metadata del análisis
- */
-export async function analyzeChannels(
-  channelUrls: string[]
-): Promise<YoutubeAnalysisResponse> {
-  const body: YoutubeAnalysisRequest = {
-    channel_urls: channelUrls,
-  }
-
-  const response = await apiClient.post<YoutubeAnalysisResponse>(
-    '/discover/youtube/analyze',
-    body
-  )
-
-  return response.data
-}
 
 /**
  * Respuesta del descubrimiento de YouTube desde el chat.

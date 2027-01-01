@@ -18,8 +18,10 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useGenerateRecommendations } from '@/hooks/useGenerateRecommendations'
+import { useInterests } from '@/hooks/useInterests'
 import { useToast } from '@/hooks/use-toast'
 import { getApiErrorMessage, isGlyphAiPaused } from '@/utils/api-errors'
+import { ENTRY_TYPES, TYPE_PLURALS } from '@/utils/entry-labels'
 import { RecommendationCard } from './recommendation-card'
 import { RecommendationMetadataPanel } from './recommendation-metadata'
 import type { EntryType } from '@/types'
@@ -32,6 +34,7 @@ export function RecommendationsPage() {
 
   const { mutate: generate, isPending } = useGenerateRecommendations()
   const { toast } = useToast()
+  const { isOn } = useInterests()
   const navigate = useNavigate()
 
   function handleGenerate(): void {
@@ -111,24 +114,18 @@ export function RecommendationsPage() {
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button variant="outline" className="w-full justify-start">
-                    {filterType === 'all' ? 'Todos' : filterType === 'anime' ? 'Anime' : filterType === 'manga' ? 'Manga' : filterType === 'series' ? 'Series' : filterType === 'movie' ? 'Películas' : 'Juegos'}
+                    {filterType === 'all' ? 'Todos' : TYPE_PLURALS[filterType]}
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-full">
                   <DropdownMenuItem onClick={() => setFilterType('all')}>
                     Todos
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setFilterType('anime')}>
-                    Anime
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setFilterType('manga')}>
-                    Manga
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setFilterType('game')}>
-                    Juegos
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setFilterType('series')}>Series</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setFilterType('movie')}>Películas</DropdownMenuItem>
+                  {ENTRY_TYPES.filter(isOn).map((type) => (
+                    <DropdownMenuItem key={type} onClick={() => setFilterType(type)}>
+                      {TYPE_PLURALS[type]}
+                    </DropdownMenuItem>
+                  ))}
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>

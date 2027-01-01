@@ -22,6 +22,7 @@ import {
   pingCompanion,
   type CompanionInstallStatus,
 } from '@/utils/companion-extension'
+import { originState, REPORT_BUG_PATH } from '@/utils/feedback'
 
 const EXTENSION_DOWNLOAD_URL = '/extension/glyphlog-companion.zip'
 
@@ -269,9 +270,28 @@ function CompanionGuide({
       <div className="flex items-start gap-4">
         <span className="select-none text-2xl">⬡</span>
         <div className="flex-1 space-y-1">
-          <p className="text-sm font-medium">GlyphLog Companion</p>
+          <p className="flex items-center gap-2 text-sm font-medium">
+            GlyphLog Companion
+            <span className="rounded-[2px] bg-warning/15 px-1.5 py-0.5 text-[11px] font-semibold text-warning">
+              Beta
+            </span>
+          </p>
           <p className="text-xs text-muted-foreground">{statusLabel(status)}</p>
         </div>
+      </div>
+
+      <div>
+        <p className="text-sm">
+          Está en pruebas: puede no detectar un capítulo o apuntar el que no es. Revisa tu progreso
+          de vez en cuando.
+        </p>
+        <Link
+          to={REPORT_BUG_PATH}
+          state={originState('/profile')}
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline"
+        >
+          Avisar de un fallo
+        </Link>
       </div>
 
       {status === 'missing' && <InstallSteps storeUrl={storeUrl} />}

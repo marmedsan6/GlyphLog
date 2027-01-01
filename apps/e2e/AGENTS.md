@@ -16,7 +16,9 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
 | `/recommendations` | Recomendaciones | Sí |
 | `/chat` | Chat IA | Sí |
 | `/glyphai/connect` | Conectar GlyphAI con tu asistente (token MCP) | Sí |
-| `/discover/youtube` | YouTube | Sí |
+| `/discover/youtube` | Lleva a `/chat` | Sí |
+| `/feedback` | ¿Echas algo en falta? | Sí |
+| `/inbox` | Buzón, solo para quien administra | Sí |
 | `/profile` | Perfil | Sí |
 | `/profile/simkl` | Conexión con Simkl | Sí |
 

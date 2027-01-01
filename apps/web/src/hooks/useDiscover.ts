@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import { getAnimeSeason, getDiscoverGames, getDiscoverManga } from '@/services/discover.service'
-import type { GameWindow, MangaList, SeasonPeriod } from '@/types/discover'
+import {
+  getAnimeSeason,
+  getDiscoverGames,
+  getDiscoverManga,
+  getReleases,
+} from '@/services/discover.service'
+import type { GameWindow, MangaList, ReleaseType, SeasonPeriod } from '@/types/discover'
 
 export const DISCOVER_QUERY_KEY = 'discover'
 
@@ -28,6 +33,14 @@ export function useDiscoverGames(window: GameWindow) {
   return useQuery({
     queryKey: [DISCOVER_QUERY_KEY, 'games', window],
     queryFn: () => getDiscoverGames(window),
+    staleTime: DISCOVER_STALE_TIME,
+  })
+}
+
+export function useReleases(type: ReleaseType, period: SeasonPeriod) {
+  return useQuery({
+    queryKey: [DISCOVER_QUERY_KEY, 'releases', type, period],
+    queryFn: () => getReleases(type, period),
     staleTime: DISCOVER_STALE_TIME,
   })
 }

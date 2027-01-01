@@ -1,6 +1,17 @@
-import { Suspense, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Bot, ChevronDown, Compass, House, Library, LogOut, Menu, Plus, User } from 'lucide-react'
+import { Suspense, useRef, useState } from 'react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import {
+  Bot,
+  ChevronDown,
+  House,
+  Inbox,
+  Library,
+  LogOut,
+  Menu,
+  MessageSquare,
+  Plus,
+  User,
+} from 'lucide-react'
 import { BottomNav } from '@/components/shared/bottom-nav'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
 import { ConnectionBanner } from '@/components/shared/connection-banner'
@@ -21,6 +32,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { useProfile } from '@/hooks/useProfile'
 import { env } from '@/lib/env'
 import { cn } from '@/lib/utils'
+import { originState } from '@/utils/feedback'
 
 // Layout principal para las páginas protegidas.
 // Sidebar fija en escritorio (look estantería) + topbar slim con búsqueda global.
@@ -31,11 +43,6 @@ const NAV_ITEMS = [
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 
-// Descubrir (YouTube) analiza vídeos con el modelo del servidor.
-const EXPLORE_ITEMS = env.glyphaiEnabled
-  ? [{ to: '/discover/youtube', label: 'Descubrir', icon: Compass }]
-  : []
-
 interface SidebarContentProps {
   onNavigate?: () => void
 }
@@ -43,11 +50,26 @@ interface SidebarContentProps {
 function SidebarContent({ onNavigate }: SidebarContentProps) {
   const { logout } = useAuth()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const { data: profile } = useProfile()
 
   function handleLogout(): void {
     logout()
     navigate('/login', { replace: true })
+  }
+
+  // El cajón móvil se cierra cuando el menú ya no está. Si se desmontaran a la vez, Radix
+  // dejaría la página sin responder a los toques.
+  const leaving = useRef(false)
+
+  function openFromMenu(path: string, state?: unknown): void {
+    leaving.current = true
+    navigate(path, { state })
+  }
+
+  function closeDrawer(): void {
+    if (leaving.current) onNavigate?.()
+    leaving.current = false
   }
 
   const displayName = profile?.username || profile?.email || 'Usuario'
@@ -98,30 +120,6 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
             </Button>
           </div>
         </div>
-
-        {EXPLORE_ITEMS.length > 0 && (
-          <div className="space-y-1">
-            <p className="px-3 pb-1 text-[10px] text-muted-foreground">Explorar</p>
-            {EXPLORE_ITEMS.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-3 rounded-[3px] px-3 py-2 text-sm transition-colors',
-                    isActive
-                      ? 'bg-accent font-medium text-foreground shadow-[inset_2px_0_0_oklch(var(--primary))]'
-                      : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-                  )
-                }
-              >
-                <item.icon className="h-4 w-4 shrink-0" />
-                {item.label}
-              </NavLink>
-            ))}
-          </div>
-        )}
       </nav>
 
       <div className="flex items-center gap-1 border-t border-border p-3">
@@ -136,11 +134,32 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
               <ChevronDown className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" side="top" className="w-52">
-            <DropdownMenuItem onClick={() => navigate('/profile')} className="cursor-pointer">
+          <DropdownMenuContent
+            align="start"
+            side="top"
+            className="w-56"
+            onCloseAutoFocus={closeDrawer}
+          >
+            <DropdownMenuItem onClick={() => openFromMenu('/profile')} className="cursor-pointer">
               <User className="mr-2 h-4 w-4" />
               Mi perfil
             </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => openFromMenu('/feedback', originState(pathname))}
+              className="cursor-pointer"
+            >
+              <MessageSquare className="mr-2 h-4 w-4" />
+              ¿Echas algo en falta?
+            </DropdownMenuItem>
+            {profile?.is_admin && (
+              <DropdownMenuItem
+                onClick={() => openFromMenu('/inbox')}
+                className="cursor-pointer"
+              >
+                <Inbox className="mr-2 h-4 w-4" />
+                Buzón (solo tú)
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={handleLogout}

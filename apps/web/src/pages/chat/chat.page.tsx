@@ -12,6 +12,7 @@ import {
   useDeleteConversation,
 } from '@/hooks/useConversations'
 import { ChatInput } from '@/components/shared/chat/chat-input'
+import { YoutubePanel } from '@/components/shared/chat/youtube-panel'
 import { scrollToLatest } from '@/utils/chat-scroll'
 import { ChatMessage } from '@/components/shared/chat/chat-message'
 import { ChatErrorBoundary } from '@/components/shared/chat-error-boundary'
@@ -29,6 +30,7 @@ export function ChatPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [isNewConversation, setIsNewConversation] = useState(true)
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [isYoutubeOpen, setIsYoutubeOpen] = useState(false)
   const queryClient = useQueryClient()
 
   const { data: conversationsData, isLoading: isListLoading } = useConversations()
@@ -103,6 +105,7 @@ export function ChatPage() {
   const activeTitle = isNewConversation
     ? 'Nueva conversación'
     : (conversationDetail?.title ?? 'Conversación')
+  const isBusy = chat.isStreaming || chat.isGeneratingRecommendations || chat.isGeneratingYoutube
   const showWelcome = chat.messages.length === 0 && !chat.error
 
   return (
@@ -170,7 +173,10 @@ export function ChatPage() {
 
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto p-4">
             {showWelcome ? (
-              <WelcomeScreen onSuggestion={(text) => void chat.sendMessage(text)} />
+              <WelcomeScreen
+                onSuggestion={(text) => void chat.sendMessage(text)}
+                onOpenYoutube={() => setIsYoutubeOpen(true)}
+              />
             ) : (
               <>
                 {chat.messages.map((message) => (
@@ -190,16 +196,25 @@ export function ChatPage() {
             )}
           </div>
 
+          {isYoutubeOpen && (
+            <YoutubePanel
+              disabled={isBusy}
+              onClose={() => setIsYoutubeOpen(false)}
+              onAnalyze={(urls) => {
+                setIsYoutubeOpen(false)
+                void chat.generateYoutubeDiscovery(urls)
+              }}
+            />
+          )}
+
           <div className="border-t border-border p-3">
             <ChatInput
               value={chat.input}
               onChange={chat.setInput}
               onSend={() => void chat.sendMessage()}
               onGenerateRecommendations={(type) => void chat.generateRecommendations(type)}
-              onGenerateYoutube={(urls) => void chat.generateYoutubeDiscovery(urls)}
-              disabled={
-                chat.isStreaming || chat.isGeneratingRecommendations || chat.isGeneratingYoutube
-              }
+              onOpenYoutube={() => setIsYoutubeOpen(true)}
+              disabled={isBusy}
               placeholder="Escribe a GlyphAI…"
             />
           </div>
