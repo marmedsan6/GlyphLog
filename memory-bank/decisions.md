@@ -1989,6 +1989,9 @@ dona. Cuánta gente aporta se mira en los paneles de Ko-fi y de GitHub.
 Hay una página pública `/support`, enlazada desde el pie de la portada y desde Perfil. Explica en qué se
 gasta el dinero (servidor, dominio, IA) sin importes.
 
+Se empieza solo con Ko-fi. GitHub Sponsors queda preparado para el futuro: cada vía aparece cuando tiene
+su dirección.
+
 Las direcciones van en `VITE_SUPPORT_KOFI_URL` y `VITE_SUPPORT_GITHUB_URL`, que se fijan al compilar la
 web. Con las dos vacías no sale ningún enlace y `/support` no existe.
 

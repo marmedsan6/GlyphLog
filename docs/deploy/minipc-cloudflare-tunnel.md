@@ -180,15 +180,15 @@ Recomendaciones opcionales (capa extra):
 
 ## 7. Donaciones
 
-La web solo enlaza a Ko-fi y a GitHub Sponsors
+La web admite un enlace a Ko-fi y otro a GitHub Sponsors; por ahora solo se usa Ko-fi
 ([ADR-043](../../memory-bank/decisions.md#adr-043)). Las dos direcciones se fijan al compilar, así que
 cambiarlas obliga a reconstruir el servicio `web`.
 
-1. Rellena las dos variables en `.env.production`:
+1. Rellena en `.env.production` la dirección de Ko-fi. La de GitHub, vacía, no se enseña:
 
    ```text
-   VITE_SUPPORT_KOFI_URL=https://ko-fi.com/…
-   VITE_SUPPORT_GITHUB_URL=https://github.com/sponsors/…
+   VITE_SUPPORT_KOFI_URL=https://ko-fi.com/elgatomista
+   VITE_SUPPORT_GITHUB_URL=
    ```
 
 2. Reconstruye y levanta solo la web:

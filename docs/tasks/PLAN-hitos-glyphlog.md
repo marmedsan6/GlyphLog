@@ -18,7 +18,7 @@
 | 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión también |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado y desplegado el 1/1/2027 |
-| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | En curso: web hecha; faltan las cuentas, el despliegue y el pago de prueba |
+| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | En curso: web hecha, solo con Ko-fi; faltan el despliegue y el pago de prueba |
 | Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Hecha y en producción el 1/1/2027 (PR 106, 107 y 108) |
 
 Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.
@@ -114,15 +114,14 @@ Demostrar, con pruebas ejecutadas, que GlyphLog aguanta a mucha gente a la vez, 
 
 ## Hito 8 — Donaciones y monetización (nuevo)
 
-**Decidido el 1/1/2027** ([ADR-043](../../memory-bank/decisions.md#adr-043)): la web enlaza Ko-fi y GitHub
-Sponsors, y no se cobra nada propio. No hay webhooks, ni tablas, ni datos de quien dona: cuánta gente
-aporta se mira en los paneles de Ko-fi y de GitHub. Hay una página pública `/support` que cuenta en qué se
+**Decidido el 1/1/2027** ([ADR-043](../../memory-bank/decisions.md#adr-043)): la web enlaza a Ko-fi y no
+cobra nada por su cuenta. GitHub Sponsors queda para el futuro: la web ya lo admite y basta con rellenar su dirección. No hay webhooks, ni tablas, ni datos de quien dona: cuánta gente
+aporta se mira en el panel de Ko-fi. Hay una página pública `/support` que cuenta en qué se
 gasta el dinero (servidor, dominio, IA), sin importes.
 
 **Queda pendiente:**
 
-- Crear las dos cuentas: Ko-fi y GitHub Sponsors.
-- Poner las direcciones en `.env.production` y desplegar.
+- Poner `https://ko-fi.com/elgatomista` en `VITE_SUPPORT_KOFI_URL` de `.env.production` y desplegar.
 - Un pago real pequeño y su reembolso.
 - Preguntar a Trakt si admite donativos. Sus condiciones no se han podido leer.
 - Vigilar el umbral de 150 USD al mes de AniList y de Simkl.
@@ -131,12 +130,12 @@ Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir la
 
 **Alcance**
 
-- **Vía:** Ko-fi y GitHub Sponsors. Los costes y las alternativas descartadas, en el ADR-043.
+- **Vía:** Ko-fi; GitHub Sponsors, más adelante. Los costes y las alternativas descartadas, en el ADR-043.
 - **Colocación:** enlace discreto en el pie de la web y en Perfil. Sin ventanas emergentes, sin recordatorios y sin bloquear ninguna función.
 - **Cumplimiento en la app:** la política de pagos dice que el sistema de Google **no debe usarse** con «tax exempt donations» y, a la vez, restringe llevar al usuario a métodos de pago externos. La propina a una persona queda en una zona que el texto no aclara: existe la excepción de pagos entre particulares, pero la política no dice si cubre un enlace a Ko-fi, Stripe o PayPal. Conclusión práctica: las donaciones se cobran y se enlazan fuera de la app de Play (web, PWA), y dentro de la app no se pone botón de donar salvo que se resuelva por escrito con Google. Si un pago desbloquea cualquier función o contenido, la regla general es Play Billing.
 - **Fiscalidad:** lo que se recibe es ingreso y se declara. Si pasa de esporádico, valorar alta de autónomo o asociación. No es asesoría fiscal: consultarlo.
 - **Otras vías, de menos a más fricción:** donativos, suscripción con funciones extra (Play Billing si va dentro de la app), enlaces de afiliado en juegos y anime/manga, patrocinio de una sección, anuncios (solo si algún día el tráfico lo justifica; hoy no).
-- **Medición:** los paneles de Ko-fi y GitHub. GlyphLog no cuenta ni identifica a quien dona.
+- **Medición:** el panel de Ko-fi. GlyphLog no cuenta ni identifica a quien dona.
 - **Transparencia:** decir en qué se gasta el dinero que entra (servidor, dominio, APIs de IA).
 
 **Criterio:** una vía elegida y documentada con su coste real; enlace visible en la web y en Perfil; recorrido completo probado con un pago real pequeño y su reembolso; ninguna función depende de donar.
