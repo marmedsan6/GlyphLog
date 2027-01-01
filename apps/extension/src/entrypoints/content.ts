@@ -8,7 +8,7 @@
  * 3. Mostrar el overlay cuando se detecta media
  */
 
-import { defineContentScript } from 'wxt/sandbox';
+import { defineContentScript } from 'wxt/utils/define-content-script';
 import { detectMediaInPage, getAdapter } from '~/adapters';
 import { createAndShowOverlay } from '~/overlay/overlay';
 

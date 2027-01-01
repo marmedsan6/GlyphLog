@@ -155,15 +155,20 @@ prueba('emparejar: control, el intento estaba bien formado', respuesta.estado ==
 
 // ── ¿Se puede saber qué correos tienen cuenta? ──────────────────────────────
 const mediana = (x) => x.toSorted((p, q) => p - q)[Math.floor(x.length / 2)];
-async function tiempos(peticion) {
+// Cada correo admite 10 fallos en 15 minutos: se miden 9 por correo, con correos sin estrenar.
+async function tiempos(email) {
   const t = [];
-  for (let n = 0; n < 15; n += 1) { const t0 = performance.now(); await peticion(); t.push(performance.now() - t0); }
+  for (let n = 0; n < 9; n += 1) { const t0 = performance.now(); await entrar(email, 'mala'); t.push(performance.now() - t0); }
   return mediana(t);
 }
-const [hay, noHay] = [await tiempos(() => entrar(e.email, 'mala')), await tiempos(() => entrar(correo(), 'mala'))];
+const [existe, inventado] = [(await cuenta()).email, correo()];
+const [hay, noHay] = [await tiempos(existe), await tiempos(inventado)];
 prueba('acceso: tarda lo mismo exista o no la cuenta', Math.abs(hay - noHay) < 0.15 * hay, `${hay.toFixed(0)} y ${noHay.toFixed(0)} ms`);
-const [m1, m2] = [await entrar(e.email, 'mala'), await entrar(correo(), 'mala')];
-prueba('acceso: mismo mensaje exista o no', JSON.stringify(m1.datos) === JSON.stringify(m2.datos) && m1.estado === m2.estado);
+const iguales = (x, y) => JSON.stringify(x.datos) === JSON.stringify(y.datos) && x.estado === y.estado;
+const [m1, m2] = [await entrar(existe, 'mala'), await entrar(inventado, 'mala')];
+prueba('acceso: mismo mensaje exista o no', m1.estado === 401 && iguales(m1, m2), `HTTP ${m1.estado} y ${m2.estado}`);
+const [c1, c2] = [await entrar(existe, 'mala'), await entrar(inventado, 'mala')];
+prueba('acceso: el corte por correo llega igual exista o no', c1.estado === 429 && c2.estado === 429 && c1.datos?.code === c2.datos?.code, `HTTP ${c1.estado} y ${c2.estado}`);
 
 // ── ¿Frenan los accesos a los demás? ────────────────────────────────────────
 const medir = async (veces) => { const t = []; for (let n = 0; n < veces; n += 1) { const t0 = performance.now(); await vale(e.token); t.push(performance.now() - t0); } return mediana(t); };

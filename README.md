@@ -4,7 +4,7 @@
 
 ![Status](https://img.shields.io/badge/estado-en%20desarrollo-yellow?style=flat-square)
 ![License](https://img.shields.io/badge/licencia-MIT-blue?style=flat-square)
-![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen?style=flat-square&logo=node.js)
+![Node](https://img.shields.io/badge/node-%3E%3D20.19-brightgreen?style=flat-square&logo=node.js)
 ![Rust](https://img.shields.io/badge/Rust-edition%202024-000000?style=flat-square&logo=rust)
 ![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-336791?style=flat-square&logo=postgresql)
@@ -116,7 +116,7 @@ Asegúrate de tener instaladas las siguientes herramientas antes de continuar:
 
 | Herramienta    | Versión mínima | Verificar                |
 | -------------- | -------------- | ------------------------ |
-| Node.js        | >= 20          | `node --version`         |
+| Node.js        | 20.19+ o 22.12+ | `node --version`         |
 | pnpm           | >= 9           | `pnpm --version`         |
 | Docker         | >= 24          | `docker --version`       |
 | Docker Compose | >= 2.20        | `docker compose version` |

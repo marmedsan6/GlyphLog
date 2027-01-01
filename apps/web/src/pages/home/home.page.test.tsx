@@ -34,10 +34,14 @@ vi.mock('@/lib/env', () => ({
 const discoverCalls = callsTo
 
 beforeEach(() => {
+  // Hasta que llega la temporada, el rótulo sale de la fecha de hoy: los datos son de otoño de 2026.
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date(2026, 11, 17, 12, 0))
   setupHomeApi()
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   useAuthStore.setState({ isAuthenticated: false })
 })
 

@@ -5,11 +5,11 @@
 | Tecnología | Versión | Rol |
 |---|---|---|
 | React | 18 | Librería UI principal, renderizado basado en componentes |
-| Vite | 5.x | Bundler y servidor de desarrollo (HMR) |
+| Vite | 8.x | Bundler y servidor de desarrollo (HMR) |
 | TypeScript | 5.x | Tipado estático en todo el código |
 | Tailwind CSS | 3.x | Utilidades CSS, diseño responsive |
 | shadcn/ui | — | Componentes UI accesibles y estilizables sobre Radix UI |
-| React Router | 6.x | Navegación client-side (SPA) |
+| React Router | 7.x | Navegación client-side (SPA) |
 | TanStack Query | 5.x | Server state: caché, sincronización e invalidación |
 | Zustand | 5.x | Estado global de UI (auth, tema) |
 | React Hook Form | 7.x | Formularios no controlados (eficiencia de re-render) |
@@ -96,7 +96,8 @@ Se prefiere Zustand y TanStack Query sobre Context API o Redux. Los formularios 
 
 ## Routing
 
-Configurado con **React Router v6** en modo browser history (`createBrowserRouter`).
+Configurado con **React Router v7** en modo browser history (`createBrowserRouter`). `RouterProvider` lleva
+`useTransitions={false}`: borrar la cuenta cambia de página y cierra la sesión en el mismo pintado (ADR-039).
 
 ### Rutas principales
 

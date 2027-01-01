@@ -17,7 +17,7 @@
 | 4. Móvil | Web instalable, sesión duradera, borrar cuenta y recuperar contraseña | En producción (PR 98) |
 | 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión están hechos, sin desplegar |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
-| 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Pendiente (nuevo) |
+| 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado el 1/1/2027; los últimos arreglos, sin desplegar |
 | 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nuevo) |
 | Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Definida, sin empezar |
 
@@ -87,7 +87,9 @@ Publicar la app Android de GlyphLog.
 
 **Criterio:** ficha lista con capturas, política de privacidad y borrado de cuenta; 12 personas probando 14 días; la app instalada desde Play sin fallos en los cuatro recorridos del hito 4.
 
-## Hito 7 — Resistencia y seguridad (nuevo)
+## Hito 7 — Resistencia y seguridad
+
+**Cerrado el 1/1/2027.** Cada prueba, su comando y su resultado: [informe del hito 7](./TEST-hito-7-resistencia-seguridad.md).
 
 Demostrar, con pruebas ejecutadas, que GlyphLog aguanta a mucha gente a la vez, que nadie puede gastar la cuota de IA de otro y que no se puede leer ni tocar datos ajenos.
 
@@ -134,10 +136,9 @@ Hoy el chat solo consulta tu colección y propone cambios en ella; no mira ning�
 
 ## Orden
 
-1. **Hito 7** (Resistencia y seguridad).
-2. **Versión 1.1** (Ampliar el chat de GlyphAI). Conviene pasar antes GlyphAI a Mistral.
-3. **Hito 8** (Donaciones): no bloquea nada y se puede adelantar a cualquier hueco.
-4. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
+1. **Versión 1.1** (Ampliar el chat de GlyphAI). Conviene pasar antes GlyphAI a Mistral.
+2. **Hito 8** (Donaciones): no bloquea nada y se puede adelantar a cualquier hueco.
+3. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
 
 ---
 

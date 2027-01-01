@@ -1870,3 +1870,27 @@ URL de ping viven en `~/.config/glyphlog/avisos.env`, fuera del repositorio.
 **Alternativas.** Un vigilante en pod02 (no puede avisar de que pod02 está apagado) y un
 workflow programado de GitHub Actions (no requiere otra cuenta, pero no ve el resultado de
 la copia).
+
+## ADR-039
+
+### React Router 7, Vite 8 y versiones forzadas de dependencias indirectas
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** Al cerrar el hito 7 quedaban 4 avisos de seguridad en dependencias de producción,
+todos de `react-router`, y 80 contando las de desarrollo. Ninguno se arreglaba sin cambiar de
+versión mayor.
+
+**Decisión.** Subir a React Router 7, Vite 8, Vitest 4 y WXT 0.20, y forzar con `pnpm.overrides`
+las versiones corregidas de `domutils`, `uuid`, `adm-zip` y `esbuild`, que llegan a través de
+otros paquetes. Node pasa a exigir 20.19 o 22.12.
+
+React Router 7 aplica los cambios de página como transiciones de React, que `flushSync` no
+adelanta: al borrar la cuenta, la sesión se cerraba antes de llegar a la portada y la web acababa
+en `/login`. `useTransitions={false}` mantiene el comportamiento de la versión 6.
+
+**Contrapartida.** Cada versión forzada hay que revisarla al subir el paquete que la usa, y
+quitarla cuando este ya pida una corregida.
+
+**Alternativas.** Aceptar los avisos por ser de navegador o de desarrollo (obliga a volver a
+razonarlos en cada auditoría).
