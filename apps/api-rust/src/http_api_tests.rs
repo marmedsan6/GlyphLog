@@ -876,7 +876,7 @@ async fn routes_that_call_the_catalogs_are_limited_per_user() {
             Method::POST,
             "/api/v1/import/execute",
             Some(json!({"entries": []})),
-            5,
+            10,
         ),
     ] {
         let call = |token: &str| {
@@ -992,7 +992,7 @@ async fn json_routes_check_the_session_before_the_body_and_cap_its_size() {
         )
     };
     let routes = [
-        ("/api/v1/import/parse", 2),
+        ("/api/v1/import/parse", 4),
         ("/api/v1/import/execute", 4),
         ("/api/v1/recommendations/generate", 2),
         ("/api/v1/discover/youtube/analyze", 2),
@@ -1028,4 +1028,32 @@ async fn json_routes_check_the_session_before_the_body_and_cap_its_size() {
     )
     .await;
     assert_ne!(body["detail"], "El JSON tiene demasiados elementos");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_official_export_is_read_without_spending_ai_quota() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let xml = "<myanimelist><anime><series_title>Akira</series_title><my_score>9</my_score>\
+               <my_status>Completed</my_status></anime></myanimelist>";
+    let body = json!({"source": "text", "content": xml});
+
+    let response = api
+        .request(Method::POST, "/api/v1/import/parse", &user.token)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let parsed: Value = response.json().await.unwrap();
+    assert_eq!(parsed["entries"][0]["title"], "Akira");
+    assert_eq!(parsed["entries"][0]["rating"], 9);
+    let used: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_usage WHERE user_id = $1")
+        .bind(user.id)
+        .fetch_one(&api.db)
+        .await
+        .unwrap();
+    assert_eq!(used, 0);
 }

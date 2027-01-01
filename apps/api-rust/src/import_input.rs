@@ -19,7 +19,7 @@ const MAX_PROGRESS: f64 = 99_999_999.0;
 #[schema(as = ImportParseRequest)]
 pub(crate) struct ParseRequest {
     pub(crate) source: Source,
-    #[schema(min_length = 10, max_length = 1000000)]
+    #[schema(min_length = 10, max_length = 3000000)]
     pub(crate) content: String,
 }
 
@@ -66,7 +66,7 @@ impl ParseRequest {
                 let content = string(value)?;
                 match content.chars().count() {
                     0..=9 => Err("String should have at least 10 characters".into()),
-                    1_000_001.. => Err("String should have at most 1000000 characters".into()),
+                    3_000_001.. => Err("String should have at most 3000000 characters".into()),
                     _ => Ok(content),
                 }
             }),
@@ -108,19 +108,19 @@ pub(crate) fn execute_request(value: Value) -> Result<Vec<ParsedEntry>, String> 
 pub(crate) struct ParsedEntry {
     pub(crate) title: String,
     pub(crate) r#type: EntryType,
-    status: EntryStatus,
+    pub(crate) status: EntryStatus,
     #[schema(required, minimum = 1, maximum = 10)]
-    rating: Option<i32>,
+    pub(crate) rating: Option<i32>,
     #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?(E[+-][0-9]+)?$")]
-    current_progress: Option<String>,
+    pub(crate) current_progress: Option<String>,
     #[schema(required, pattern = r"^-?[0-9]+(\.[0-9]+)?(E[+-][0-9]+)?$")]
-    progress_total: Option<String>,
+    pub(crate) progress_total: Option<String>,
     #[schema(required, minimum = 1900, maximum = 2100)]
     pub(crate) year: Option<i32>,
     #[schema(required, max_length = 1000)]
-    notes: Option<String>,
+    pub(crate) notes: Option<String>,
     #[schema(minimum = 0, maximum = 1)]
-    confidence: f64,
+    pub(crate) confidence: f64,
 }
 
 impl ParsedEntry {

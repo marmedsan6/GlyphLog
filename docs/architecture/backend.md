@@ -131,7 +131,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/discover/games` | Juegos esperados | No |
 | `GET` | `/discover/releases` | Estrenos de series o películas de este mes o el que viene (Trakt) | No |
 | `POST` | `/discover/youtube/analyze` | Análisis de canales de YouTube | JWT |
-| `POST` | `/import/parse` | Parsear listas externas (MAL/AniList/texto) | JWT |
+| `POST` | `/import/parse` | Leer listas externas (MyAnimeList, AniList, Kitsu, Steam o texto) | JWT |
 | `POST` | `/import/execute` | Ejecutar importación | JWT |
 | `GET` | `/integrations/simkl` | Estado de la conexión con Simkl (ADR-031) | JWT |
 | `PATCH` | `/integrations/simkl` | Activar o desactivar el envío de cambios a Simkl | JWT |
@@ -228,6 +228,8 @@ Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `t
 ---
 
 ## Importación de listas
+
+`import_file.rs` lee sin IA las exportaciones oficiales de MyAnimeList, Kitsu (el mismo XML) y AniList (JSON), sea cual sea la fuente elegida. Las dos últimas solo traen el id de cada obra: el título, el año y el total se piden a AniList en lotes de 50. Si AniList corta por su límite, se entrega lo resuelto y se avisa; al repetir, `ExternalSearchService::works` conserva una hora lo ya pedido. Lo demás (texto, listas copiadas de la web, Steam) pasa por el modelo en `import_service.rs` y gasta cupo. La web solo envía la lista de la descarga de AniList, sin el correo ni la actividad. Decisión: ADR-047.
 
 `import_input.rs` conserva por dónde iba cada obra: `current_progress` se guarda sin pasar del total (en los juegos sí puede) y sin crear eventos en el historial, porque no es un avance de ese día. Una película lo saca de su estado.
 

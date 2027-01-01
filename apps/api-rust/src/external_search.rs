@@ -33,6 +33,9 @@ pub(crate) struct ExternalSearchService {
     pub(crate) anilist: AniListClient,
     pub(crate) igdb: IgdbClient,
     search_cache: TtlCache<Vec<SearchResult>>,
+    /// Obras de AniList pedidas por id: una lista larga que topa con el límite de peticiones
+    /// sigue donde se quedó al importarla otra vez. `None` es que no la tiene.
+    works: TtlCache<Option<SearchResult>>,
     failures: TtlCache<()>,
     /// Búsquedas de la misma clave que están en curso: comparten una sola consulta.
     searches: SingleFlight<SearchResponse>,
@@ -132,6 +135,7 @@ impl ExternalSearchService {
                 settings.igdb_client_secret,
             ),
             search_cache: TtlCache::new(1000, HOUR),
+            works: TtlCache::new(5000, HOUR),
             failures: TtlCache::new(1000, MINUTE),
             searches: SingleFlight::default(),
             playtime_cache: TtlCache::new(500, HOUR),
@@ -303,6 +307,44 @@ impl ExternalSearchService {
     pub(crate) async fn release(&self, kind: EntryType, id: &str) -> Option<ReleaseStatus> {
         let client = http_client(redirect::Policy::none())?;
         self.anilist.release(&client, kind, id).await
+    }
+
+    /// Hasta 50 obras de AniList por su id, o por el de MyAnimeList, y si la respuesta está
+    /// completa. Sin `ask` solo mira lo que ya se ha pedido antes.
+    pub(crate) async fn anilist_works(
+        &self,
+        kind: EntryType,
+        ids: &[i64],
+        mal: bool,
+        ask: bool,
+    ) -> (Vec<(i64, SearchResult)>, bool) {
+        let key = |id: i64| format!("{}::{mal}::{id}", kind.as_str());
+        let mut works = Vec::new();
+        let mut missing = Vec::new();
+        for &id in ids {
+            match self.works.get(&key(id)) {
+                Some(work) => works.extend(work.map(|work| (id, work))),
+                None => missing.push(id),
+            }
+        }
+        if missing.is_empty() {
+            return (works, true);
+        }
+        let client = http_client(redirect::Policy::none()).filter(|_| ask);
+        let found = match client {
+            Some(client) => self.anilist.batch(&client, kind, &missing, mal).await,
+            None => None,
+        };
+        let Some(found) = found else {
+            return (works, false);
+        };
+        let mut found: HashMap<_, _> = found.into_iter().collect();
+        for id in missing {
+            let work = found.remove(&id);
+            self.works.insert(key(id), work.clone());
+            works.extend(work.map(|work| (id, work)));
+        }
+        (works, true)
     }
 
     pub(crate) fn has_simkl(&self) -> bool {

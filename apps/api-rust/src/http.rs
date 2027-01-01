@@ -161,7 +161,8 @@ fn router_with_discover(
             simkl: Simkl::from_env(catalog.clone()).map(Arc::new),
             simkl_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             catalog_limit: Arc::new(rate_limit::RateLimiter::new("30/minute", "30/minute")),
-            import_limit: Arc::new(rate_limit::RateLimiter::new("5/minute", "5/minute")),
+            // La web envía la lista en tandas de 500: con diez cabe una colección entera.
+            import_limit: Arc::new(rate_limit::RateLimiter::new("10/minute", "10/minute")),
             upload_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             pool,
             jwt,
@@ -182,8 +183,8 @@ const MAX_SMALL_BODY: usize = 128 * 1024;
 const MAX_ANONYMOUS_BODY: usize = 16 * 1024;
 const MAX_PROFILE_BODY: usize = 64 * 1024;
 const MAX_CHAT_BODY: usize = 2 * 1024 * 1024;
-/// El análisis rechaza más de 800 kB de lista; escapada en JSON no llega al doble.
-const MAX_PARSE_BODY: usize = 2 * 1024 * 1024;
+/// Tres millones de caracteres: una exportación de MyAnimeList con más de 3.000 obras.
+const MAX_PARSE_BODY: usize = 4 * 1024 * 1024;
 /// 500 entradas con título y notas al máximo de caracteres rondan los 3 MB.
 const MAX_IMPORT_BODY: usize = 4 * 1024 * 1024;
 /// Un JSON de objetos diminutos ocupa en memoria cien veces su tamaño: lo que hay que
@@ -1608,13 +1609,17 @@ async fn import_parse(
     body: Admitted<Bytes>,
 ) -> Result<Json<ParseResponse>, ApiError> {
     let Admitted { body, permit } = body;
-    // Todas las esperas van antes de interpretar el JSON, y este se convierte enseguida: la
+    // Mientras el JSON está interpretado no se espera a nada, y se convierte enseguida: la
     // API usa un solo hilo, así que solo hay un JSON interpretado a la vez.
     let user_id = web_user(&state, &headers).await?;
-    ai_quota::check_budget(&state.pool, user_id).await?;
-    let llm = completion_client(&state).await?;
     let request = ParseRequest::parse(strict_json(&headers, &body)?).map_err(ApiError::Invalid)?;
     drop((body, permit));
+    let read = import_service::parse_file(&state.pool, &state.catalog, user_id, &request);
+    if let Some(response) = read.await? {
+        return Ok(Json(response));
+    }
+    ai_quota::check_budget(&state.pool, user_id).await?;
+    let llm = completion_client(&state).await?;
     import_service::parse(&state.pool, llm, user_id, request)
         .await
         .map(Json)

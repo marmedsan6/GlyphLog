@@ -7750,7 +7750,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "maxLength": 1000000,
+            "maxLength": 3000000,
             "minLength": 10
           },
           "source": {

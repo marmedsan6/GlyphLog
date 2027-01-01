@@ -48,6 +48,7 @@ mod home_service;
 mod http;
 mod image_upload;
 mod import_db_error;
+mod import_file;
 mod import_input;
 mod import_service;
 #[cfg(test)]
