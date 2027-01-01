@@ -5,6 +5,7 @@ import { ImageCropper } from '@/components/shared/entry-form/image-cropper'
 import { ProfileAvatar } from '@/components/shared/profile-avatar'
 import { DeviceManager } from '@/components/shared/device-manager'
 import { ThemeSelector } from '@/components/shared/theme-selector'
+import { SupportLink } from '@/components/shared/support-link'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -357,6 +358,8 @@ export function ProfilePage() {
       <SessionsCard />
 
       <AccountDataCard />
+
+      <SupportLink className="block text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground" />
     </div>
   )
 }

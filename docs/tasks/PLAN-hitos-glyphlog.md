@@ -18,7 +18,7 @@
 | 5. Series y películas | Tipos y catálogos nuevos, también en la sincronización con Simkl | En producción (PR 99); la sincronización con Simkl de series y películas, la importación con progreso y el zip de la extensión también |
 | 6. Google Play | Publicar la app Android con 14 días de prueba cerrada | Pendiente |
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado y desplegado el 1/1/2027 |
-| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Pendiente (nuevo) |
+| 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | En curso: web hecha; faltan las cuentas, el despliegue y el pago de prueba |
 | Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Hecha y en producción el 1/1/2027 (PR 106, 107 y 108) |
 
 Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.
@@ -76,6 +76,10 @@ En producción (PR 99). GlyphLog entiende ya series y películas, con temporadas
 
 Publicar la app Android de GlyphLog.
 
+**Antes de publicar:** ocultar el enlace de donar dentro de la app Android. Los donativos se enlazan solo
+en la web y en la PWA (hito 8), porque la política de pagos de Google no aclara si un enlace a Ko-fi cabe
+dentro de la app.
+
 **Coste verificado el 29/12/2026** ([cuenta de desarrollador](https://support.google.com/googleplay/android-developer/answer/6112435)):
 
 - **25 USD una sola vez:** la ayuda de Google dice literalmente «There is a US$25 one-time registration fee». Por cuenta, no por app, sin renovación anual.
@@ -110,16 +114,29 @@ Demostrar, con pruebas ejecutadas, que GlyphLog aguanta a mucha gente a la vez, 
 
 ## Hito 8 — Donaciones y monetización (nuevo)
 
+**Decidido el 1/1/2027** ([ADR-043](../../memory-bank/decisions.md#adr-043)): la web enlaza Ko-fi y GitHub
+Sponsors, y no se cobra nada propio. No hay webhooks, ni tablas, ni datos de quien dona: cuánta gente
+aporta se mira en los paneles de Ko-fi y de GitHub. Hay una página pública `/support` que cuenta en qué se
+gasta el dinero (servidor, dominio, IA), sin importes.
+
+**Queda pendiente:**
+
+- Crear las dos cuentas: Ko-fi y GitHub Sponsors.
+- Poner las direcciones en `.env.production` y desplegar.
+- Un pago real pequeño y su reembolso.
+- Preguntar a Trakt si admite donativos. Sus condiciones no se han podido leer.
+- Vigilar el umbral de 150 USD al mes de AniList y de Simkl.
+
 Que quien quiera pueda aportar dinero sin interrumpir a nadie y sin incumplir las condiciones de las tiendas.
 
 **Alcance**
 
-- **Elegir la vía:** enlace a Ko-fi o Liberapay (0 % de plataforma, solo la comisión de pago) o Buy Me a Coffee (5 %), GitHub Sponsors, o cobro propio con Stripe. Decidir con el coste real delante.
+- **Vía:** Ko-fi y GitHub Sponsors. Los costes y las alternativas descartadas, en el ADR-043.
 - **Colocación:** enlace discreto en el pie de la web y en Perfil. Sin ventanas emergentes, sin recordatorios y sin bloquear ninguna función.
 - **Cumplimiento en la app:** la política de pagos dice que el sistema de Google **no debe usarse** con «tax exempt donations» y, a la vez, restringe llevar al usuario a métodos de pago externos. La propina a una persona queda en una zona que el texto no aclara: existe la excepción de pagos entre particulares, pero la política no dice si cubre un enlace a Ko-fi, Stripe o PayPal. Conclusión práctica: las donaciones se cobran y se enlazan fuera de la app de Play (web, PWA), y dentro de la app no se pone botón de donar salvo que se resuelva por escrito con Google. Si un pago desbloquea cualquier función o contenido, la regla general es Play Billing.
 - **Fiscalidad:** lo que se recibe es ingreso y se declara. Si pasa de esporádico, valorar alta de autónomo o asociación. No es asesoría fiscal: consultarlo.
 - **Otras vías, de menos a más fricción:** donativos, suscripción con funciones extra (Play Billing si va dentro de la app), enlaces de afiliado en juegos y anime/manga, patrocinio de una sección, anuncios (solo si algún día el tráfico lo justifica; hoy no).
-- **Medición:** saber cuánta gente aporta sin guardar datos de más: contador agregado, sin identificar a cada donante.
+- **Medición:** los paneles de Ko-fi y GitHub. GlyphLog no cuenta ni identifica a quien dona.
 - **Transparencia:** decir en qué se gasta el dinero que entra (servidor, dominio, APIs de IA).
 
 **Criterio:** una vía elegida y documentada con su coste real; enlace visible en la web y en Perfil; recorrido completo probado con un pago real pequeño y su reembolso; ninguna función depende de donar.
@@ -136,9 +153,8 @@ Hoy el chat solo consulta tu colección y propone cambios en ella; no mira ning�
 
 ## Orden
 
-1. **Versión 1.1** (Ampliar el chat de GlyphAI).
-2. **Hito 8** (Donaciones): no bloquea nada y se puede adelantar a cualquier hueco.
-3. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
+1. **Hito 8** (Donaciones). La versión 1.1 ya está hecha y en producción, así que el orden empieza aquí.
+2. **Hito 6** (Google Play): va el último, por decisión de Mario (1/1/2027). Así la prueba de 14 días se hace con la app ya completa.
 
 ---
 

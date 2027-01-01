@@ -41,6 +41,7 @@
 | [ADR-033](#adr-033) | Sesión que dura 90 días y token de acceso en memoria | Aceptada | diciembre 2026 |
 | [ADR-034](#adr-034) | Recuperar la cuenta sin correo y cerrar sesiones al momento | Aceptada | diciembre 2026 |
 | [ADR-035](#adr-035) | Abrir la biblioteca sin conexión | Aceptada | diciembre 2026 |
+| [ADR-043](#adr-043) | Donaciones: enlaces a Ko-fi y GitHub Sponsors, sin cobros propios | Aceptada | enero 2027 |
 
 ---
 
@@ -1971,3 +1972,48 @@ veces (15,5 s en total; esos rechazos no se cobran) y, si sigue saturada, pide e
 **Alternativas.** Guardar sinopsis y buscar por significado con embeddings (encontraría obras
 desconocidas para el modelo, pero exige descargar y mantener un catálogo que AniList no permite
 acumular) y enseñar lo que diga el modelo sin comprobarlo.
+
+## ADR-043
+
+### Donaciones: enlaces a Ko-fi y GitHub Sponsors, sin cobros propios
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** Hay que dejar que quien quiera aporte dinero sin romper ninguna función y sin guardar datos
+de quien dona. Cobrar dentro de la web obliga a llevar pagos, reembolsos y datos de tarjeta, y eso no
+compensa para unas pocas aportaciones al mes.
+
+**Decisión.** La web solo enlaza a dos páginas de donativos. No hay webhooks, ni tablas, ni datos de quien
+dona. Cuánta gente aporta se mira en los paneles de Ko-fi y de GitHub.
+
+Hay una página pública `/support`, enlazada desde el pie de la portada y desde Perfil. Explica en qué se
+gasta el dinero (servidor, dominio, IA) sin importes.
+
+Las direcciones van en `VITE_SUPPORT_KOFI_URL` y `VITE_SUPPORT_GITHUB_URL`, que se fijan al compilar la
+web. Con las dos vacías no sale ningún enlace y `/support` no existe.
+
+Costes, comprobados el 01/01/2027:
+
+- **Ko-fi:** 0 % en donativos sueltos y 5 % en los mensuales con el plan gratuito, más la comisión de
+  Stripe o PayPal. Fuente: https://help.ko-fi.com/hc/en-us/articles/360002506494 (leída a través de un
+  buscador, porque la página bloquea la lectura automática).
+- **Stripe España:** 1,5 % + 0,25 € con tarjeta estándar del EEE. Fuente: https://stripe.com/es/pricing.
+  Un donativo de 3 € deja unos 2,70 € (cálculo propio, suponiendo que Ko-fi aplica esa tarifa).
+- **GitHub Sponsors:** sin comisión si dona una cuenta personal y hasta 6 % si dona una organización.
+  España está admitida. Fuente:
+  https://docs.github.com/en/sponsors/getting-started-with-github-sponsors/about-github-sponsors (también
+  leída a través de un buscador).
+
+**Contrapartida.** Recibir dinero puede contar como uso comercial de los catálogos. AniList y Simkl
+permiten el uso comercial gratis por debajo de 150 USD de ingresos al mes; por encima piden licencia.
+Fuentes: https://docs.anilist.co/guide/terms-of-use y https://api.simkl.org/api-rules. Ninguna dice
+expresamente si un donativo cuenta como ingreso. IGDB ofrece la API gratis para proyectos comerciales y no
+comerciales, pero pide acuerdo de colaboración y atribución para los comerciales:
+https://api-docs.igdb.com/. Las condiciones de Trakt no se han podido leer: queda pendiente preguntarles.
+
+GitHub Sponsors exige cuenta de GitHub a quien dona. Y cambiar una dirección obliga a volver a compilar la
+web.
+
+**Alternativas.** Liberapay (su ayuda dice que los donativos de una sola vez no están bien resueltos:
+https://liberapay.com/about/faq), Buy Me a Coffee (cobra 5 %, según el plan de hitos) y cobro propio con
+Stripe (obliga a llevar reembolsos y datos de pago).

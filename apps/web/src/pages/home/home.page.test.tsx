@@ -1,3 +1,4 @@
+import { env } from '@/lib/env'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -28,7 +29,7 @@ vi.mock('@/lib/api-client')
 vi.mock('@/services/entry.service')
 vi.mock('@/services/profile.service')
 vi.mock('@/lib/env', () => ({
-  env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: '', glyphaiEnabled: false },
+  env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: '', glyphaiEnabled: false, supportKofiUrl: '' },
 }))
 
 const discoverCalls = callsTo
@@ -46,6 +47,18 @@ afterEach(() => {
 })
 
 describe('HomePage sin sesión', () => {
+  it('enlaza el apoyo desde el pie cuando hay una vía configurada', async () => {
+    Object.assign(env, { supportKofiUrl: 'https://ko-fi.com/glyphlog' })
+    try {
+      renderHome()
+      await seasonLoaded()
+      const footer = within(screen.getByRole('navigation', { name: 'Sobre GlyphLog' }))
+      expect(footer.getByRole('link', { name: 'Apoyar GlyphLog' })).toHaveAttribute('href', '/support')
+    } finally {
+      Object.assign(env, { supportKofiUrl: '' })
+    }
+  })
+
   it('CA-23: shows the public frame, every public section and the invitations', async () => {
     renderHome()
     const season = await seasonLoaded()
@@ -85,6 +98,7 @@ describe('HomePage sin sesión', () => {
     expect(
       screen.getByText('Datos de anime y manga de AniList. Datos de juegos de IGDB.')
     ).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Apoyar GlyphLog' })).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Privacidad' })).toHaveAttribute('href', '/privacy')
     expect(screen.getByRole('link', { name: 'Condiciones de uso' })).toHaveAttribute(
       'href',
