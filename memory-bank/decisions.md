@@ -1682,6 +1682,9 @@ sesión: lo que enseña entonces lo decide ADR-035.
 
 ## ADR-034
 
+**Actualización del 02/01/2027 (ADR-046).** El código sigue disponible. Añadimos como alternativa
+la recuperación por correo y ambos métodos quitan el vínculo de Google añadido a una cuenta local.
+
 ### Recuperar la cuenta sin correo y cerrar sesiones al momento
 
 **Estado:** aceptado, diciembre de 2026.
@@ -2101,9 +2104,9 @@ catálogo, y se desincronizan).
 
 ## ADR-046
 
-### Vincular Google desde el perfil y verificar el registro con Turnstile
+### Acceso con Google, recuperación por correo y Turnstile
 
-**Fecha:** 2027-01-01 · **Estado:** primera parte del hito 1.2.3.
+**Fecha:** 2027-01-02 · **Estado:** aceptada para el hito 1.2.3.
 
 **Acceso.** Conservamos el origen del alta en `provider`. La contraseña y el código dependen de sus
 hashes, y Google de `provider_id` (el `sub` firmado). El índice único de la 0013 cubre todos los
@@ -2124,7 +2127,7 @@ aleatorio de un solo uso por pestaña. La API vuelve a comprobar la sesión bajo
 código de la ADR-034 elimina también el acceso por Google añadido a una cuenta local, en la misma
 transacción que sustituye el código y revoca las sesiones y dispositivos. Así, quien hubiera robado
 una sesión y controlado el buzón no mantiene esa vía de entrada tras la recuperación. Las cuentas
-creadas con Google conservan su acceso original. Aún no hay botón para desvincular. Si alguien sigue
+creadas con Google conservan su acceso original. La API permite desvincular desde el perfil. Si alguien sigue
 controlando el buzón y consigue otra sesión web, podría volver a vincular Google. Hay que proteger
 también el buzón.
 
@@ -2137,8 +2140,25 @@ que configurar también `TURNSTILE_HOSTNAME` y compilar la web con `VITE_TURNSTI
 La CSP permite el script y el marco de challenges.cloudflare.com.
 
 La CLI, MCP y el piloto Leptos usan el acceso con contraseña. La extensión se empareja mediante un código.
-Antes de extender el captcha al acceso habrá que prever esos clientes. El correo y los demás captchas
-quedan fuera de esta entrega.
+Tras tres fallos en quince minutos por correo normalizado, Turnstile exige la acción `login` antes de
+bcrypt. El contador local conserva tres marcas por correo, hasta 65 536 correos. Si se llena, también
+pide captcha a los nuevos. Se reinicia al acertar o reiniciar la API. CLI, MCP y Leptos indican que se
+puede esperar o entrar por la web. La petición de enlace usa `recover`. El código queda sin captcha.
+
+**Correo (02/01/2027).** Mario eligió Gmail SMTP. Usamos lettre con rustls, certificados verificados
+y TLS obligatorio para no incorporar OpenSSL ni implementar el protocolo a mano. El envío en segundo
+plano evita que los tiempos de búsqueda y SMTP delaten si existe una cuenta. Si se reinicia la API se
+pueden perder solicitudes en curso. No guardamos los mensajes en una cola persistente porque incluirían
+enlaces de acceso. El límite global de 400 reservas en 24 horas y el de tres por cuenta en una hora
+se serializan en PostgreSQL. Un fallo de envío consume cuota.
+
+La 0014 confirma los correos que Google ya verificó. Cada enlace contiene 32 bytes aleatorios en
+hexadecimal dentro del fragmento. Solo guardamos el SHA-256 del token enviado. Una solicitud aceptada
+sustituye el enlace anterior del mismo tipo. Bloquear la cuenta y borrar el enlace vigente en la misma
+transacción evita canjes dobles. La confirmación dura 24 horas. Recuperar por correo en una hora
+confirma la dirección y revoca accesos como el código. Ambos cambios de contraseña invalidan enlaces
+de recuperación pendientes. Se puede desvincular Google desde una sesión web si queda la contraseña.
+El correo confirmado no limita todavía la participación.
 
 [Validación en el servidor](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/),
 [claves de prueba](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) y

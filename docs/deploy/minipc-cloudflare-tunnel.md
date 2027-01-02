@@ -204,7 +204,7 @@ cambiarlas obliga a reconstruir el servicio `web`.
 Con las dos variables vacías no aparece ningún enlace y `/support` no existe: no se puede activar sin
 recompilar. No hay webhooks ni tablas nuevas, así que la base y las migraciones no se tocan.
 
-## 8. Turnstile en el registro
+## 8. Turnstile en registro, recuperación y acceso
 
 Configura las dos claves del mismo widget en `.env.production`. La API lee
 `TURNSTILE_SECRET_KEY` al arrancar. La web incorpora `VITE_TURNSTILE_SITE_KEY` al compilar,
@@ -217,6 +217,32 @@ vacío se usa `glyphlog.qzz.io`. Autoriza ese dominio también en el widget de C
 - Con solo el secreto, la web no muestra el widget y la API rechaza el registro con contraseña.
 - Con solo la clave pública, la web muestra el widget pero la API acepta altas sin comprobarlo.
 - Sin claves, el registro queda sin captcha. La API avisa al arrancar siempre que falta el secreto.
+
+Usa las acciones `register`, `recover` y `login`. El acceso solo pide la prueba tras tres fallos
+en quince minutos. La recuperación por código queda disponible sin Turnstile.
+
+## 9. Correo de cuenta
+
+El servicio API recibe las variables mediante `env_file`. Configura juntas las seis en `.env.production`.
+Recrea la API tras cambiarlas. Ninguna se incorpora a la web.
+
+| Variable | Configuración |
+|---|---|
+| `SMTP_HOST` | Servidor de Gmail, `smtp.gmail.com` |
+| `SMTP_PORT` | `465` para TLS desde la conexión o `587` para STARTTLS obligatorio |
+| `SMTP_USERNAME` | Dirección de la cuenta remitente |
+| `SMTP_PASSWORD` | Contraseña de aplicación de esa cuenta, solo en el servidor |
+| `MAIL_FROM` | Dirección autorizada, sin nombre ni ángulos. El nombre visible es GlyphLog |
+| `PUBLIC_WEB_URL` | Origen HTTPS público sin ruta, por ejemplo `https://glyphlog.qzz.io` |
+
+Con las seis vacías, la API arranca y las rutas de correo responden 503. Con configuración incompleta
+o formato incorrecto, el arranque identifica la variable. La conexión y las credenciales se comprueban al
+enviar. Un 202 acepta la solicitud, no garantiza la entrega. Los fallos SMTP dejan un aviso sin datos
+personales. Cada intento reservado cuenta para los topes de tres por cuenta en una hora y 400 globales
+en 24 horas. No hay reenvío automático. El enlace más reciente de cada tipo sustituye al anterior.
+
+La migración 0014 añade la verificación y las tablas de enlaces y cuotas. Revertirla elimina esa
+información y deja sin efecto los enlaces emitidos. Se mantienen los accesos por contraseña y Google.
 
 ## Rollback
 

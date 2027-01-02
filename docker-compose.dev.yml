@@ -63,6 +63,12 @@ services:
       - REFRESH_COOKIE_SECURE=false
       - ALLOWED_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - PUBLIC_WEB_URL=${PUBLIC_WEB_URL:-}
       - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY:-}
       - TURNSTILE_HOSTNAME=${TURNSTILE_HOSTNAME:-glyphlog.qzz.io}
     depends_on:

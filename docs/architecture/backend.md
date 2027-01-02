@@ -83,6 +83,24 @@ graph LR
 
 ---
 
+### Recuperación y comprobación del correo
+
+El perfil y la exportación incluyen `email_verified` y `google_linked`. Vincular exige el mismo
+correo verificado y una sesión web con `sid`. Desvincular conserva la verificación y exige contraseña
+configurada. El estado de verificación todavía no restringe funciones.
+
+El registro con contraseña y la petición de recuperación usan `captcha_token` con las acciones
+`register` y `recover`. En el acceso, el tercer fallo en 15 minutos devuelve 400 con
+`code: "captcha_required"`. Repite la petición con la acción `login`. Un acierto limpia el contador.
+Un correo inexistente sigue las mismas reglas. Sin secreto de Turnstile se omiten las tres comprobaciones.
+
+Las cuatro rutas de correo devuelven 503 si el envío está desactivado. Los enlaces llegan en el
+fragmento de la URL. El cliente lo retira y entrega el token en el cuerpo JSON. Un enlace caducado,
+sustituido, de otro tipo o consumido devuelve 400 con `code: "link_invalid"`. La cuota por IP
+usa `RATE_LIMIT_LOGIN` con ventanas independientes para pedir y canjear enlaces. El exceso devuelve
+429. La petición pública devuelve 202 incluso si no existe la cuenta, solo admite Google o ha agotado
+su cuota de correo. La recuperación por código mantiene su límite y no requiere captcha.
+
 ## Endpoints de la API
 
 Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api/v1/entries` sin barra final redirigen a su forma canónica. El contrato se publica con `glyphlog-api-rust --openapi` y vive en `apps/web/openapi.json`.
@@ -92,6 +110,12 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/auth/register` | Registro local | No |
 | `POST` | `/auth/login` | Login local (JWT) | No |
 | `POST` | `/auth/google` | Login/registro con Google OAuth | No |
+| `POST` | `/auth/recover/request` | `email`, `captcha_token`. Solicitud en segundo plano, 202 | No |
+| `POST` | `/auth/recover/link` | `token`, `new_password`. En una hora, cambia la contraseña y devuelve `recovery_code`, 200 | No |
+| `POST` | `/auth/email/confirm` | `token`. Confirma en 24 horas, 204 | No |
+| `POST` | `/users/me/email/confirmation` | Pide otro enlace, 202. Si ya está confirmado, 409 | Web |
+| `POST` | `/users/me/google` | `id_token`. Vincula Google y confirma el correo, 204 | Web |
+| `DELETE` | `/users/me/google` | Desvincula, 204. Sin contraseña, 409 | Web |
 | `POST` | `/auth/recover` | Cambiar la contraseña con el código de recuperación, sin sesión (ADR-034) | No |
 | `GET` | `/auth/sessions` | Sesiones web abiertas (ADR-034) | JWT |
 | `DELETE` | `/auth/sessions/{session_id}` | Cerrar una sesión a distancia (ADR-034) | JWT |
