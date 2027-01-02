@@ -1470,6 +1470,7 @@ async fn la_descarga_incluye_el_foro_y_la_baja_se_lo_lleva() {
     // La copia del texto ajeno no viaja en la descarga de quien denunció.
     let report = theirs["forum_reports"][0].to_string();
     assert!(!report.contains("text"), "{report}");
+    assert!(!report.contains("title"), "{report}");
     assert!(!report.contains("cuerpo que no debe salir"), "{report}");
     // Borrar la cuenta se lleva lo suyo y las respuestas de otros a sus publicaciones.
     let request = api

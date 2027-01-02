@@ -1,4 +1,4 @@
-//! Esquemas del foro (ADR-048): publicaciones, respuestas, votos y denuncias.
+//! Esquemas del foro (ADR-049): publicaciones, respuestas, votos y denuncias.
 //!
 //! Las respuestas de la lista llevan un extracto con los spoilers tapados; el resto del texto
 //! viaja tal cual y lo tapa la web.

@@ -2302,7 +2302,16 @@ para participar: correo confirmado, nombre de usuario y no estar suspendido. No 
   piden una pantalla de hilo que la maqueta no tiene, y los votos negativos convierten el foro en una
   votación.
 
-**Contrapartida.** Sin avisos de respuesta: hay que volver a «Mis publicaciones» para enterarse. Sin
+- **Un bloqueo no quita el voto.** Si cada persona viera un total distinto, «Populares» tendría un orden
+  distinto para cada una.
+- **Una denuncia descartada no vuelve al buzón** si la misma persona denuncia otra vez el mismo texto,
+  igual que en los comentarios: así no se puede insistir para molestar. Con el texto editado, sí vuelve.
+
+**Contrapartida.** «Populares» calcula la puntuación de todas las publicaciones: con 10.000 tarda 1,1 s
+(medido el 2027-01-02). Con ese volumen habría que guardar el recuento de votos. El aviso al borrar una
+publicación cuenta solo las respuestas que ve su autor: decir que hay otras delataría un bloqueo. Un
+intento rechazado por la API también gasta turno del límite por hora, como en los comentarios.
+Sin avisos de respuesta: hay que volver a «Mis publicaciones» para enterarse. Sin
 buscador: con seis secciones y dos órdenes, encontrar algo viejo depende de hojear. Los límites están en
 memoria, así que reiniciar la API los devuelve a cero.
 

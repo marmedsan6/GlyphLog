@@ -8,7 +8,7 @@ Maqueta aprobada por Mario el 02/01/2027 (v7, diseño «Portadas»). Alcance en 
 2. **Publicar, responder, votar, editar y denunciar en el foro:** correo confirmado, nombre de usuario y no estar suspendido, en el mismo orden y con los mismos mensajes que `BlockerReason::forbidden`. Denunciar solo pide sesión, igual que en los comentarios.
 3. **Borrar lo propio** se puede siempre, aunque la cuenta esté suspendida.
 4. **Visibilidad.** No se ve lo de una cuenta suspendida ni lo de alguien con quien hay un bloqueo, en cualquiera de los dos sentidos. Vale para publicaciones, respuestas, recuentos, última respuesta y portadas de «Se habla de». Lo propio siempre lo ve su autor. Lo que no se ve responde 404, igual que lo que no existe.
-5. **Votos:** uno por persona y publicación, solo positivos. No se vota lo propio (403). Solo las publicaciones se votan. No cuentan los votos de cuentas suspendidas.
+5. **Votos:** uno por persona y publicación, solo positivos. No se vota lo propio (403). Solo las publicaciones se votan. No cuentan los votos de cuentas suspendidas; los de alguien bloqueado, sí.
 6. **Respuestas:** un solo nivel, de la más antigua a la más nueva.
 7. **Obra enlazada:** opcional, elegida de la propia colección y solo si está vinculada al catálogo. Se guarda una copia de tipo, fuente, id, título y portada. La portada solo se guarda si es de un catálogo (`is_shared_cover`, sin `/uploads/`): una subida desaparece al borrar la entrada. Borrar la entrada no toca la publicación.
 8. **Spoilers:** `||así||` dentro del texto. Solo el extracto de la lista los interpreta, para no mandarlos.

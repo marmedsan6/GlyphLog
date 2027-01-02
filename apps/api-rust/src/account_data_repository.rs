@@ -290,8 +290,7 @@ pub(crate) fn export_forum_votes(db: &mut PgConnection, user: Uuid) -> Rows<'_, 
 pub(crate) fn export_forum_reports(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
     sqlx::query_scalar(
         "SELECT json_build_object('target_id', target_id, 'kind', kind, 'post_id', post_id,
-         'post_title', post_title, 'reason', reason, 'created_at', created_at,
-         'resolved_at', resolved_at)::text
+         'reason', reason, 'created_at', created_at, 'resolved_at', resolved_at)::text
          FROM forum_reports WHERE reporter_id = $1 ORDER BY created_at, id",
     )
     .bind(user)

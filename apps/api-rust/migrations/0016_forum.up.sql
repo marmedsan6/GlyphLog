@@ -1,4 +1,4 @@
--- Foro (ADR-048). Solo tablas nuevas: la API anterior tiene que seguir arrancando con esta base.
+-- Foro (ADR-049). Solo tablas nuevas: la API anterior tiene que seguir arrancando con esta base.
 
 CREATE TABLE forum_posts (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
