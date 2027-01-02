@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
 interface TabsProps<T extends string> {
@@ -12,6 +12,13 @@ interface TabsProps<T extends string> {
 // Pestañas con el patrón de teclado de la WAI: flechas, Inicio y Fin.
 export function Tabs<T extends string>({ label, tabs, active, onChange, children }: TabsProps<T>) {
   const listRef = useRef<HTMLDivElement>(null)
+
+  // En el móvil no caben todas: la abierta puede llegar en la dirección y quedar fuera de la vista.
+  useEffect(() => {
+    const list = listRef.current
+    const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]')
+    if (list && tab) list.scrollLeft = tab.offsetLeft - (list.clientWidth - tab.offsetWidth) / 2
+  }, [active])
 
   function handleKeyDown(event: KeyboardEvent) {
     const index = tabs.findIndex((tab) => tab.id === active)
@@ -35,7 +42,7 @@ export function Tabs<T extends string>({ label, tabs, active, onChange, children
         role="tablist"
         aria-label={label}
         onKeyDown={handleKeyDown}
-        className="flex overflow-x-auto border-b border-border"
+        className="relative flex overflow-x-auto border-b border-border"
       >
         {tabs.map(({ id, label: text }) => (
           <button

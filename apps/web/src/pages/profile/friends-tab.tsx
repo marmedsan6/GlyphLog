@@ -113,7 +113,7 @@ function FriendLists({ data, canAccept }: { data: FriendsOverview; canAccept: bo
         <PeopleSection title="Quieren ser tus amigos">
           {data.incoming.map((person) => (
             <li key={person.username} className="flex flex-wrap items-center gap-3 py-3">
-              <span className="mr-auto min-w-0">
+              <span className="mr-auto w-full min-w-0 sm:w-auto">
                 <PersonLink person={person} detail={commonWorks(person.common_works)} />
               </span>
               <span className="flex gap-2">
