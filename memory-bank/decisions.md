@@ -1682,8 +1682,8 @@ sesión: lo que enseña entonces lo decide ADR-035.
 
 ## ADR-034
 
-**Actualización del 02/01/2027 (ADR-046).** El código sigue disponible. Añadimos como alternativa
-la recuperación por correo y ambos métodos quitan el vínculo de Google añadido a una cuenta local.
+**Actualización del 02/01/2027 (ADR-046).** Sustituida en parte: la cuenta se recupera con un enlace por
+correo y el código ya no existe. Lo demás (cerrar sesiones, revocar y borrar) sigue igual.
 
 ### Recuperar la cuenta sin correo y cerrar sesiones al momento
 
@@ -2124,8 +2124,8 @@ sola nunca vincula durante el acceso. El navegador distingue el retorno al perfi
 aleatorio de un solo uso por pestaña. La API vuelve a comprobar la sesión bajo bloqueo antes de escribir.
 
 **Recuperación.** Cambiar la contraseña desde el perfil conserva el vínculo. Recuperarla con el
-código de la ADR-034 elimina también el acceso por Google añadido a una cuenta local, en la misma
-transacción que sustituye el código y revoca las sesiones y dispositivos. Así, quien hubiera robado
+enlace del correo elimina también el acceso por Google añadido a una cuenta local, en la misma
+transacción que revoca las sesiones y dispositivos. Así, quien hubiera robado
 una sesión y controlado el buzón no mantiene esa vía de entrada tras la recuperación. Las cuentas
 creadas con Google conservan su acceso original. La API permite desvincular desde el perfil. Si alguien sigue
 controlando el buzón y consigue otra sesión web, podría volver a vincular Google. Hay que proteger
@@ -2143,7 +2143,7 @@ La CLI, MCP y el piloto Leptos usan el acceso con contraseña. La extensión se 
 Tras tres fallos en quince minutos por correo normalizado, Turnstile exige la acción `login` antes de
 bcrypt. El contador local conserva tres marcas por correo, hasta 65 536 correos. Si se llena, también
 pide captcha a los nuevos. Se reinicia al acertar o reiniciar la API. CLI, MCP y Leptos indican que se
-puede esperar o entrar por la web. La petición de enlace usa `recover`. El código queda sin captcha.
+puede esperar o entrar por la web. La petición de enlace usa `recover`.
 
 **Correo (02/01/2027).** Mario eligió Gmail SMTP. Usamos lettre con rustls, certificados verificados
 y TLS obligatorio para no incorporar OpenSSL ni implementar el protocolo a mano. El envío en segundo
@@ -2152,15 +2152,21 @@ pueden perder solicitudes en curso. No guardamos los mensajes en una cola persis
 enlaces de acceso. Los topes se cuentan en PostgreSQL, en 24 horas: 400 correos entre todos,
 de ellos 300 como mucho para confirmar direcciones. Confirmar no pide captcha, así que unas pocas
 cuentas no pueden dejar sin enlaces a quien ha perdido el acceso. Por cuenta y tipo son tres por hora, con
-5 confirmaciones y 10 recuperaciones al día. Un fallo de envío consume cuota. Recuperar la cuenta, con
-enlace o con código, quita además los frenos del acceso: los fallos eran con la contraseña anterior.
+5 confirmaciones y 10 recuperaciones al día. Un fallo de envío consume cuota. Recuperar la cuenta quita
+además los frenos del acceso: los fallos eran con la contraseña anterior.
+
+**Sin código de recuperación (02/01/2027).** Con el correo funcionando, Mario retiró el código de la
+ADR-034: era una pantalla más al registrarse y otra cosa que guardar. A cambio, quien pierda su correo o
+lo escribiera mal al registrarse no puede recuperar la cuenta solo, y todos dependemos de que Gmail envíe.
+La columna `users.recovery_code_hash` se queda un tiempo sin uso, para poder volver a la versión anterior;
+se borrará en una migración posterior.
 
 La 0014 confirma los correos que Google ya verificó. Cada enlace contiene 32 bytes aleatorios en
 hexadecimal dentro del fragmento. Solo guardamos el SHA-256 del token enviado. Una solicitud aceptada
 sustituye el enlace anterior del mismo tipo. Bloquear la cuenta y borrar el enlace vigente en la misma
 transacción evita canjes dobles. La confirmación dura 24 horas. Recuperar por correo en una hora
-confirma la dirección y revoca accesos como el código. Ambos cambios de contraseña invalidan enlaces
-de recuperación pendientes. Se puede desvincular Google desde una sesión web si queda la contraseña.
+confirma la dirección y cierra sesiones y dispositivos. Cambiar la contraseña invalida el enlace
+de recuperación pendiente. Se puede desvincular Google desde una sesión web si queda la contraseña.
 El correo confirmado no limita todavía la participación.
 
 [Validación en el servidor](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/),

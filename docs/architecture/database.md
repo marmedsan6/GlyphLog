@@ -169,7 +169,7 @@ Almacena las cuentas de usuario. Admite registro/login local y login social (Goo
 | `id` | `UUID` | PK | Identificador único del usuario |
 | `email` | `VARCHAR(255)` | NOT NULL, UNIQUE INDEX | Dirección de email, usada como identificador de login |
 | `hashed_password` | `VARCHAR(255)` | NULL | Contraseña hasheada con bcrypt (NULL para usuarios OAuth) |
-| `recovery_code_hash` | `BYTEA` | NULL | SHA-256 del código de recuperación (migración `0006_recovery_code`, ADR-034); NULL si la cuenta no tiene |
+| `recovery_code_hash` | `BYTEA` | NULL | Sin uso desde la ADR-046; se borrará en una migración posterior |
 | `provider` | `VARCHAR(20)` | NOT NULL, default `'local'` | Proveedor de identidad: `'local'`, `'google'`, etc. |
 | `provider_id` | `VARCHAR(255)` | NULL | ID único en el proveedor OAuth (`sub` de Google) |
 | `username` | `VARCHAR(20)` | NULL, único case-insensitive | Identidad pública; se guarda en minúsculas |

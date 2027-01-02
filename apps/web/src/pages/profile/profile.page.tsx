@@ -370,7 +370,6 @@ export function ProfilePage() {
           email={profile.email}
           emailVerified={profile.email_verified}
           googleLinked={profile.google_linked}
-          hasRecoveryCode={profile.has_recovery_code}
         />
       )}
 

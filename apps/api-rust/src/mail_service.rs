@@ -1,11 +1,7 @@
 //! El transporte no registra ni el destinatario ni la respuesta del servidor SMTP.
 use crate::{
-    account_service::hash_password,
-    auth_repository, device_repository,
-    error::ApiError,
-    mail_repository as repo,
-    recovery_service::{self, RecoveryCodeResponse},
-    session_repository,
+    account_service::hash_password, auth_repository, device_repository, error::ApiError,
+    mail_repository as repo, session_repository,
 };
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
@@ -174,26 +170,22 @@ pub(crate) async fn confirm(pool: &PgPool, token: &str) -> Result<(), ApiError> 
     Ok(())
 }
 
-/// Devuelve también el correo de la cuenta, para quitarle los frenos del acceso.
+/// Devuelve el correo de la cuenta, para quitarle los frenos del acceso.
 pub(crate) async fn recover(
     pool: &PgPool,
     token: &str,
     password: String,
-) -> Result<(String, RecoveryCodeResponse), ApiError> {
+) -> Result<String, ApiError> {
     let hash = Sha256::digest(token.as_bytes());
     let user = repo::owner(pool, "recover", &hash).await?;
     let password = hash_password(password).await?;
-    let (code, code_hash) = recovery_service::new_code()?;
     let mut tx = pool.begin().await?;
     repo::consume(&mut tx, user, "recover", &hash).await?;
-    let email = repo::reset(&mut tx, user, &password, &code_hash).await?;
+    let email = repo::reset(&mut tx, user, &password).await?;
     session_repository::revoke_all(&mut tx, user, None).await?;
     device_repository::revoke_all(&mut tx, user).await?;
     tx.commit().await?;
-    let response = RecoveryCodeResponse {
-        recovery_code: code,
-    };
-    Ok((email, response))
+    Ok(email)
 }
 
 #[cfg(test)]

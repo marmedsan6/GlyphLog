@@ -17,7 +17,6 @@ pub(crate) enum Route {
     Register,
     Login,
     Google,
-    Recover,
     Mail,
     Redeem,
     Password,
@@ -108,7 +107,6 @@ impl RateLimiter {
             | Route::Mail
             | Route::Redeem
             | Route::Google
-            | Route::Recover
             | Route::Password
             | Route::Activate => &self.login,
         };

@@ -50,7 +50,7 @@ Hecho cuando: una obra de cada tipo entra en Favoritas y en una lista propia, y 
 ## Hito 1.2.3: recuperar la cuenta y freno a los bots
 
 - **Enlace por correo**, válido una hora y una sola vez. La respuesta es la misma exista o no la cuenta. Al cambiar la contraseña se cierran las demás sesiones, como ahora.
-- **Se mantienen** el código, como segunda vía, y el registro con contraseña.
+- **Se mantiene** el registro con contraseña. El código de recuperación se quita (Mario, 02/01/2027): el enlace lo sustituye.
 - **Vincular Google** desde el perfil, con la sesión abierta.
 - **Correo confirmado** para poder publicar en la comunidad. Las cuentas de Google ya lo tienen.
 - **Captcha** (Cloudflare Turnstile) en registro y recuperación, y en el acceso tras varios fallos. Se comprueba en el servidor.

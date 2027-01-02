@@ -40,18 +40,16 @@ pub(crate) async fn insert_account(
     hash: Option<&str>,
     provider: &str,
     provider_id: Option<&str>,
-    recovery_code: Option<&[u8]>,
 ) -> Result<Account, sqlx::Error> {
     sqlx::query_as(
-        "INSERT INTO users (id, email, hashed_password, provider, provider_id, recovery_code_hash,email_verified)
-         VALUES ($1, $2, $3, $4, $5, $6, $4 = 'google') RETURNING id, email, hashed_password, provider_id IS NOT NULL AS google_linked",
+        "INSERT INTO users (id, email, hashed_password, provider, provider_id, email_verified)
+         VALUES ($1, $2, $3, $4, $5, $4 = 'google') RETURNING id, email, hashed_password, provider_id IS NOT NULL AS google_linked",
     )
     .bind(Uuid::new_v4())
     .bind(email)
     .bind(hash)
     .bind(provider)
     .bind(provider_id)
-    .bind(recovery_code)
     .fetch_one(pool)
     .await
 }
@@ -80,78 +78,21 @@ pub(crate) async fn password_hash(
         .map(Option::flatten)
 }
 
-pub(crate) async fn user_by_recovery_code(
-    pool: &PgPool,
-    email: &str,
-    code: &[u8],
-) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT id FROM users
-         WHERE email = $1 AND recovery_code_hash = $2 AND hashed_password IS NOT NULL",
-    )
-    .bind(email)
-    .bind(code)
-    .fetch_optional(pool)
-    .await
-}
-
-/// Canjea el código por la contraseña nueva. `false` si ese código ya no es el vigente.
-pub(crate) async fn redeem_recovery_code(
-    db: &mut PgConnection,
-    user: Uuid,
-    used: &[u8],
-    password: &str,
-    next: &[u8],
-) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now(),
-                provider_id = CASE WHEN provider = 'local' THEN NULL ELSE provider_id END
-         WHERE id = $1 AND recovery_code_hash = $2 AND hashed_password IS NOT NULL",
-    )
-    .bind(user)
-    .bind(used)
-    .bind(password)
-    .bind(next)
-    .execute(db)
-    .await?;
-    Ok(updated.rows_affected() == 1)
-}
-
 /// `current` es el hash ya comprobado: si otra petición lo cambió antes, no se toca nada.
 pub(crate) async fn replace_password(
     db: &mut PgConnection,
     user: Uuid,
     current: &str,
     password: &str,
-    code: &[u8],
 ) -> Result<bool, sqlx::Error> {
     let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now()
+        "UPDATE users SET hashed_password = $3, updated_at = now()
          WHERE id = $1 AND hashed_password = $2",
     )
     .bind(user)
     .bind(current)
     .bind(password)
-    .bind(code)
     .execute(db)
-    .await?;
-    Ok(updated.rows_affected() == 1)
-}
-
-pub(crate) async fn set_recovery_code(
-    pool: &PgPool,
-    user: Uuid,
-    current_password: &str,
-    code: &[u8],
-) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query(
-        "UPDATE users SET recovery_code_hash = $3, updated_at = now()
-         WHERE id = $1 AND hashed_password = $2",
-    )
-    .bind(user)
-    .bind(current_password)
-    .bind(code)
-    .execute(pool)
     .await?;
     Ok(updated.rows_affected() == 1)
 }

@@ -20,11 +20,10 @@ vi.mock('@/lib/env', () => ({
 }))
 
 describe('RegisterPage', () => {
-  it('shows the recovery code before landing on the homepage', async () => {
+  it('lands on the homepage after registering', async () => {
     vi.mocked(authService.registerUser).mockResolvedValue({
       access_token: 'token',
       token_type: 'bearer',
-      recovery_code: 'NNNN-VVVV',
     } as never)
     const user = userEvent.setup()
     render(
@@ -42,11 +41,6 @@ describe('RegisterPage', () => {
     await user.type(screen.getByLabelText('Confirmar contraseña'), 'secreto123')
     await user.click(screen.getByRole('button', { name: 'Crear cuenta' }))
 
-    expect(await screen.findByTestId('recovery-code')).toHaveTextContent('NNNN-VVVV')
-    const enter = screen.getByRole('button', { name: 'Entrar en GlyphLog' })
-    expect(enter).toBeDisabled()
-    await user.click(screen.getByLabelText('Lo he guardado'))
-    await user.click(enter)
     expect(await screen.findByText('Portada')).toBeInTheDocument()
   })
 

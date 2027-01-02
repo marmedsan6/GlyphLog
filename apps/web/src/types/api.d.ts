@@ -196,22 +196,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/auth/recover": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["recover_account"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/auth/recover/link": {
         parameters: {
             query?: never;
@@ -1094,22 +1078,6 @@ export interface paths {
         get?: never;
         put: operations["change_password"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/users/me/recovery-code": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["renew_recovery_code"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2020,9 +1988,6 @@ export interface components {
             current_password: string;
             new_password: string;
         };
-        PasswordConfirmation: {
-            current_password: string;
-        };
         /** @enum {string} */
         PauseCode: "glyphai_paused";
         People: {
@@ -2135,21 +2100,7 @@ export interface components {
             /** Format: int32 */
             tokens_used: number | null;
         };
-        /** @description Recuperar la cuenta con el código, sin sesión. */
-        RecoverRequest: {
-            /** Format: email */
-            email: string;
-            new_password: string;
-            /** @description Se aceptan minúsculas, espacios y guiones. */
-            recovery_code: string;
-        };
-        RecoveryCodeResponse: {
-            /** @description Se devuelve solo esta vez: el servidor guarda su hash. */
-            recovery_code: string;
-        };
         RegisterResponse: components["schemas"]["TokenResponse"] & {
-            /** @description Código de recuperación. Solo al registrarse con contraseña, y solo esta vez. */
-            recovery_code?: string;
             user: components["schemas"]["UserResponse"];
         };
         Related: {
@@ -2328,9 +2279,8 @@ export interface components {
             email: string;
             email_verified: boolean;
             google_linked: boolean;
-            /** @description Las cuentas de Google no tienen contraseña ni código de recuperación. */
+            /** @description Las cuentas creadas con Google no tienen contraseña. */
             has_password: boolean;
-            has_recovery_code: boolean;
             /** @description Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias. */
             hidden_types: components["schemas"]["EntryType"][];
             /** Format: uuid */
@@ -3392,75 +3342,6 @@ export interface operations {
             };
         };
     };
-    recover_account: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RecoverRequest"];
-            };
-        };
-        responses: {
-            /** @description Contraseña cambiada; el código usado deja de valer */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryCodeResponse"];
-                };
-            };
-            /** @description El correo o el código no son correctos */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Cuerpo demasiado grande */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description Datos no válidos */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Límite de peticiones alcanzado */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Error interno */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     recover_link: {
         parameters: {
             query?: never;
@@ -3474,14 +3355,12 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Contraseña cambiada */
-            200: {
+            /** @description Contraseña cambiada; se cierran todas las sesiones y los dispositivos */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["RecoveryCodeResponse"];
-                };
+                content?: never;
             };
             /** @description Enlace o captcha no válido */
             400: {
@@ -7557,101 +7436,12 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Contraseña cambiada, con otro código de recuperación; se cierran las demás sesiones y los dispositivos */
-            200: {
+            /** @description Contraseña cambiada; se cierran las demás sesiones y los dispositivos */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content: {
-                    "application/json": components["schemas"]["RecoveryCodeResponse"];
-                };
-            };
-            /** @description La contraseña actual no es correcta */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Credenciales no válidas o ausentes */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description La cuenta entra con Google */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Cuerpo demasiado grande */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/plain": string;
-                };
-            };
-            /** @description Datos no válidos */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Límite de peticiones alcanzado */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Error interno */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    renew_recovery_code: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PasswordConfirmation"];
-            };
-        };
-        responses: {
-            /** @description Código nuevo; el anterior deja de valer */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RecoveryCodeResponse"];
-                };
+                content?: never;
             };
             /** @description La contraseña actual no es correcta */
             400: {

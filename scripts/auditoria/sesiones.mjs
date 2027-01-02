@@ -39,7 +39,7 @@ async function cuenta() {
   const email = correo();
   const r = await api('POST', '/auth/register', { cuerpo: { email, password: PASS } });
   if (r.estado !== 201) throw new Error(`Registro: ${r.estado} ${JSON.stringify(r.datos)}`);
-  return { email, token: r.datos.access_token, cookie: r.cookie, puesta: r.puesta, codigo: r.datos.recovery_code, id: r.datos.user.id };
+  return { email, token: r.datos.access_token, cookie: r.cookie, puesta: r.puesta, id: r.datos.user.id };
 }
 const entrar = (email, password = PASS, extra = {}) =>
   api('POST', '/auth/login', { cuerpo: { email, password }, ...extra });
@@ -111,13 +111,7 @@ prueba('salir en un dispositivo no cierra el otro', (await vale(b.token)) === 20
 
 const c = await conTodo();
 const cambio = await api('PUT', '/users/me/password', { token: c.token, cuerpo: { current_password: PASS, new_password: 'Otra-inventada-2' } });
-prueba('cambiar la contraseña cierra todo lo demás', cambio.estado === 200 && (await estados(c)).every((e) => e === 401) && (await vale(c.token)) === 200, `${cambio.estado}; ${(await estados(c)).join(', ')}`);
-
-const d = await conTodo();
-const rec = await api('POST', '/auth/recover', { cuerpo: { email: d.email, recovery_code: d.codigo, new_password: 'Otra-inventada-3' } });
-prueba('recuperar la cuenta cierra todo', rec.estado === 200 && (await estados(d)).every((e) => e === 401) && (await vale(d.token)) === 401, `${rec.estado}; ${(await estados(d)).join(', ')}`);
-const rec2 = await api('POST', '/auth/recover', { cuerpo: { email: d.email, recovery_code: d.codigo, new_password: 'Otra-inventada-4' } });
-prueba('el código de recuperación no sirve dos veces', rec2.estado === 400, `HTTP ${rec2.estado}`);
+prueba('cambiar la contraseña cierra todo lo demás', cambio.estado === 204 && (await estados(c)).every((e) => e === 401) && (await vale(c.token)) === 200, `${cambio.estado}; ${(await estados(c)).join(', ')}`);
 
 // ── Fuerza bruta ────────────────────────────────────────────────────────────
 const e = await cuenta();

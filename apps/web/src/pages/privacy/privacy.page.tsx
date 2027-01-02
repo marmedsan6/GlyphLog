@@ -26,8 +26,8 @@ export function PrivacyPage() {
       <LegalSection title="Qué datos guardamos">
         <ul>
           <li>
-            <strong>Cuenta:</strong> tu correo y las fechas de alta y de cambios. La contraseña y el
-            código de recuperación se guardan como hash, no en claro. Si entras con Google, guardamos
+            <strong>Cuenta:</strong> tu correo y las fechas de alta y de cambios. La contraseña se
+            guarda como hash, no en claro. Si entras con Google, guardamos
             tu correo y el identificador de tu cuenta de Google, no tu nombre ni tu foto.
           </li>
           <li>

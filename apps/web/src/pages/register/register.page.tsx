@@ -10,7 +10,6 @@ import { registerUser } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
 import { LegalLinks } from '@/components/shared/legal-page'
-import { RecoveryCode } from '@/components/shared/recovery-code'
 import { Captcha } from '@/components/shared/captcha'
 import { env } from '@/lib/env'
 import { newPasswordError } from '@/utils/new-password'
@@ -23,7 +22,6 @@ export function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
-  const [recoveryCode, setRecoveryCode] = useState<string | null>(null)
   const [captcha, setCaptcha] = useState('')
   const [attempt, setAttempt] = useState(0)
   const showGoogleButton = Boolean(env.googleClientId)
@@ -43,8 +41,7 @@ export function RegisterPage() {
     try {
       const response = await registerUser({ email, password, captcha_token: captcha || undefined })
       login(response.access_token)
-      if (response.recovery_code) setRecoveryCode(response.recovery_code)
-      else navigate('/')
+      navigate('/')
     } catch (err) {
       setCaptcha('')
       setAttempt((value) => value + 1)
@@ -56,30 +53,6 @@ export function RegisterPage() {
     } finally {
       setIsLoading(false)
     }
-  }
-
-  if (recoveryCode) {
-    return (
-      <main className="flex min-h-screen items-center justify-center bg-background px-4 py-10">
-        <Card className="w-full max-w-sm border-border/90 shadow-card">
-          <CardHeader className="items-center text-center">
-            <h1 className="font-display text-3xl font-extrabold leading-tight tracking-tight">
-              Guarda este código
-            </h1>
-            <p role="status" className="text-sm text-muted-foreground">
-              Tu cuenta ya está creada.
-            </p>
-          </CardHeader>
-          <CardContent>
-            <RecoveryCode
-              code={recoveryCode}
-              doneLabel="Entrar en GlyphLog"
-              onDone={() => navigate('/')}
-            />
-          </CardContent>
-        </Card>
-      </main>
-    )
   }
 
   return (

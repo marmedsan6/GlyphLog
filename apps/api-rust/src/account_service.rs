@@ -13,7 +13,6 @@ use crate::{
     feedback_service::Admin,
     google_auth::{GoogleVerifier, INVALID_GOOGLE_TOKEN},
     rate_limit::{AccountLimiter, RateLimiter},
-    recovery_service,
 };
 
 const DUPLICATE_EMAIL: &str = "Ya existe una cuenta con este email";
@@ -46,10 +45,6 @@ pub(crate) struct RegisterResponse {
     user: UserResponse,
     #[serde(flatten)]
     token: TokenResponse,
-    /// Código de recuperación. Solo al registrarse con contraseña, y solo esta vez.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    recovery_code: Option<String>,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -95,7 +90,7 @@ impl AccountService {
         &self,
         pool: &PgPool,
         credentials: Credentials,
-    ) -> Result<(Account, String), ApiError> {
+    ) -> Result<Account, ApiError> {
         self.turnstile
             .check(credentials.captcha_token.as_deref(), "register")
             .await?;
@@ -106,18 +101,9 @@ impl AccountService {
             return Err(ApiError::Conflict(DUPLICATE_EMAIL));
         }
         let hash = hash_password(credentials.password).await?;
-        let (code, code_hash) = recovery_service::new_code()?;
-        let user = auth_repository::insert_account(
-            pool,
-            &credentials.email,
-            Some(&hash),
-            "local",
-            None,
-            Some(&code_hash),
-        )
-        .await
-        .map_err(|error| map_integrity(error, false))?;
-        Ok((user, code))
+        auth_repository::insert_account(pool, &credentials.email, Some(&hash), "local", None)
+            .await
+            .map_err(|error| map_integrity(error, false))
     }
 
     /// Devuelve la cuenta con el hash que se ha comprobado: la sesión solo se abre si
@@ -174,7 +160,7 @@ impl AccountService {
             return Err(google_email_conflict(&user));
         }
         let sub = Some(identity.sub.as_str());
-        match auth_repository::insert_account(pool, &email, None, "google", sub, None).await {
+        match auth_repository::insert_account(pool, &email, None, "google", sub).await {
             Ok(user) => Ok(user),
             Err(error) if duplicate_email(&error) => {
                 // El INSERT falló en su propia transacción. La consulta puede leer al ganador,
@@ -249,18 +235,13 @@ impl AccountService {
         &self,
         user: Account,
         session: Uuid,
-        recovery_code: Option<String>,
     ) -> Result<RegisterResponse, ApiError> {
         let token = self.issue_token(user.id, session)?;
         let user = UserResponse {
             id: user.id,
             email: user.email,
         };
-        Ok(RegisterResponse {
-            user,
-            token,
-            recovery_code,
-        })
+        Ok(RegisterResponse { user, token })
     }
 
     pub(crate) fn issue_token(&self, id: Uuid, session: Uuid) -> Result<TokenResponse, ApiError> {

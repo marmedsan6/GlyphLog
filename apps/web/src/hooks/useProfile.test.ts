@@ -20,7 +20,6 @@ function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserProfileR
     avatar_url: 'https://api.dicebear.com/9.x/pixel-art/svg?seed=user-1',
     bio: 'Me gustan los JRPG',
     has_password: true,
-    has_recovery_code: true,
     google_linked: false,
     email_verified: false,
     hidden_types: [],

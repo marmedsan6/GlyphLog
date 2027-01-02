@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { recoverAccount, recoverWithLink, requestRecoveryLink } from '@/services/account.service'
+import { recoverWithLink, requestRecoveryLink } from '@/services/account.service'
 import { RecoverPage } from './recover.page'
 
 vi.mock('@/services/account.service')
@@ -33,11 +33,8 @@ function renderPage(path = '/recover') {
 const refused = (data: object) =>
   new AxiosError('400', undefined, undefined, undefined, { status: 400, data } as AxiosResponse)
 
-async function fillForm(repeated = 'contraseña-nueva') {
-  const user = renderPage()
-  await user.click(screen.getByRole('button', { name: 'Tengo un código de recuperación' }))
-  await user.type(screen.getByLabelText('Email'), 'ana@example.com')
-  await user.type(screen.getByLabelText('Código de recuperación'), 'abcd efgh')
+async function fillLink(repeated = 'contraseña-nueva') {
+  const user = renderPage('/recover#token=abc')
   await user.type(screen.getByLabelText('Contraseña nueva'), 'contraseña-nueva')
   await user.type(screen.getByLabelText('Repite la contraseña nueva'), repeated)
   await user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
@@ -46,44 +43,13 @@ async function fillForm(repeated = 'contraseña-nueva') {
 
 describe('RecoverPage', () => {
   beforeEach(() => {
-    vi.mocked(recoverAccount).mockReset()
+    vi.mocked(recoverWithLink).mockReset()
   })
 
-  it('enseña el código nuevo y no deja seguir hasta guardarlo', async () => {
-    vi.mocked(recoverAccount).mockResolvedValue('NNNN-VVVV')
-    const user = await fillForm()
-
-    expect(await screen.findByTestId('recovery-code')).toHaveTextContent('NNNN-VVVV')
-    expect(recoverAccount).toHaveBeenCalledWith({
-      email: 'ana@example.com',
-      recovery_code: 'abcd efgh',
-      new_password: 'contraseña-nueva',
-    })
-    const next = screen.getByRole('button', { name: 'Ir a iniciar sesión' })
-    expect(next).toBeDisabled()
-    await user.click(screen.getByLabelText('Lo he guardado'))
-    await user.click(next)
-    expect(screen.getByText('Acceso')).toBeInTheDocument()
-  })
-
-  it('muestra la respuesta del servidor si el código no vale', async () => {
-    const response = {
-      status: 400,
-      data: { detail: 'El correo o el código no son correctos' },
-    } as AxiosResponse
-    vi.mocked(recoverAccount).mockRejectedValue(
-      new AxiosError('400', undefined, undefined, undefined, response)
-    )
-    await fillForm()
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'El correo o el código no son correctos'
-    )
-  })
-
-  it('no gasta un intento si las contraseñas no coinciden', async () => {
-    await fillForm('otra-distinta')
+  it('no gasta el enlace si las contraseñas no coinciden', async () => {
+    await fillLink('otra-distinta')
     expect(screen.getByRole('alert')).toHaveTextContent('Las contraseñas no coinciden')
-    expect(recoverAccount).not.toHaveBeenCalled()
+    expect(recoverWithLink).not.toHaveBeenCalled()
   })
 
   it('pide el enlace con el captcha resuelto, y otra vez si falla', async () => {
@@ -109,22 +75,18 @@ describe('RecoverPage', () => {
     env.turnstileSiteKey = ''
   })
 
-  it('cambia la contraseña con el enlace', async () => {
-    vi.mocked(recoverWithLink).mockResolvedValue('NNNN-VVVV')
-    const user = renderPage('/recover#token=abc')
-    await user.type(screen.getByLabelText('Contraseña nueva'), 'contraseña-nueva')
-    await user.type(screen.getByLabelText('Repite la contraseña nueva'), 'contraseña-nueva')
-    await user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
-    expect(await screen.findByTestId('recovery-code')).toHaveTextContent('NNNN-VVVV')
+  it('cambia la contraseña con el enlace y lleva a entrar', async () => {
+    vi.mocked(recoverWithLink).mockResolvedValue()
+    const user = await fillLink()
+    expect(await screen.findByText(/Contraseña cambiada/)).toBeInTheDocument()
     expect(recoverWithLink).toHaveBeenCalledWith({ token: 'abc', new_password: 'contraseña-nueva' })
+    await user.click(screen.getByRole('link', { name: 'Ir a iniciar sesión' }))
+    expect(screen.getByText('Acceso')).toBeInTheDocument()
   })
 
   it('con un enlace caducado ofrece pedir otro', async () => {
     vi.mocked(recoverWithLink).mockRejectedValue(refused({ code: 'link_invalid', detail: 'No' }))
-    const user = renderPage('/recover#token=viejo')
-    await user.type(screen.getByLabelText('Contraseña nueva'), 'contraseña-nueva')
-    await user.type(screen.getByLabelText('Repite la contraseña nueva'), 'contraseña-nueva')
-    await user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
+    const user = await fillLink()
     expect(await screen.findByText(/Este enlace ya no vale/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Pedir otro enlace' }))
     expect(screen.getByRole('button', { name: 'Enviarme un enlace' })).toBeInTheDocument()

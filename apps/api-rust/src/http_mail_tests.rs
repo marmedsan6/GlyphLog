@@ -88,13 +88,13 @@ async fn correo_enlaces_de_un_uso_y_topes() {
     assert_eq!(invalid.1["code"], "link_invalid");
     assert_eq!(reset("bad").await, invalid);
     let (x, y) = tokio::join!(reset(&token), reset(&token));
-    let (ok, bad) = if x.0 == StatusCode::OK {
+    let (ok, bad) = if x.0 == StatusCode::NO_CONTENT {
         (x, y)
     } else {
         (y, x)
     };
     assert_eq!(bad, invalid);
-    assert!(ok.1["recovery_code"].is_string());
+    assert_eq!(ok.0, StatusCode::NO_CONTENT);
     assert_eq!(api.alive(&browser).await, (false, false));
     let new = api.sign_in(&email, NEW_PASSWORD).await;
     assert_eq!(api.get(ME, &new.token).await.1["email_verified"], true);
@@ -305,15 +305,8 @@ async fn recuperar_por_enlace_limpia_el_acceso_y_no_mezcla_tipos() {
 
     // Cambiar la contraseña anula el enlace pendiente.
     let change = json!({"current_password": PASSWORD, "new_password": "Otra-clave-77"});
-    let (status, body) = api
-        .request(Method::PUT, "/api/v1/users/me/password", &browser.token)
-        .json(&change)
-        .send()
-        .await
-        .map(|r| (r.status(), r))
-        .unwrap();
-    assert_eq!(status, StatusCode::OK);
-    let old_code = body.json::<Value>().await.unwrap()["recovery_code"].clone();
+    let changed = api.put("/api/v1/users/me/password", &browser.token, change);
+    assert_eq!(changed.await.0, StatusCode::NO_CONTENT);
     assert_eq!(reset(&recover).await.1["code"], "link_invalid");
 
     // Con el acceso frenado por los fallos, el enlace deja entrar enseguida.
@@ -323,9 +316,8 @@ async fn recuperar_por_enlace_limpia_el_acceso_y_no_mezcla_tipos() {
     let blocked = api.login_status(&email, "Otra-clave-77").await;
     assert_eq!(blocked, StatusCode::TOO_MANY_REQUESTS);
     ask().await;
-    let (status, body) = reset(&read_link(&mut rx, "recover").await).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_ne!(body["recovery_code"], old_code);
+    let recovered = reset(&read_link(&mut rx, "recover").await).await;
+    assert_eq!(recovered.0, StatusCode::NO_CONTENT);
     assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
     let google: Option<String> =
         sqlx::query_scalar("SELECT provider_id FROM users WHERE email = $1")
@@ -334,4 +326,53 @@ async fn recuperar_por_enlace_limpia_el_acceso_y_no_mezcla_tipos() {
             .await
             .unwrap();
     assert_eq!(google, None);
+}
+
+/// Entrar o renovar justo mientras se recupera la cuenta no deja una sesión viva: ni con
+/// la contraseña vieja ni con la cookie de antes.
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL"]
+async fn recuperar_la_cuenta_no_deja_colarse_a_nadie_a_la_vez() {
+    let (mailer, mut rx) = smtp().await;
+    let api = Api::with(AccountConfig {
+        mailer: Some(mailer),
+        ..unlimited()
+    })
+    .await;
+    for _ in 0..5 {
+        let (email, browser) = api.sign_up().await;
+        let (_, device) = api
+            .companion(&Session {
+                id: Uuid::nil(),
+                token: browser.token.clone(),
+            })
+            .await;
+        api.post(ASK, "", json!({"email": email})).await;
+        let token = read_link(&mut rx, "recover").await;
+        let old = json!({"email": email, "password": PASSWORD});
+        let renew = async {
+            for _ in 0..40 {
+                api.alive(&browser).await;
+            }
+        };
+        let login = async {
+            for _ in 0..3 {
+                api.post("/api/v1/auth/login", "", old.clone()).await;
+            }
+        };
+        let reset = json!({"token": token, "new_password": NEW_PASSWORD});
+        let (recovered, (), ()) = tokio::join!(api.post(RESET, "", reset), renew, login);
+        assert_eq!(recovered.0, StatusCode::NO_CONTENT, "{}", recovered.1);
+        let open: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM auth_sessions s JOIN users u ON u.id = s.user_id
+             WHERE u.email = $1 AND s.revoked_at IS NULL",
+        )
+        .bind(&email)
+        .fetch_one(&api.db)
+        .await
+        .unwrap();
+        assert_eq!(open, 0);
+        let entries = api.get("/api/v1/entries/", &device).await.0;
+        assert_eq!(entries, StatusCode::UNAUTHORIZED);
+    }
 }

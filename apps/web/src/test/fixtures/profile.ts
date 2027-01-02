@@ -10,7 +10,6 @@ export function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserP
     email_verified: false,
     google_linked: false,
     has_password: true,
-    has_recovery_code: true,
     hidden_types: [],
     is_admin: false,
     ...overrides,

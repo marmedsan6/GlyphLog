@@ -1229,86 +1229,6 @@
         }
       }
     },
-    "/api/v1/auth/recover": {
-      "post": {
-        "tags": [
-          "auth"
-        ],
-        "operationId": "recover_account",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecoverRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Contraseña cambiada; el código usado deja de valer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecoveryCodeResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "El correo o el código no son correctos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Cuerpo demasiado grande",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Datos no válidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Límite de peticiones alcanzado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error interno",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/auth/recover/link": {
       "post": {
         "tags": [
@@ -1326,15 +1246,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "Contraseña cambiada",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecoveryCodeResponse"
-                }
-              }
-            }
+          "204": {
+            "description": "Contraseña cambiada; se cierran todas las sesiones y los dispositivos"
           },
           "400": {
             "description": "Enlace o captcha no válido",
@@ -6523,120 +6436,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "Contraseña cambiada, con otro código de recuperación; se cierran las demás sesiones y los dispositivos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecoveryCodeResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "La contraseña actual no es correcta",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Credenciales no válidas o ausentes",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "La cuenta entra con Google",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Cuerpo demasiado grande",
-            "content": {
-              "text/plain": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Datos no válidos",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Límite de peticiones alcanzado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "Error interno",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
-    "/api/v1/users/me/recovery-code": {
-      "post": {
-        "tags": [
-          "users"
-        ],
-        "operationId": "renew_recovery_code",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PasswordConfirmation"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Código nuevo; el anterior deja de valer",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecoveryCodeResponse"
-                }
-              }
-            }
+          "204": {
+            "description": "Contraseña cambiada; se cierran las demás sesiones y los dispositivos"
           },
           "400": {
             "description": "La contraseña actual no es correcta",
@@ -10287,17 +10088,6 @@
           }
         }
       },
-      "PasswordConfirmation": {
-        "type": "object",
-        "required": [
-          "current_password"
-        ],
-        "properties": {
-          "current_password": {
-            "type": "string"
-          }
-        }
-      },
       "PauseCode": {
         "type": "string",
         "enum": [
@@ -10762,42 +10552,6 @@
           }
         }
       },
-      "RecoverRequest": {
-        "type": "object",
-        "description": "Recuperar la cuenta con el código, sin sesión.",
-        "required": [
-          "email",
-          "recovery_code",
-          "new_password"
-        ],
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email"
-          },
-          "new_password": {
-            "type": "string",
-            "maxLength": 128,
-            "minLength": 8
-          },
-          "recovery_code": {
-            "type": "string",
-            "description": "Se aceptan minúsculas, espacios y guiones."
-          }
-        }
-      },
-      "RecoveryCodeResponse": {
-        "type": "object",
-        "required": [
-          "recovery_code"
-        ],
-        "properties": {
-          "recovery_code": {
-            "type": "string",
-            "description": "Se devuelve solo esta vez: el servidor guarda su hash."
-          }
-        }
-      },
       "RegisterResponse": {
         "allOf": [
           {
@@ -10809,10 +10563,6 @@
               "user"
             ],
             "properties": {
-              "recovery_code": {
-                "type": "string",
-                "description": "Código de recuperación. Solo al registrarse con contraseña, y solo esta vez."
-              },
               "user": {
                 "$ref": "#/components/schemas/UserResponse"
               }
@@ -11451,7 +11201,6 @@
           "avatar_url",
           "bio",
           "has_password",
-          "has_recovery_code",
           "google_linked",
           "email_verified",
           "hidden_types",
@@ -11478,10 +11227,7 @@
           },
           "has_password": {
             "type": "boolean",
-            "description": "Las cuentas de Google no tienen contraseña ni código de recuperación."
-          },
-          "has_recovery_code": {
-            "type": "boolean"
+            "description": "Las cuentas creadas con Google no tienen contraseña."
           },
           "hidden_types": {
             "type": "array",

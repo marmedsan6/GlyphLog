@@ -51,7 +51,7 @@ clasifica('sesion', 'web',
   'POST /api/v1/integrations/simkl/import', 'POST /api/v1/integrations/simkl/preview',
   'POST /api/v1/recommendations/generate', 'DELETE /api/v1/users/me', 'PATCH /api/v1/users/me',
   'POST /api/v1/users/me/avatar', 'DELETE /api/v1/users/me/avatar', 'GET /api/v1/users/me/export',
-  'PUT /api/v1/users/me/password', 'POST /api/v1/users/me/recovery-code',
+  'PUT /api/v1/users/me/password',
   // El buzón es de una sola cuenta: a cualquier otra le contesta 403 (http_feedback_tests.rs).
   'POST /api/v1/feedback', 'GET /api/v1/inbox', 'GET /api/v1/inbox/{message_id}/screenshot',
   'POST /api/v1/inbox/{message_id}/done');

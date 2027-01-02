@@ -4,7 +4,6 @@ import { PROFILE_QUERY_KEY } from '@/hooks/useProfile'
 import {
   changePassword,
   listSessions,
-  renewRecoveryCode,
   requestEmailConfirmation,
   revokeSession,
 } from '@/services/account.service'
@@ -31,7 +30,7 @@ export function useChangePassword() {
 
   return useMutation({
     mutationFn: changePassword,
-    // El servidor cierra las demás sesiones, desconecta los dispositivos y crea otro código.
+    // El servidor cierra las demás sesiones y desconecta los dispositivos.
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
@@ -39,15 +38,6 @@ export function useChangePassword() {
         queryClient.invalidateQueries({ queryKey: [DEVICES_QUERY_KEY] }),
       ])
     },
-  })
-}
-
-export function useRenewRecoveryCode() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: renewRecoveryCode,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
   })
 }
 

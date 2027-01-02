@@ -114,11 +114,15 @@ pub(crate) async fn reset(
     db: &mut PgConnection,
     user: Uuid,
     password: &str,
-    code: &[u8],
 ) -> Result<String, ApiError> {
-    let email = sqlx::query_scalar("UPDATE users SET hashed_password=$2,recovery_code_hash=$3,provider_id=NULL,updated_at=now()
-      WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local' RETURNING email")
-    .bind(user).bind(password).bind(code).fetch_optional(&mut *db).await?
+    let email = sqlx::query_scalar(
+        "UPDATE users SET hashed_password=$2,provider_id=NULL,updated_at=now()
+      WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local' RETURNING email",
+    )
+    .bind(user)
+    .bind(password)
+    .fetch_optional(&mut *db)
+    .await?
     .ok_or(ApiError::LinkInvalid)?;
     invalidate(db, user, "confirm").await?;
     Ok(email)

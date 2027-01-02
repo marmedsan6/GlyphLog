@@ -31,9 +31,8 @@ pub(crate) struct ProfileResponse {
     avatar_url: String,
     #[schema(required)]
     bio: Option<String>,
-    /// Las cuentas de Google no tienen contraseña ni código de recuperación.
+    /// Las cuentas creadas con Google no tienen contraseña.
     has_password: bool,
-    has_recovery_code: bool,
     google_linked: bool,
     email_verified: bool,
     /// Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias.
@@ -168,7 +167,6 @@ impl Profile {
             username: self.username,
             bio: self.bio,
             has_password: self.has_password,
-            has_recovery_code: self.has_recovery_code,
             google_linked: self.google_linked,
             email_verified: self.email_verified,
             hidden_types: self.hidden_types,

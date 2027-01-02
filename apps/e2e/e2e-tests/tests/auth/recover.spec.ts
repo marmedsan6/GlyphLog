@@ -1,37 +1,35 @@
 import { test, expect } from '@playwright/test';
-import { LoginPage } from '../../page-objects/LoginPage';
 import { RecoverPage } from '../../page-objects/RecoverPage';
-import { registerTestUser } from '../../utils/auth-helper';
 
 /**
- * Recuperar la cuenta con el código, la segunda vía junto al enlace por correo (ADR-034 y 046).
+ * Recuperar la cuenta con un enlace por correo (ADR-046). Aquí no llega ningún correo: el
+ * canje de un enlace bueno se prueba en la API, con un servidor SMTP falso.
  */
 test.describe('Recuperar la cuenta', () => {
-  test('cambia la contraseña con el código y lo gasta', async ({ page }) => {
-    // ARRANGE — el código se copia a mano: en minúsculas y con espacios
-    const user = await registerTestUser(page);
-    await page.context().clearCookies();
-    const typedByHand = user.recoveryCode.toLowerCase().replace(/-/g, ' ');
+  test('se llega desde el acceso y se puede pedir un enlace', async ({ page }) => {
     const recoverPage = new RecoverPage(page);
+    await page.route('**/auth/recover/request', (route) => route.fulfill({ status: 202 }));
 
-    // ACT — se llega desde el acceso
     await page.goto('/login');
     await page.getByRole('link', { name: 'He olvidado la contraseña' }).click();
     await expect(page).toHaveURL('/recover');
-    await recoverPage.recover(user.email, typedByHand, 'OtraClave456!');
+    await recoverPage.request('alguien@example.com');
 
-    // ASSERT — hay código nuevo, y la contraseña nueva abre la sesión
-    await expect(recoverPage.newCode).toBeVisible();
-    await expect(recoverPage.newCode).not.toHaveText(user.recoveryCode);
-    await recoverPage.confirmSaved();
-    await expect(page).toHaveURL('/login');
-    await new LoginPage(page).login(user.email, 'OtraClave456!');
-    await expect(page).toHaveURL('/');
+    await expect(page.getByText(/Si hay una cuenta con ese correo/)).toBeVisible();
+  });
 
-    // ASSERT — el código usado ya no vale
-    await recoverPage.navigate();
-    await recoverPage.recover(user.email, user.recoveryCode, 'TerceraClave789!');
-    await expect(recoverPage.errorMessage).toBeVisible();
-    await expect(recoverPage.newCode).toHaveCount(0);
+  test('un enlace caducado sale de la dirección y ofrece pedir otro', async ({ page }) => {
+    const recoverPage = new RecoverPage(page);
+    await page.route('**/auth/recover/link', (route) =>
+      route.fulfill({ status: 400, json: { code: 'link_invalid', detail: 'No vale' } })
+    );
+
+    await page.goto('/recover#token=caducado');
+    await expect(page).toHaveURL('/recover');
+    await recoverPage.changePassword('OtraClave456!');
+
+    await expect(recoverPage.errorMessage).toContainText('Este enlace ya no vale');
+    await page.getByRole('button', { name: 'Pedir otro enlace' }).click();
+    await expect(page.getByLabel('Email')).toBeVisible();
   });
 });
