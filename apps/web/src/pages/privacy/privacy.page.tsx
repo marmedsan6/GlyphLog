@@ -9,7 +9,7 @@ const LINK = 'text-foreground underline hover:no-underline'
 export function PrivacyPage() {
   const providers = getSupportProviders()
   return (
-    <LegalPage title="Privacidad de GlyphLog" updated="1 de enero de 2027">
+    <LegalPage title="Privacidad de GlyphLog" updated="2 de enero de 2027">
       <p>
         Esta página explica qué datos trata GlyphLog en la web, en la extensión GlyphLog Companion y
         cuando conectas un asistente de IA o la línea de comandos. GlyphLog es gratuito, no tiene
@@ -39,6 +39,11 @@ export function PrivacyPage() {
             apuntes y portada, el historial de avances, tus favoritas y tus listas.
           </li>
           <li>
+            <strong>Comunidad:</strong> tus comentarios, con lo que llevabas de cada obra al
+            escribirlos; tus amigos y las solicitudes; las personas que bloqueas; las denuncias que
+            envías, con una copia del texto denunciado, y si la cuenta está suspendida.
+          </li>
+          <li>
             <strong>GlyphAI:</strong> tus conversaciones, qué función usas y cuándo, y el gasto de
             cada llamada al modelo.
           </li>
@@ -63,6 +68,13 @@ export function PrivacyPage() {
           </li>
         </ul>
         <p>
+          <strong>Lo que ven otras personas con cuenta:</strong> si tienen la misma obra en su
+          colección, ven tu nombre de usuario, tu foto y tu comentario. Quien busque tu nombre de
+          usuario ve también tu foto. Tus favoritas y lo que estás viendo, con el título y la
+          portada, los ven solo tus amigos. En tu perfil puedes dejar que los vea cualquiera con
+          cuenta, o nadie.
+        </p>
+        <p>
           El correo es obligatorio para tener cuenta, y también una contraseña o una cuenta de
           Google. Todo lo demás es opcional. No escribas en apuntes, biografía o chats datos
           delicados, como los de salud.
@@ -85,6 +97,11 @@ export function PrivacyPage() {
             <strong>Proteger y mantener GlyphLog:</strong> registros técnicos, límites de intentos,
             copias de seguridad y control del gasto de la IA. La base es el interés legítimo en que
             el servicio sea seguro, se pueda recuperar y se pueda pagar (artículo 6.1.f).
+          </li>
+          <li>
+            <strong>Moderar la comunidad:</strong> revisar las denuncias y las cuentas suspendidas
+            para que los comentarios y los perfiles no se usen para molestar. La base es el interés
+            legítimo en que la comunidad sea segura (artículo 6.1.f del RGPD).
           </li>
         </ul>
         <p>
@@ -288,6 +305,11 @@ export function PrivacyPage() {
             se conserva hasta que borras la cuenta.
           </li>
           <li>
+            <strong>Comentarios:</strong> hasta que los borres, borres de tu colección la obra de la
+            que hablan o borres la cuenta. La copia de un comentario denunciado se conserva hasta
+            que se borra la cuenta de quien lo escribió o la de quien lo denunció.
+          </li>
+          <li>
             <strong>Sesiones:</strong> se eliminan 120 días después de caducar o cerrarse.
           </li>
           <li>
@@ -313,10 +335,11 @@ export function PrivacyPage() {
         <p>
           <strong>Descargar mis datos</strong> te da un archivo JSON con tu cuenta y perfil, la
           biblioteca y su historial, las conversaciones, los dispositivos, las sesiones, el uso de
-          GlyphAI, los mensajes que nos has mandado con sus capturas y el estado de la conexión con
-          Simkl. No incluye las portadas ni la foto de perfil, las
-          contraseñas y tokens, los registros técnicos, el gasto de la IA ni lo que solo está en tu
-          navegador. Puedes pedirnos por correo lo que falte.
+          GlyphAI, los mensajes que nos has mandado con sus capturas, tus comentarios y amigos, las
+          personas que bloqueas, las denuncias que has enviado y el estado de la conexión con Simkl.
+          No incluye las portadas ni la foto de perfil, las contraseñas y tokens, los registros
+          técnicos, el gasto de la IA ni lo que solo está en tu navegador. Tampoco te dice quién te
+          ha bloqueado o denunciado. Puedes pedirnos por correo lo que falte.
         </p>
         <p>
           <strong>Borrar mi cuenta</strong> elimina al momento todo lo anterior de la base de datos y

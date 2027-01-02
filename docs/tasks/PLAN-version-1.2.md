@@ -1,7 +1,7 @@
 # Versión 1.2 — Listas, comunidad y cuenta
 
 Definido con Mario el 01/01/2027. Base revisada: `main` en `a2dce93`.
-Estado: en desarrollo los hitos 1.2.1, 1.2.2 y 1.2.3. Maquetas aprobadas: ver el final.
+Estado: 1.2.1, 1.2.2 y 1.2.3 en producción y 1.2.4 en desarrollo. Maquetas aprobadas: ver el final.
 El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 Maqueta navegable: `docs/maquetas/1.2/glyphlog-1.2.html`, solo en `~/glyphlog-prod` de `pod02`. Git ignora esa carpeta porque lleva portadas reales y el repositorio es público.
@@ -68,12 +68,18 @@ Hecho cuando: una cuenta de prueba recupera el acceso desde Gmail y desde Outloo
 
 ## Hito 1.2.4: comentarios y amigos
 
-- **Comentarios** en una pestaña de la ficha: uno por persona y obra, con «Recomendada» o «No recomendada», como en Steam. Se ve cuánto llevaba quien comenta. Quien cuenta parte de la historia lo marca y el texto sale tapado.
-- **Mínimo para comentar:** 3 episodios (o todos, si tiene menos), 5 capítulos, 2 horas de juego o la película vista.
-- **Amigos** en el perfil: solicitud por nombre de usuario, aceptar, rechazar, quitar y bloquear.
-- **Privacidad:** por defecto, solo los amigos ven tus favoritas y lo que estás viendo. El correo y las notas personales no se enseñan nunca.
-- **Moderación:** denunciar, bloquear, límite de publicaciones y buzón para borrar o suspender.
-- Hay que elegir nombre de usuario antes de participar: al registrarse no se pide.
+En desarrollo. Mario aprobó la maqueta v4 el 02/01/2027, con dos cambios respecto a la anterior: los spoilers se tapan por trozos y se quita «Me ha servido».
+
+- **Comentarios** en una pestaña de la ficha: uno por persona y obra, con «Recomendada» o «No recomendada», como en Steam. Al publicar se guarda cuánto llevaba quien comenta; el progreso de hoy no se enseña. Los ve cualquiera con cuenta que tenga esa obra en su colección.
+- **Spoilers por trozos:** lo que destripa la historia va dentro del texto, entre barras dobles, `||así||`, y la web lo tapa hasta que se pulsa. Se tapa el trozo, no el comentario entero. Lo pidió Mario el 02/01/2027, en lugar de la casilla de la maqueta.
+- **Se quita «Me ha servido»** (Mario, 02/01/2027): no estaba en el plan y, con tan pocas cuentas, no aporta.
+- **Mínimo para comentar:** 3 episodios (o todos, si tiene menos), 5 capítulos o 1 tomo, 2 horas de juego o la película vista. Una obra completada siempre vale, y el mínimo se exige al publicar, no al editar.
+- **Para participar:** correo confirmado, nombre de usuario y no estar suspendido. Hay que elegir el nombre de usuario antes: al registrarse no se pide.
+- **Amigos** en el perfil: solicitud por nombre de usuario, aceptar, rechazar, quitar y bloquear. Bloquear borra la amistad y oculta a cada uno del otro; el perfil responde 404, igual que si no existiera.
+- **Privacidad:** por defecto, solo los amigos ven tus favoritas y lo que estás viendo, con título y portada. Se puede cambiar a cualquiera con cuenta o a nadie, y lo decide el servidor. El correo, las notas personales y la puntuación no se enseñan nunca.
+- **Moderación:** denunciar, bloquear, un límite de 20 comentarios, 20 solicitudes y 20 denuncias por hora y cuenta, y buzón para borrar, suspender o descartar.
+- **Suspender** borra el comentario denunciado, oculta los demás e impide comentar y enviar solicitudes. La cuenta conserva su colección y la suspensión se puede quitar.
+- El perfil tiene tres pestañas: Amigos, Lo que ven los demás y Ajustes (`/profile?tab=ajustes`). La migración es `0015_community`.
 
 Límites: el progreso lo apunta cada uno, así que el mínimo frena comentarios a la ligera, pero no demuestra que se haya visto la obra. Solo hay comentarios en obras vinculadas al catálogo; las escritas a mano no comparten ficha.
 
@@ -103,5 +109,7 @@ De 1.2.1 a 1.2.5, seguidos. La cuenta va antes que la comunidad porque abrir tex
 ## Maquetas aprobadas
 
 Mario aprobó el 01/01/2027, en la maqueta v2, las pantallas de 1.2.1, 1.2.2 y 1.2.3.
+
+Mario aprobó el 02/01/2027, en la maqueta v4, las pantallas de 1.2.4: comentarios con spoilers por trozos, amigos, perfil con sus tres pestañas y moderación.
 
 Faltan por aprobar las de confirmar el correo y las del captcha al recuperar la cuenta y al entrar.

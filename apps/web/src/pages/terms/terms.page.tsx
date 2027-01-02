@@ -6,7 +6,7 @@ const LINK = 'text-foreground underline hover:no-underline'
 
 export function TermsPage() {
   return (
-    <LegalPage title="Condiciones de uso" updated="1 de enero de 2027">
+    <LegalPage title="Condiciones de uso" updated="2 de enero de 2027">
       <p>
         Al crear una cuenta en GlyphLog aceptas estas condiciones. Se aplican a la web, a la
         extensión GlyphLog Companion y al acceso desde asistentes o la línea de comandos.
@@ -50,11 +50,27 @@ export function TermsPage() {
         </p>
       </LegalSection>
 
+      <LegalSection title="Comentarios y amigos">
+        <p>
+          Los comentarios y las solicitudes de amistad sirven para compartir lo que ves. No se
+          permite insultar, acosar, hacer publicidad ni destripar la historia sin taparla.
+        </p>
+        <p>
+          Podemos borrar un comentario y suspender la participación de una cuenta. Una cuenta
+          suspendida conserva su colección. Si crees que nos hemos equivocado, escríbenos desde el
+          correo de tu cuenta.
+        </p>
+      </LegalSection>
+
       <LegalSection title="Tu contenido">
         <p>
           Lo que escribes y subes sigue siendo tuyo. Nos permites guardarlo, copiarlo y mostrarlo
           solo para que GlyphLog funcione. Las imágenes que subes se pueden ver sin iniciar sesión si
           alguien tiene su dirección.
+        </p>
+        <p>
+          Los comentarios se ven de otra forma: cualquiera con cuenta que tenga esa obra en su
+          colección lee el comentario con tu nombre de usuario y tu foto.
         </p>
       </LegalSection>
 

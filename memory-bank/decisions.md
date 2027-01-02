@@ -44,7 +44,9 @@
 | [ADR-043](#adr-043) | Donaciones: enlaces a Ko-fi y GitHub Sponsors, sin cobros propios | Aceptada | enero 2027 |
 | [ADR-044](#adr-044) | Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta | Aceptada | enero 2027 |
 | [ADR-045](#adr-045) | Favoritas como fecha en la entrada y listas con filtros sin copias | Aceptada | enero 2027 |
+| [ADR-046](#adr-046) | Acceso con Google, recuperación por correo y Turnstile | Aceptada | enero 2027 |
 | [ADR-047](#adr-047) | Las exportaciones oficiales se leen con código, no con IA | Aceptada | enero 2027 |
+| [ADR-048](#adr-048) | Comentarios, amigos y moderación | Aceptada | enero 2027 |
 
 ---
 
@@ -2201,3 +2203,52 @@ id, tampoco las de MyAnimeList, aunque traigan título: entrarían con otro nomb
 navegador (habría que repetir allí la validación y el acceso a AniList).
 
 Resultados: [TEST-importaciones-1.2.1](../docs/tasks/TEST-importaciones-1.2.1.md).
+
+## ADR-048
+
+### Comentarios, amigos y moderación
+
+**Fecha:** 2027-01-02 · **Estado:** aceptada
+
+**Problema.** GlyphLog era una biblioteca por cuenta, sin nada que compartir. Para abrir la comunidad
+hacen falta comentarios que se puedan leer sin destripar la historia, amistades para elegir a quién se
+enseña la actividad y una manera de quitar lo que molesta sin borrar cuentas enteras.
+
+**Decisión.**
+
+- **Un comentario por persona y obra**, en una pestaña de la ficha, con «Recomendada» o «No
+  recomendada». Solo en obras vinculadas al catálogo: las escritas a mano no comparten ficha. Lo ve
+  cualquiera con cuenta que tenga esa obra en su colección. Al publicar se guarda una foto de cuánto
+  llevabas; no se enseña el progreso de hoy. Si borras la obra de tu colección, se borra el comentario.
+- **Los spoilers se tapan por trozos, no el comentario entero.** Van dentro del texto entre barras
+  dobles, `||así||`. La API no los interpreta: guarda el texto tal cual. La web no pone el trozo en la
+  página hasta que se pulsa. Lo pidió Mario el 02/01/2027, en lugar de la casilla de la maqueta.
+- **Mínimo para publicar:** 3 episodios, 5 capítulos (o 1 tomo), 2 horas o la película vista; o todo, si
+  la obra tiene menos. Una obra completada siempre vale. Se exige al publicar, no al editar.
+- **Para participar hace falta correo confirmado, nombre de usuario y no estar suspendido.**
+- **Amigos: una fila por pareja** en `friendships`, y la solicitud va por nombre de usuario. Bloquear
+  borra la amistad y esconde a cada uno del otro: su perfil responde 404, igual que si no existiera,
+  para que no se pueda deducir el bloqueo.
+- **La actividad la decide el servidor.** Las favoritas y lo que estás viendo, con título y portada, las
+  ven los amigos por defecto; se puede cambiar a cualquiera con cuenta o a nadie. El correo y las notas
+  personales no se enseñan nunca, y la puntuación tampoco.
+- **Una denuncia es una fila de `comment_reports`, con copia del texto.** No lleva clave foránea al
+  comentario, así la prueba queda aunque el autor lo borre. Llega al buzón de la ADR-044 agrupada por
+  comentario, y se puede borrar el comentario, suspender la cuenta o descartar.
+- **Suspender borra ese comentario, esconde los demás e impide comentar y enviar solicitudes.** La
+  cuenta conserva su colección y la suspensión se puede quitar. Lo decidió Mario.
+- **20 comentarios, 20 solicitudes y 20 denuncias por hora y cuenta**, contados en memoria: se reinician
+  al reiniciar la API.
+- **La migración es `0015_community`.** El perfil tiene tres pestañas: Amigos, Lo que ven los demás y
+  Ajustes (`/profile?tab=ajustes`).
+
+Se quita «Me ha servido» (Mario, 02/01/2027): no estaba en el plan y con tan pocas cuentas no aporta.
+
+**Contrapartida.** El mínimo se apoya en el progreso, que apunta cada uno: frena comentarios a la ligera,
+pero no demuestra que se haya visto la obra. Los límites están en memoria, así que reiniciar la API los
+devuelve a cero. La denuncia guarda una segunda copia del texto, que se borra con la cuenta de quien lo
+escribió o con la de quien lo denunció.
+
+**Alternativas.** Guardar los trozos tapados en una tabla aparte con posiciones (se descuadran al editar
+el texto), atar el comentario a la obra y no a la entrada (quedarían comentarios de quien ya no la tiene,
+y habría que buscar la obra aparte) y dos filas por amistad (se pueden contradecir).
