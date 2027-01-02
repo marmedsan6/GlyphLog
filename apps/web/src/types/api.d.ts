@@ -2125,7 +2125,7 @@ export interface components {
              */
             entry_id: string | null;
             external_id: string;
-            external_source: string;
+            external_source: components["schemas"]["ExternalSource"];
             title: string;
             type: components["schemas"]["EntryType"];
         };

@@ -11688,7 +11688,7 @@
             "type": "string"
           },
           "external_source": {
-            "type": "string"
+            "$ref": "#/components/schemas/ExternalSource"
           },
           "title": {
             "type": "string"

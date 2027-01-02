@@ -4,13 +4,13 @@ import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { Toaster } from '@/components/ui/toaster'
-import { createEntry, getEntries } from '@/services/entry.service'
+import { createEntry, getEntries, getEntry } from '@/services/entry.service'
 import * as forum from '@/services/forum.service'
 import { getProfile } from '@/services/profile.service'
 import { createTestQueryClient } from '@/test/create-test-query-client'
 import { makeProfile } from '@/test/fixtures/profile'
 import { httpError } from '@/test/home-page-harness'
-import type { PaginatedEntryResponse } from '@/types'
+import type { EntryListItem, EntryResponse, PaginatedEntryResponse } from '@/types'
 import { CommunityPage } from './community.page'
 import { EditPostPage } from './edit-post.page'
 import { NewPostPage } from './new-post.page'
@@ -253,12 +253,17 @@ describe('publicación', () => {
 describe('escribir', () => {
   it('pide sección y título, enlaza una obra y abre lo publicado', async () => {
     serve(OWN)
+    const found = [
+      { id: 'e1', title: 'Hades', type: 'game', cover_image: null, external_id: '1' },
+      { id: 'e2', title: 'Hades a mano', type: 'game', cover_image: null, external_id: null },
+    ] as EntryResponse[]
+    // La lista no trae el vínculo con el catálogo; la entrada suelta, sí.
     vi.mocked(getEntries).mockResolvedValue({
-      entries: [
-        { id: 'e1', title: 'Hades', type: 'game', cover_image: null, external_id: '1' },
-        { id: 'e2', title: 'Hades a mano', type: 'game', cover_image: null, external_id: null },
-      ],
+      entries: found.map(({ external_id: _, ...entry }) => entry) as EntryListItem[],
     } as PaginatedEntryResponse)
+    vi.mocked(getEntry).mockImplementation(
+      async (id) => found.find((entry) => entry.id === id) as EntryResponse
+    )
     api.createForumPost.mockResolvedValue(OWN)
     const user = renderAt('/community/new')
     await user.click(await screen.findByRole('button', { name: 'Publicar' }))
@@ -269,9 +274,10 @@ describe('escribir', () => {
     await user.type(screen.getByRole('textbox', { name: 'Título' }), ' Hades ')
     await user.type(screen.getByRole('textbox', { name: 'Obra (opcional)' }), 'had')
     const results = within(await screen.findByRole('list', { name: 'Obras de tu colección' }))
-    // La que no está vinculada al catálogo no se puede enlazar.
-    expect(results.getAllByRole('button')).toHaveLength(1)
-    await user.click(results.getByRole('button'))
+    await user.click(results.getByRole('button', { name: /Hades a mano/ }))
+    expect(await screen.findByText('Esa obra no está vinculada al catálogo')).toBeInTheDocument()
+    await user.click(results.getByRole('button', { name: /Hades ?Juego/ }))
+    await screen.findByRole('button', { name: 'Quitar Hades' })
     await user.click(screen.getByRole('button', { name: 'Publicar' }))
 
     expect(api.createForumPost).toHaveBeenCalledWith({

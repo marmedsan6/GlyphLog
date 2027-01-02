@@ -63,6 +63,7 @@ pub(crate) struct ForumTalkedWork {
 #[derive(ToSchema, Serialize)]
 pub(crate) struct ForumWork {
     pub r#type: EntryType,
+    #[schema(value_type = crate::entry_repository::ExternalSource)]
     pub external_source: String,
     pub external_id: String,
     pub title: String,
