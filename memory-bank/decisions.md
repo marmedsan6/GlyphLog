@@ -47,6 +47,7 @@
 | [ADR-046](#adr-046) | Acceso con Google, recuperación por correo y Turnstile | Aceptada | enero 2027 |
 | [ADR-047](#adr-047) | Las exportaciones oficiales se leen con código, no con IA | Aceptada | enero 2027 |
 | [ADR-048](#adr-048) | Comentarios, amigos y moderación | Aceptada | enero 2027 |
+| [ADR-049](#adr-049) | Foro | Aceptada | enero 2027 |
 
 ---
 
@@ -2259,3 +2260,58 @@ escribió o con la de quien lo denunció.
 **Alternativas.** Guardar los trozos tapados en una tabla aparte con posiciones (se descuadran al editar
 el texto), atar el comentario a la obra y no a la entrada (quedarían comentarios de quien ya no la tiene,
 y habría que buscar la obra aparte) y dos filas por amistad (se pueden contradecir).
+
+## ADR-049
+
+### Foro
+
+**Fecha:** 2027-01-02 · **Estado:** aceptada
+
+**Problema.** Los comentarios de la ADR-048 viven dentro de la ficha de una obra: sirven para recomendar
+algo que ya tienes, no para preguntar por una serie que no conoces ni para hablar de GlyphLog. El foro
+abre eso en una sección «Comunidad», con la misma moderación, los mismos bloqueos y el mismo mínimo para
+participar.
+
+**Decisión.**
+
+- **Diseño «Portadas»**, elegido entre tres (tabla, portadas y dos paneles). Cada publicación ocupa una
+  tarjeta con su portada, su título, sus votos y su última respuesta. Con pocas publicaciones llena la
+  página, y enseñar portadas es lo propio de GlyphLog. La tabla queda apretada y los dos paneles parten
+  la pantalla sin nada que poner en el lado derecho. Lo aprobó Mario el 02/01/2027, en la maqueta v7.
+- **Se puede editar lo propio.** Sin editar, una errata solo se arregla borrando, y borrar la publicación
+  se llevaría por delante las respuestas de los demás. Se guarda `edited_at` y la web avisa de que el
+  texto está editado.
+- **La obra enlazada es una copia, no una referencia a la entrada.** Se guardan tipo, fuente, id, título
+  y portada. Así la publicación enseña de qué obra habla aunque su autor borre la entrada de su
+  colección, y borrarla no toca la publicación.
+- **Solo se guarda la portada si es de un catálogo** (`is_shared_cover`, sin `/uploads/`). Una imagen
+  subida desaparece al borrar la entrada y la publicación se quedaría con una dirección rota.
+- **`forum_reports` va en una tabla aparte**, como `comment_reports`. La migración `0016_forum` solo
+  añade tablas porque volver atrás es cambiar la imagen: unas columnas de obra nuevas en
+  `comment_reports` dejarían a la API anterior con filas que no sabe leer.
+- **«Populares» es `(votos + 1) / (días desde que se publicó + 3)`**, de mayor a menor y, a igualdad, lo
+  más nuevo. Lo antiguo cede el sitio sin desaparecer y lo recién publicado se ve.
+- **El extracto se calcula en el servidor.** La lista cambia cada `||trozo||` por `(spoiler)` y corta a
+  200 caracteres. Si lo hiciera la web, habría que mandarle el texto entero y los spoilers viajarían en
+  la respuesta.
+- **«Mis publicaciones»** en lugar de avisos de respuesta: es la forma de volver a lo que uno ha abierto
+  sin montar notificaciones.
+- **Límites en memoria**: 5 publicaciones, 20 respuestas, 20 ediciones y 120 votos por hora y cuenta,
+  como los 20 comentarios de la ADR-048. Para frenar una ráfaga no hace falta una tabla.
+- **Respuestas de un solo nivel** y votos solo positivos, uno por persona y publicación. Dos niveles
+  piden una pantalla de hilo que la maqueta no tiene, y los votos negativos convierten el foro en una
+  votación.
+
+**Contrapartida.** Sin avisos de respuesta: hay que volver a «Mis publicaciones» para enterarse. Sin
+buscador: con seis secciones y dos órdenes, encontrar algo viejo depende de hojear. Los límites están en
+memoria, así que reiniciar la API los devuelve a cero.
+
+**Alternativas.** Una tabla densa (no llena la página con pocas publicaciones y no enseña portadas), dos
+paneles (la mitad derecha se queda vacía), borrar en vez de editar (se llevarían por delante respuestas
+ajenas), referenciar la entrada en vez de copiar la obra (la publicación se quedaría sin obra al
+borrarla), guardar cualquier portada (una subida deja de existir y queda una imagen rota), más columnas
+en `comment_reports` (la API anterior no sabría leer las filas sin obra), mandar el texto entero y tapar
+los spoilers en la web (los spoilers viajarían en la respuesta), avisos de respuesta (antes hay que
+decidir dónde se ven y cómo se marcan como leídos) y un buscador del foro (con este volumen no compensa).
+
+Alcance completo: [SPEC-foro](../docs/specs/SPEC-foro.md).

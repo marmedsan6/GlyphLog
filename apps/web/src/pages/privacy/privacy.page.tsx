@@ -40,8 +40,9 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Comunidad:</strong> tus comentarios, con lo que llevabas de cada obra al
-            escribirlos; tus amigos y las solicitudes; las personas que bloqueas; las denuncias que
-            envías, con una copia del texto denunciado, y si la cuenta está suspendida.
+            escribirlos; tus publicaciones del foro y sus respuestas, con el título, el texto y la
+            obra que enlazan; tus votos; tus amigos y las solicitudes; las personas que bloqueas; las
+            denuncias que envías, con una copia del texto denunciado, y si la cuenta está suspendida.
           </li>
           <li>
             <strong>GlyphAI:</strong> tus conversaciones, qué función usas y cuándo, y el gasto de
@@ -76,6 +77,13 @@ export function PrivacyPage() {
           tenéis en común en ese momento, pero no cuáles.
         </p>
         <p>
+          <strong>Lo que ven otras personas con cuenta en la comunidad:</strong> tus publicaciones y
+          tus respuestas del foro, con tu nombre de usuario, tu foto y la obra que enlaces. Las ve
+          cualquiera con cuenta, aunque no tenga esa obra en su colección. Nadie ve quién ha votado:
+          de cada publicación solo se enseña el total de votos y si tú la has votado. Lo que escribe
+          una cuenta suspendida deja de verse.
+        </p>
+        <p>
           El correo es obligatorio para tener cuenta, y también una contraseña o una cuenta de
           Google. Todo lo demás es opcional. No escribas en apuntes, biografía o chats datos
           delicados, como los de salud.
@@ -101,8 +109,8 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Moderar la comunidad:</strong> revisar las denuncias y las cuentas suspendidas
-            para que los comentarios y los perfiles no se usen para molestar. La base es el interés
-            legítimo en que la comunidad sea segura (artículo 6.1.f del RGPD).
+            para que los comentarios, las publicaciones y los perfiles no se usen para molestar. La
+            base es el interés legítimo en que la comunidad sea segura (artículo 6.1.f del RGPD).
           </li>
         </ul>
         <p>
@@ -312,6 +320,12 @@ export function PrivacyPage() {
             que se borra la cuenta de quien lo escribió o la de quien lo denunció.
           </li>
           <li>
+            <strong>Publicaciones, respuestas y votos del foro:</strong> hasta que los borres o borres
+            la cuenta. Al borrar una publicación se van con ella sus respuestas y sus votos, y borrar
+            de tu colección la obra enlazada no toca la publicación. La copia de una publicación
+            denunciada se conserva aunque se borre la publicación.
+          </li>
+          <li>
             <strong>Sesiones:</strong> se eliminan 120 días después de caducar o cerrarse.
           </li>
           <li>
@@ -337,8 +351,9 @@ export function PrivacyPage() {
         <p>
           <strong>Descargar mis datos</strong> te da un archivo JSON con tu cuenta y perfil, la
           biblioteca y su historial, las conversaciones, los dispositivos, las sesiones, el uso de
-          GlyphAI, los mensajes que nos has mandado con sus capturas, tus comentarios y amigos, las
-          personas que bloqueas, las denuncias que has enviado y el estado de la conexión con Simkl.
+          GlyphAI, los mensajes que nos has mandado con sus capturas, tus comentarios, tus
+          publicaciones y respuestas del foro, tus votos, tus amigos, las personas que bloqueas, las
+          denuncias que has enviado y el estado de la conexión con Simkl.
           No incluye las portadas ni la foto de perfil, las contraseñas y tokens, los registros
           técnicos, el gasto de la IA ni lo que solo está en tu navegador. Tampoco te dice quién te
           ha bloqueado o denunciado. Puedes pedirnos por correo lo que falte.

@@ -1,7 +1,7 @@
 # Versión 1.2 — Listas, comunidad y cuenta
 
 Definido con Mario el 01/01/2027. Base revisada: `main` en `a2dce93`.
-Estado: 1.2.1, 1.2.2 y 1.2.3 en producción y 1.2.4 en desarrollo. Maquetas aprobadas: ver el final.
+Estado: 1.2.1, 1.2.2, 1.2.3 y 1.2.4 en producción desde el 02/01/2027, y 1.2.5 en desarrollo. Maquetas aprobadas: ver el final.
 El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 Maqueta navegable: `docs/maquetas/1.2/glyphlog-1.2.html`, solo en `~/glyphlog-prod` de `pod02`. Git ignora esa carpeta porque lleva portadas reales y el repositorio es público.
@@ -68,7 +68,7 @@ Hecho cuando: una cuenta de prueba recupera el acceso desde Gmail y desde Outloo
 
 ## Hito 1.2.4: comentarios y amigos
 
-En desarrollo. Mario aprobó la maqueta v4 el 02/01/2027, con dos cambios respecto a la anterior: los spoilers se tapan por trozos y se quita «Me ha servido».
+En producción desde el 02/01/2027 (PR 115). Mario aprobó la maqueta v4 el 02/01/2027, con dos cambios respecto a la anterior: los spoilers se tapan por trozos y se quita «Me ha servido».
 
 - **Comentarios** en una pestaña de la ficha: uno por persona y obra, con «Recomendada» o «No recomendada», como en Steam. Al publicar se guarda cuánto llevaba quien comenta; el progreso de hoy no se enseña. Los ve cualquiera con cuenta que tenga esa obra en su colección.
 - **Spoilers por trozos:** lo que destripa la historia va dentro del texto, entre barras dobles, `||así||`, y la web lo tapa hasta que se pulsa. Se tapa el trozo, no el comentario entero. Lo pidió Mario el 02/01/2027, en lugar de la casilla de la maqueta.
@@ -87,13 +87,18 @@ Hecho cuando: con dos cuentas se comprueba el mínimo de cada tipo, que una pers
 
 ## Hito 1.2.5: foro
 
-- «Comunidad» en el menú: publicaciones por secciones, con votos positivos, respuestas en un nivel y una obra enlazada si se quiere.
-- Orden por populares o recientes. Se puede borrar lo propio.
-- Misma moderación que los comentarios. Las condiciones de uso añaden normas de la comunidad.
+En desarrollo. Mario aprobó la maqueta v7 el 02/01/2027, con el diseño «Portadas».
+
+La [spec del foro](../specs/SPEC-foro.md) fija el alcance completo y no se repite aquí: secciones,
+votos positivos, respuestas de un solo nivel, obra enlazada, spoilers, límites por hora y cuenta,
+moderación compartida con los comentarios y las normas en las condiciones de uso. Ahí están también
+los criterios de aceptación y el contrato de la API. Las decisiones, con sus motivos, en la
+[ADR-049](../../memory-bank/decisions.md#adr-049).
+
+«Comunidad» entra en el menú lateral y en la barra inferior. Las condiciones de uso y la política de
+privacidad describen ya el foro.
 
 Queda fuera: mensajes privados, votos negativos, imágenes, grupos y notificaciones fuera de la web.
-
-Hecho cuando: dos cuentas publican, responden, votan, denuncian y borran en ordenador y móvil, y el límite de publicaciones frena una ráfaga.
 
 ## Orden
 
@@ -111,5 +116,7 @@ De 1.2.1 a 1.2.5, seguidos. La cuenta va antes que la comunidad porque abrir tex
 Mario aprobó el 01/01/2027, en la maqueta v2, las pantallas de 1.2.1, 1.2.2 y 1.2.3.
 
 Mario aprobó el 02/01/2027, en la maqueta v4, las pantallas de 1.2.4: comentarios con spoilers por trozos, amigos, perfil con sus tres pestañas y moderación.
+
+Mario aprobó el 02/01/2027, en la maqueta v7, las pantallas de 1.2.5: el foro con el diseño «Portadas», sus seis secciones, la publicación, sus respuestas y las normas de la comunidad.
 
 Faltan por aprobar las de confirmar el correo y las del captcha al recuperar la cuenta y al entrar.
