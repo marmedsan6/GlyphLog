@@ -79,6 +79,7 @@ pub(crate) async fn password_hash(
 }
 
 /// `current` es el hash ya comprobado: si otra petición lo cambió antes, no se toca nada.
+/// El código de recuperación ya no se usa, pero volvería a valer con la versión anterior.
 pub(crate) async fn replace_password(
     db: &mut PgConnection,
     user: Uuid,
@@ -86,7 +87,7 @@ pub(crate) async fn replace_password(
     password: &str,
 ) -> Result<bool, sqlx::Error> {
     let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, updated_at = now()
+        "UPDATE users SET hashed_password = $3, recovery_code_hash = NULL, updated_at = now()
          WHERE id = $1 AND hashed_password = $2",
     )
     .bind(user)

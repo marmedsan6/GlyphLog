@@ -116,7 +116,7 @@ pub(crate) async fn reset(
     password: &str,
 ) -> Result<String, ApiError> {
     let email = sqlx::query_scalar(
-        "UPDATE users SET hashed_password=$2,provider_id=NULL,updated_at=now()
+        "UPDATE users SET hashed_password=$2,recovery_code_hash=NULL,provider_id=NULL,updated_at=now()
       WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local' RETURNING email",
     )
     .bind(user)

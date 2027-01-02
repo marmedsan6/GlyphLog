@@ -351,6 +351,13 @@ async fn register(
         .check(rate_limit::Route::Register, client_host(peer, client))?;
     let user = state.account.register(&state.pool, credentials).await?;
     let (cookies, session) = open_session(&state, &user, &headers).await?;
+    // Un correo mal escrito conviene descubrirlo pronto: es la única forma de recuperar la
+    // cuenta. Si no se puede mandar, la cuenta ya está creada y se pide desde el perfil.
+    if let Some(mail) = state.account.mailer.clone()
+        && mail.issue(&state.pool, user.id, "confirm").await.is_err()
+    {
+        eprintln!("No se pudo preparar el correo de confirmación de una cuenta nueva");
+    }
     let response = state.account.register_response(user, session)?;
     Ok((StatusCode::CREATED, cookies, Json(response)))
 }

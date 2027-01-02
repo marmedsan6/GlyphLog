@@ -327,7 +327,7 @@ for (const [metodo, ruta, bytes, admite] of grandes) {
 
 // Sin sesión: las rutas pequeñas interpretan como mucho 128 KiB; las grandes, nada.
 const pequeno = crudo(denso(128 * KIB))
-const anonimas = ['auth/register', 'auth/login', 'auth/google', 'auth/recover', 'devices/activate']
+const anonimas = ['auth/register', 'auth/login', 'auth/google', 'auth/recover/request', 'auth/recover/link', 'devices/activate']
 await caso('rutas anónimas de cuenta, 128 KiB densos, 50 a la vez cada una', [
   ...anonimas.map((ruta) => grupo(50, 'POST', `/api/v1/${ruta}`, pequeno, [413])),
 ])

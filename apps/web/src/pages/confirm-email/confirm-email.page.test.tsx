@@ -1,9 +1,9 @@
 import { StrictMode } from 'react'
 import { AxiosError, type AxiosResponse } from 'axios'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom'
 import { confirmEmail } from '@/services/account.service'
 import { ConfirmEmailPage } from './confirm-email.page'
 
@@ -40,6 +40,22 @@ describe('ConfirmEmailPage', () => {
     expect(await screen.findByText('Ahora no se puede')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }))
     expect(await screen.findByText('Enlace caducado')).toBeInTheDocument()
+  })
+
+  it('atiende otro enlace que llega con la página ya abierta', async () => {
+    vi.mocked(confirmEmail)
+      .mockRejectedValueOnce(refused(400, { code: 'link_invalid' }))
+      .mockResolvedValueOnce()
+    const router = createMemoryRouter([{ path: '/confirm-email', element: <ConfirmEmailPage /> }], {
+      initialEntries: ['/confirm-email#token=viejo'],
+    })
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('Enlace caducado')).toBeInTheDocument()
+
+    await act(() => router.navigate('/confirm-email#token=nuevo'))
+    expect(await screen.findByText('Correo confirmado')).toBeInTheDocument()
+    expect(vi.mocked(confirmEmail).mock.calls).toEqual([['viejo'], ['nuevo']])
+    expect(router.state.location.hash).toBe('')
   })
 
   it('sin token no llama a la API', () => {

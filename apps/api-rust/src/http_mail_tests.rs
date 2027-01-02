@@ -76,6 +76,7 @@ async fn correo_enlaces_de_un_uso_y_topes() {
     })
     .await;
     let (email, browser) = api.sign_up().await;
+    read_link(&mut rx, "confirm-email").await;
     let ask = |address: &str| api.post(ASK, "", json!({"email":address}));
     let absent = ask("nobody@example.com").await;
     assert_eq!(absent, (StatusCode::ACCEPTED, Value::Null));
@@ -128,12 +129,16 @@ async fn correo_confirmacion_concurrente_y_cuota_global() {
     })
     .await;
     let (_, browser) = api.sign_up().await;
+    // El primero llega solo al registrarse; al pedir otro deja de valer.
+    let first = read_link(&mut rx, "confirm-email").await;
     assert_eq!(api.get(ME, &browser.token).await.1["email_verified"], false);
     assert_eq!(
         api.post(SEND, &browser.token, json!({})).await.0,
         StatusCode::ACCEPTED
     );
     let token = read_link(&mut rx, "confirm-email").await;
+    let replaced = api.post(VERIFY, "", json!({"token": first})).await;
+    assert_eq!(replaced.1["code"], "link_invalid");
     let confirm = || api.post(VERIFY, "", json!({"token":token}));
     let (a, b) = tokio::join!(confirm(), confirm());
     let (ok, bad) = if a.0 == StatusCode::NO_CONTENT {
@@ -171,6 +176,35 @@ async fn correo_confirmacion_concurrente_y_cuota_global() {
         crate::mail_repository::reserve(&pool, user, "confirm", &[1; 32]).await,
         Err(crate::error::ApiError::RateLimited(_))
     ));
+
+    // Cada tope por separado: cuántos correos hay ya, de quién, y si cabe otro.
+    for (purpose, whose, sent, fits) in [
+        ("recover", None, 399, true),
+        ("recover", None, 400, false),
+        ("confirm", Some(user), 4, true),
+        ("confirm", Some(user), 5, false),
+        ("recover", Some(user), 9, true),
+        ("recover", Some(user), 10, false),
+    ] {
+        sqlx::query("TRUNCATE pg_temp.account_mail_sends")
+            .execute(&pool)
+            .await
+            .unwrap();
+        // De hace dos horas: el tope por hora no interviene.
+        sqlx::query(
+            "INSERT INTO account_mail_sends(user_id, purpose, sent_at)
+             SELECT $1, $2, now() - interval '2 hours' FROM generate_series(1, $3)",
+        )
+        .bind(whose)
+        .bind(purpose)
+        .bind(sent)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let hash = Uuid::new_v4();
+        let sent_one = crate::mail_repository::reserve(&pool, user, purpose, hash.as_bytes());
+        assert_eq!(sent_one.await.is_ok(), fits, "{purpose}: {sent}");
+    }
 }
 
 #[tokio::test]
@@ -211,7 +245,7 @@ async fn captcha_al_tercer_fallo_y_reinicio() {
             Json(json!({"success":true,"hostname":"glyphlog.qzz.io","action":action}))
         }),
     );
-    let (mailer, _rx) = smtp().await;
+    let (mailer, mut rx) = smtp().await;
     let api = Api::with(AccountConfig {
         mailer: Some(mailer),
         turnstile_url: serve(fake).await,
@@ -235,6 +269,20 @@ async fn captcha_al_tercer_fallo_y_reinicio() {
             assert_eq!(login(pwd, token).await.1["code"], "captcha_required");
         }
         if address == email {
+            // Recuperar la cuenta también pone a cero los fallos.
+            api.post(
+                ASK,
+                "",
+                json!({"email": address, "captcha_token": "recover"}),
+            )
+            .await;
+            let token = read_link(&mut rx, "recover").await;
+            let reset = json!({"token": token, "new_password": PASSWORD});
+            assert_eq!(api.post(RESET, "", reset).await.0, StatusCode::NO_CONTENT);
+            assert_eq!(login(PASSWORD, "").await.0, StatusCode::OK);
+            for _ in 0..3 {
+                login("bad", "").await;
+            }
             assert_eq!(login(PASSWORD, "login").await.0, StatusCode::OK);
             assert_eq!(login(PASSWORD, "").await.0, StatusCode::OK);
         }
@@ -264,6 +312,7 @@ async fn correo_limite_ip_y_cuentas_sin_password() {
     sqlx::query("INSERT INTO users (id,email,provider,provider_id,email_verified) VALUES ($1,$2,'google',$3,true)")
       .bind(Uuid::new_v4()).bind(&email).bind(Uuid::new_v4().to_string()).execute(&api.db).await.unwrap();
     let (local, _) = api.sign_up().await;
+    read_link(&mut rx, "confirm-email").await;
     let ask = |address: &str| api.post(ASK, "", json!({"email":address}));
     assert_eq!(ask(&email).await, ask(&local).await);
     assert_eq!(ask(&email).await.0, StatusCode::TOO_MANY_REQUESTS);
@@ -285,6 +334,7 @@ async fn recuperar_por_enlace_limpia_el_acceso_y_no_mezcla_tipos() {
     })
     .await;
     let (email, browser) = api.sign_up().await;
+    read_link(&mut rx, "confirm-email").await;
     sqlx::query("UPDATE users SET provider_id = $2 WHERE email = $1")
         .bind(&email)
         .bind(Uuid::new_v4().to_string())
@@ -341,6 +391,7 @@ async fn recuperar_la_cuenta_no_deja_colarse_a_nadie_a_la_vez() {
     .await;
     for _ in 0..5 {
         let (email, browser) = api.sign_up().await;
+        read_link(&mut rx, "confirm-email").await;
         let (_, device) = api
             .companion(&Session {
                 id: Uuid::nil(),
@@ -375,4 +426,18 @@ async fn recuperar_la_cuenta_no_deja_colarse_a_nadie_a_la_vez() {
         let entries = api.get("/api/v1/entries/", &device).await.0;
         assert_eq!(entries, StatusCode::UNAUTHORIZED);
     }
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL"]
+async fn la_cuenta_se_crea_aunque_falle_el_correo() {
+    // Nadie escucha en ese puerto.
+    let api = Api::with(AccountConfig {
+        mailer: Some(crate::Mailer::fake(1)),
+        ..unlimited()
+    })
+    .await;
+    let (email, browser) = api.sign_up().await;
+    assert_eq!(api.alive(&browser).await, (true, true));
+    assert_eq!(api.login_status(&email, PASSWORD).await, StatusCode::OK);
 }

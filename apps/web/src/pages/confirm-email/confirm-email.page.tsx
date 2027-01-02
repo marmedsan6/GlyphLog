@@ -14,15 +14,15 @@ type State = { step: 'checking' | 'done' | 'expired' } | { step: 'failed'; messa
 export function ConfirmEmailPage() {
   const { hash } = useLocation()
   const navigate = useNavigate()
-  const [token] = useState(() => readLinkToken(hash))
+  const [token, setToken] = useState(() => readLinkToken(hash))
   const [state, setState] = useState<State>({ step: token ? 'checking' : 'expired' })
   // El enlace vale una vez: con dos envíos, el segundo diría que ha caducado.
-  const sent = useRef(false)
+  const sent = useRef('')
 
-  async function confirm() {
+  async function confirm(link: string) {
     setState({ step: 'checking' })
     try {
-      await confirmEmail(token)
+      await confirmEmail(link)
       setState({ step: 'done' })
       void queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] })
     } catch (err) {
@@ -31,14 +31,16 @@ export function ConfirmEmailPage() {
     }
   }
 
+  // También puede llegar otro enlace con esta página ya abierta.
   useEffect(() => {
-    if (!token || sent.current) return
-    sent.current = true
+    const received = readLinkToken(hash)
+    if (!received) return
     navigate('/confirm-email', { replace: true })
-    void confirm()
-    // Solo al abrir el enlace.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+    if (sent.current === received) return
+    sent.current = received
+    setToken(received)
+    void confirm(received)
+  }, [hash, navigate])
 
   if (state.step === 'checking') {
     return (
@@ -67,7 +69,7 @@ export function ConfirmEmailPage() {
         <p role="alert" className="mb-5 text-sm leading-relaxed">
           {state.message}
         </p>
-        <Button type="button" className="h-11 w-full" onClick={() => void confirm()}>
+        <Button type="button" className="h-11 w-full" onClick={() => void confirm(token)}>
           Reintentar
         </Button>
       </AuthShell>

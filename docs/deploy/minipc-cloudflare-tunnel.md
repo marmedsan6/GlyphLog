@@ -219,11 +219,12 @@ vacío se usa `glyphlog.qzz.io`. Autoriza ese dominio también en el widget de C
 - Sin claves, el registro queda sin captcha. La API avisa al arrancar siempre que falta el secreto.
 
 Usa las acciones `register`, `recover` y `login`. El acceso solo pide la prueba tras tres fallos
-en quince minutos. La recuperación por código queda disponible sin Turnstile.
+en quince minutos.
 
 ## 9. Correo de cuenta
 
 El servicio API recibe las variables mediante `env_file`. Configura juntas las seis en `.env.production`.
+Sin ellas nadie puede recuperar su cuenta: el enlace por correo es la única vía.
 Recrea la API tras cambiarlas. Ninguna se incorpora a la web.
 
 | Variable | Configuración |

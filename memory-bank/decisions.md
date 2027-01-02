@@ -2155,6 +2155,9 @@ cuentas no pueden dejar sin enlaces a quien ha perdido el acceso. Por cuenta y t
 5 confirmaciones y 10 recuperaciones al día. Un fallo de envío consume cuota. Recuperar la cuenta quita
 además los frenos del acceso: los fallos eran con la contraseña anterior.
 
+El enlace para confirmar sale solo al registrarse con contraseña, y se puede pedir otro desde el perfil.
+Así un correo mal escrito se descubre pronto. Si el envío falla, la cuenta se crea igual.
+
 **Sin código de recuperación (02/01/2027).** Con el correo funcionando, Mario retiró el código de la
 ADR-034: era una pantalla más al registrarse y otra cosa que guardar. A cambio, quien pierda su correo o
 lo escribiera mal al registrarse no puede recuperar la cuenta solo, y todos dependemos de que Gmail envíe.
