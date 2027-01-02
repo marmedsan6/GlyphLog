@@ -39,6 +39,8 @@ pub(crate) struct ProfileResponse {
     hidden_types: Vec<EntryType>,
     /// Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí.
     is_admin: bool,
+    activity_visibility: crate::community::ActivityVisibility,
+    suspended: bool,
 }
 
 impl ProfileResponse {
@@ -64,6 +66,7 @@ pub(crate) struct Changes {
     /// La lista entera de tipos apagados. Tiene que quedar al menos uno encendido.
     #[schema(max_items = 4)]
     hidden_types: Option<Vec<EntryType>>,
+    activity_visibility: Option<crate::community::ActivityVisibility>,
 }
 
 impl Changes {
@@ -102,6 +105,7 @@ impl Changes {
                 username,
                 bio,
                 hidden_types,
+                activity_visibility: None,
             }),
             (username, bio, hidden_types) => Err(ApiError::Invalid(
                 [username.err(), bio.err(), hidden_types.err()]
@@ -171,6 +175,8 @@ impl Profile {
             email_verified: self.email_verified,
             hidden_types: self.hidden_types,
             is_admin: false,
+            activity_visibility: crate::community::ActivityVisibility::Friends,
+            suspended: false,
         }
     }
 }

@@ -100,6 +100,7 @@ struct AppState {
     import_file_limit: Arc<rate_limit::RateLimiter>,
     /// Por usuario y tipo: decodificar y guardar imágenes cuesta memoria y disco.
     upload_limit: Arc<rate_limit::RateLimiter>,
+    community_limit: Arc<rate_limit::RateLimiter>,
     pool: PgPool,
     jwt: JwtVerifier,
     account: Arc<AccountService>,
@@ -171,6 +172,7 @@ fn router_with_discover(
             // La web envía la lista en tandas de 500: con diez cabe una colección entera.
             import_limit: Arc::new(rate_limit::RateLimiter::new("10/minute", "10/minute")),
             upload_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
+            community_limit: Arc::new(rate_limit::RateLimiter::new("20/hour", "20/hour")),
             pool,
             jwt,
             account: Arc::new(account),
@@ -261,6 +263,16 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(get_list, update_list, delete_list))
         .routes(routes!(add_to_list, remove_from_list))
         .routes(routes!(entry_lists))
+        .routes(routes!(comments))
+        .routes(routes!(write_comment, delete_comment))
+        .routes(routes!(report_comment))
+        .routes(routes!(friends))
+        .routes(routes!(request_friend))
+        .routes(routes!(accept_friend, remove_friend))
+        .routes(routes!(block_user, unblock_user))
+        .routes(routes!(public_profile))
+        .routes(routes!(resolve_report))
+        .routes(routes!(unsuspend_user))
         .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::max(MAX_PROFILE_BODY)))
         .routes(routes!(delete_account))
         .routes(routes!(export_account))
@@ -3174,3 +3186,353 @@ mod home_tests;
 #[cfg(test)]
 #[path = "http_api_tests.rs"]
 mod api_tests;
+
+use crate::community::{
+    Comment, CommentPage, CommentReport, CommentWrite, FriendRequest, FriendRequestResult,
+    FriendsOverview, PublicProfile, ReportResolution,
+};
+
+fn community_input<T: serde::de::DeserializeOwned>(
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<T, ApiError> {
+    serde_json::from_value(parse_json(headers, body)?)
+        .map_err(|_| ApiError::Invalid("Revisa los datos enviados.".into()))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/entries/{entry_id}/comments", tag = "comments",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path), ("page" = Option<i64>, Query, nullable=false, minimum=1, description="Por defecto, 1"), ("limit" = Option<i64>, Query, nullable=false, minimum=1, maximum=100, description="Por defecto, 20")),
+    responses(
+        (status = 200, description = "OK", body = CommentPage),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn comments(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+    let params = query_params(uri.query())?;
+    let page = query_integer(&params, "page", 1).map_err(ApiError::Invalid)?;
+    let limit = query_integer(&params, "limit", 20).map_err(ApiError::Invalid)?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/entries/{entry_id}/comment", tag = "comments",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path)),
+    request_body = CommentWrite,
+    responses(
+        (status = 200, description = "OK", body = Comment),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn write_comment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .community_limit
+        .check_user(rate_limit::Route::Comment, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: CommentWrite = community_input(&headers, &body.body)?;
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/entries/{entry_id}/comment", tag = "comments",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn delete_comment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/comments/{comment_id}/report", tag = "comments",
+    security(("bearer" = [])),
+    params(("comment_id" = Uuid, Path)),
+    request_body = CommentReport,
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn report_comment(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .community_limit
+        .check_user(rate_limit::Route::Report, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: CommentReport = community_input(&headers, &body.body)?;
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/friends", tag = "friends",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = FriendsOverview),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn friends(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/friends/requests", tag = "friends",
+    security(("bearer" = [])),
+    request_body = FriendRequest,
+    responses(
+        (status = 200, description = "OK", body = FriendRequestResult),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 409, description = "La relación ya existe", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn request_friend(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Admitted<Bytes>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .community_limit
+        .check_user(rate_limit::Route::FriendRequest, user)?;
+
+    let input: FriendRequest = community_input(&headers, &body.body)?;
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/friends/{username}", tag = "friends",
+    security(("bearer" = [])),
+    params(("username" = String, Path)),
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn accept_friend(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/friends/{username}", tag = "friends",
+    security(("bearer" = [])),
+    params(("username" = String, Path)),
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn remove_friend(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/blocks/{username}", tag = "blocks",
+    security(("bearer" = [])),
+    params(("username" = String, Path)),
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn block_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/blocks/{username}", tag = "blocks",
+    security(("bearer" = [])),
+    params(("username" = String, Path)),
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn unblock_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/users/{username}", tag = "users",
+    security(("bearer" = [])),
+    params(("username" = String, Path)),
+    responses(
+        (status = 200, description = "OK", body = PublicProfile),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn public_profile(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(username): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/inbox/reports/{report_id}/resolve", tag = "feedback",
+    security(("bearer" = [])),
+    params(("report_id" = Uuid, Path)),
+    request_body = ReportResolution,
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn resolve_report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<StatusCode, ApiError> {
+    let user = state
+        .account
+        .admin
+        .authenticate(
+            &mut *state.pool.acquire().await?,
+            &state.jwt,
+            bearer_token(&headers)?,
+        )
+        .await?;
+
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: ReportResolution = community_input(&headers, &body.body)?;
+    Err(ApiError::Internal)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/inbox/suspended/{user_id}", tag = "feedback",
+    security(("bearer" = [])),
+    params(("user_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn unsuspend_user(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = state
+        .account
+        .admin
+        .authenticate(
+            &mut *state.pool.acquire().await?,
+            &state.jwt,
+            bearer_token(&headers)?,
+        )
+        .await?;
+
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    Err(ApiError::Internal)
+}

@@ -30,6 +30,9 @@ pub(crate) enum Route {
     CoverUpload,
     Enrichment,
     Feedback,
+    Comment,
+    Report,
+    FriendRequest,
 }
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -102,6 +105,9 @@ impl RateLimiter {
             | Route::AvatarUpload
             | Route::CoverUpload
             | Route::Enrichment
+            | Route::Comment
+            | Route::Report
+            | Route::FriendRequest
             | Route::Feedback => &self.register,
             Route::Login
             | Route::Mail

@@ -18,6 +18,7 @@ mod chat_bedrock;
 mod collection;
 mod collection_service;
 mod collection_turn;
+mod community;
 mod conversation_repository;
 mod conversation_service;
 mod cover;
