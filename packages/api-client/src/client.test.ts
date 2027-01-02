@@ -242,3 +242,13 @@ describe("GlyphLogClient", () => {
     expect(urls).toHaveLength(3);
   });
 });
+
+it("explica cómo superar el captcha a la CLI y a MCP", async () => {
+  const fetchImpl = fakeFetch(() => ({
+    status: 400,
+    body: { code: "captcha_required", detail: "Captcha" },
+  }));
+  await expect(client(fetchImpl).login("a@b.co", "fixture")).rejects.toMatchObject({
+    detail: "Espera 15 minutos o inicia sesión antes desde la web de GlyphLog.",
+  });
+});
