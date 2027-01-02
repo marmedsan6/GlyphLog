@@ -2269,15 +2269,15 @@ y habría que buscar la obra aparte) y dos filas por amistad (se pueden contrade
 
 **Problema.** Los comentarios de la ADR-048 viven dentro de la ficha de una obra: sirven para recomendar
 algo que ya tienes, no para preguntar por una serie que no conoces ni para hablar de GlyphLog. El foro
-abre eso en una sección «Comunidad», con la misma moderación, los mismos bloqueos y el mismo mínimo para
-participar.
+abre eso en una sección «Comunidad», con la misma moderación, los mismos bloqueos y los mismos requisitos
+para participar: correo confirmado, nombre de usuario y no estar suspendido. No hay mínimo de progreso.
 
 **Decisión.**
 
 - **Diseño «Portadas»**, elegido entre tres (tabla, portadas y dos paneles). Cada publicación ocupa una
   tarjeta con su portada, su título, sus votos y su última respuesta. Con pocas publicaciones llena la
-  página, y enseñar portadas es lo propio de GlyphLog. La tabla queda apretada y los dos paneles parten
-  la pantalla sin nada que poner en el lado derecho. Lo aprobó Mario el 02/01/2027, en la maqueta v7.
+  página, y enseñar portadas es lo propio de GlyphLog. Con seis cuentas, la tabla se vería vacía, y los
+  dos paneles cuestan más y en el móvil se quedan en una lista normal. Lo aprobó Mario el 02/01/2027, en la maqueta v7.
 - **Se puede editar lo propio.** Sin editar, una errata solo se arregla borrando, y borrar la publicación
   se llevaría por delante las respuestas de los demás. Se guarda `edited_at` y la web avisa de que el
   texto está editado.
@@ -2307,7 +2307,7 @@ buscador: con seis secciones y dos órdenes, encontrar algo viejo depende de hoj
 memoria, así que reiniciar la API los devuelve a cero.
 
 **Alternativas.** Una tabla densa (no llena la página con pocas publicaciones y no enseña portadas), dos
-paneles (la mitad derecha se queda vacía), borrar en vez de editar (se llevarían por delante respuestas
+paneles (en el móvil no aportan nada), borrar en vez de editar (se llevarían por delante respuestas
 ajenas), referenciar la entrada en vez de copiar la obra (la publicación se quedaría sin obra al
 borrarla), guardar cualquier portada (una subida deja de existir y queda una imagen rota), más columnas
 en `comment_reports` (la API anterior no sabría leer las filas sin obra), mandar el texto entero y tapar

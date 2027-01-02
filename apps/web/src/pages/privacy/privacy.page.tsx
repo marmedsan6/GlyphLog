@@ -18,8 +18,8 @@ export function PrivacyPage() {
 
       <LegalSection title="Quién es responsable">
         <p>
-          La persona que mantiene GlyphLog, un proyecto personal. Para cualquier pregunta o
-          para ejercer tus derechos, escribe a <LegalContact />.
+          La persona que mantiene GlyphLog, un proyecto personal. Para cualquier pregunta o para
+          ejercer tus derechos, escribe a <LegalContact />.
         </p>
       </LegalSection>
 
@@ -27,8 +27,8 @@ export function PrivacyPage() {
         <ul>
           <li>
             <strong>Cuenta:</strong> tu correo y las fechas de alta y de cambios. La contraseña se
-            guarda como hash, no en claro. Si entras con Google, guardamos
-            tu correo y el identificador de tu cuenta de Google, no tu nombre ni tu foto.
+            guarda como hash, no en claro. Si entras con Google, guardamos tu correo y el
+            identificador de tu cuenta de Google, no tu nombre ni tu foto.
           </li>
           <li>
             <strong>Perfil:</strong> el nombre de usuario, la biografía y la foto, si los añades, y
@@ -41,16 +41,17 @@ export function PrivacyPage() {
           <li>
             <strong>Comunidad:</strong> tus comentarios, con lo que llevabas de cada obra al
             escribirlos; tus publicaciones del foro y sus respuestas, con el título, el texto y la
-            obra que enlazan; tus votos; tus amigos y las solicitudes; las personas que bloqueas; las
-            denuncias que envías, con una copia del texto denunciado, y si la cuenta está suspendida.
+            obra que enlazan; tus votos; tus amigos y las solicitudes; las personas que bloqueas;
+            las denuncias que envías, con una copia del texto denunciado, y si la cuenta está
+            suspendida.
           </li>
           <li>
             <strong>GlyphAI:</strong> tus conversaciones, qué función usas y cuándo, y el gasto de
             cada llamada al modelo.
           </li>
           <li>
-            <strong>Mensajes que nos mandas desde «¿Echas algo en falta?»:</strong> el texto y si nos
-            dejas escribirte. Si avisas de un fallo, también la página en la que estabas, el
+            <strong>Mensajes que nos mandas desde «¿Echas algo en falta?»:</strong> el texto y si
+            nos dejas escribirte. Si avisas de un fallo, también la página en la que estabas, el
             navegador, la versión de la web y la captura, si la añades. Solo los lee quien mantiene
             GlyphLog.
           </li>
@@ -59,8 +60,8 @@ export function PrivacyPage() {
             y el nombre de cada dispositivo o asistente. De sus tokens solo se guarda el hash.
           </li>
           <li>
-            <strong>Simkl, si lo conectas:</strong> los permisos de acceso, cifrados, tus ajustes y el
-            estado de la sincronización.
+            <strong>Simkl, si lo conectas:</strong> los permisos de acceso, cifrados, tus ajustes y
+            el estado de la sincronización.
           </li>
           <li>
             <strong>Registros técnicos:</strong> la dirección IP, la fecha, la ruta visitada, la
@@ -90,8 +91,8 @@ export function PrivacyPage() {
         </p>
         <p>
           Las fotos de perfil y las portadas que subes se pueden ver sin iniciar sesión si alguien
-          tiene su dirección. Las capturas de un fallo, no. Al guardar cualquiera de ellas se eliminan
-          sus metadatos, como la ubicación de la foto.
+          tiene su dirección. Las capturas de un fallo, no. Al guardar cualquiera de ellas se
+          eliminan sus metadatos, como la ubicación de la foto.
         </p>
       </LegalSection>
 
@@ -99,8 +100,8 @@ export function PrivacyPage() {
         <ul>
           <li>
             <strong>Darte el servicio:</strong> la cuenta, la biblioteca y las funciones que tú
-            decides usar, como GlyphAI, Simkl, la extensión o los asistentes. La base es la ejecución
-            de las condiciones de uso que aceptas (artículo 6.1.b del RGPD).
+            decides usar, como GlyphAI, Simkl, la extensión o los asistentes. La base es la
+            ejecución de las condiciones de uso que aceptas (artículo 6.1.b del RGPD).
           </li>
           <li>
             <strong>Proteger y mantener GlyphLog:</strong> registros técnicos, límites de intentos,
@@ -127,9 +128,9 @@ export function PrivacyPage() {
             red, incluida tu dirección IP.
           </li>
           <li>
-            <strong>Cloudflare Turnstile:</strong> al registrarte con contraseña, al pedir un
-            enlace para recuperar la cuenta y al entrar tras varios fallos, analiza tu IP y señales
-            del navegador para distinguir a las personas de los bots.
+            <strong>Cloudflare Turnstile:</strong> al registrarte con contraseña, al pedir un enlace
+            para recuperar la cuenta y al entrar tras varios fallos, analiza tu IP y señales del
+            navegador para distinguir a las personas de los bots.
           </li>
           <li>
             <strong>Gmail (Google):</strong> envía los correos para recuperar la cuenta y confirmar
@@ -144,12 +145,12 @@ export function PrivacyPage() {
             regiones de Estados Unidos. Solo recibe datos cuando usas una de estas funciones:
             <ul>
               <li>
-                Chat: la conversación y hasta 200 obras de tu biblioteca, con estado, nota, progreso,
-                géneros y apuntes. El asistente puede consultar más obras si hace falta.
+                Chat: la conversación y hasta 200 obras de tu biblioteca, con estado, nota,
+                progreso, géneros y apuntes. El asistente puede consultar más obras si hace falta.
               </li>
               <li>
-                Recomendaciones: hasta 30 de tus obras puntuadas, con su nota, estado y géneros, y un
-                resumen de tus gustos.
+                Recomendaciones: hasta 30 de tus obras puntuadas, con su nota, estado y géneros, y
+                un resumen de tus gustos.
               </li>
               <li>Importación: el texto de la lista que quieres importar.</li>
               <li>Descubrimiento YouTube: el texto de los vídeos de los canales que indicas.</li>
@@ -192,8 +193,8 @@ export function PrivacyPage() {
         </p>
         <h3>Imágenes que tu navegador pide a otros sitios</h3>
         <p>
-          Algunas imágenes vienen directamente de otros servidores, que reciben tu dirección IP y los
-          datos habituales del navegador:
+          Algunas imágenes vienen directamente de otros servidores, que reciben tu dirección IP y
+          los datos habituales del navegador:
         </p>
         <ul>
           <li>
@@ -201,9 +202,9 @@ export function PrivacyPage() {
             dirección externa guardada como portada.
           </li>
           <li>
-            El avatar que ves si no has subido una foto, que genera DiceBear. Recibe el identificador
-            interno de tu cuenta, un código que no contiene tu nombre ni tu correo. En los avatares
-            de otras personas recibe un código derivado del suyo.
+            El avatar que ves si no has subido una foto, que genera DiceBear. Recibe el
+            identificador interno de tu cuenta, un código que no contiene tu nombre ni tu correo. En
+            los avatares de otras personas recibe un código derivado del suyo.
           </li>
         </ul>
         <p>Las imágenes de Trakt las sirve GlyphLog, así que Trakt no recibe tu dirección IP.</p>
@@ -212,9 +213,9 @@ export function PrivacyPage() {
       <LegalSection title="Datos fuera del Espacio Económico Europeo">
         <p>
           GlyphAI se procesa en Estados Unidos, y Cloudflare y Google también pueden tratar datos
-          allí. Según sus condiciones, Amazon, Cloudflare y Google se apoyan en el Marco de Privacidad
-          de Datos UE-EE. UU. y en las cláusulas contractuales tipo de la Comisión Europea. Puedes
-          consultarlas en{' '}
+          allí. Según sus condiciones, Amazon, Cloudflare y Google se apoyan en el Marco de
+          Privacidad de Datos UE-EE. UU. y en las cláusulas contractuales tipo de la Comisión
+          Europea. Puedes consultarlas en{' '}
           <a className={LINK} href="https://aws.amazon.com/compliance/gdpr-center/">
             Amazon
           </a>
@@ -236,9 +237,9 @@ export function PrivacyPage() {
 
       <LegalSection title="Cookies y datos en tu navegador">
         <p>
-          GlyphLog usa una sola cookie propia, <code>glyphlog_refresh</code>, para mantener tu sesión
-          abierta. Dura 90 días desde el último uso. Es necesaria para la sesión, por eso no pedimos
-          consentimiento. Tu navegador guarda además:
+          GlyphLog usa una sola cookie propia, <code>glyphlog_refresh</code>, para mantener tu
+          sesión abierta. Dura 90 días desde el último uso. Es necesaria para la sesión, por eso no
+          pedimos consentimiento. Tu navegador guarda además:
         </p>
         <ul>
           <li>
@@ -247,8 +248,8 @@ export function PrivacyPage() {
           </li>
           <li>La página a la que volver después de iniciar sesión, solo durante esa visita.</li>
           <li>
-            Una copia de tu biblioteca, perfil y estadísticas para consultarlos sin conexión. Se borra
-            al cerrar sesión. Si caduca, a los 7 o 30 días según el dato, deja de usarse.
+            Una copia de tu biblioteca, perfil y estadísticas para consultarlos sin conexión. Se
+            borra al cerrar sesión. Si caduca, a los 7 o 30 días según el dato, deja de usarse.
           </li>
           <li>Los archivos de la aplicación, para que abra sin conexión. No llevan datos tuyos.</li>
           <li>
@@ -259,9 +260,7 @@ export function PrivacyPage() {
       </LegalSection>
 
       <LegalSection title="Extensión GlyphLog Companion" id="companion">
-        <p>
-          La extensión es opcional. No se usa el token de sesión (JWT) de la aplicación web.
-        </p>
+        <p>La extensión es opcional. No se usa el token de sesión (JWT) de la aplicación web.</p>
         <h3>Qué datos se tratan</h3>
         <ul>
           <li>
@@ -289,7 +288,8 @@ export function PrivacyPage() {
         <p>
           Companion habla con la API de GlyphLog y lee Crunchyroll, AnimeFLV y MangaDex solo para
           detectar el título y el episodio o capítulo que estás viendo. No solicita acceso a todas
-          las páginas. Las portadas que muestra pueden venir de los sitios externos indicados arriba.
+          las páginas. Las portadas que muestra pueden venir de los sitios externos indicados
+          arriba.
         </p>
       </LegalSection>
 
@@ -310,9 +310,10 @@ export function PrivacyPage() {
       <LegalSection title="Cuánto tiempo se conservan">
         <ul>
           <li>
-            <strong>Cuenta, perfil, biblioteca, conversaciones y dispositivos:</strong> hasta que los
-            borres o borres la cuenta. Los mensajes que nos mandas, hasta que la borres. Un dispositivo revocado deja de tener acceso, pero su registro
-            se conserva hasta que borras la cuenta.
+            <strong>Cuenta, perfil, biblioteca, conversaciones y dispositivos:</strong> hasta que
+            los borres o borres la cuenta. Los mensajes que nos mandas, hasta que la borres. Un
+            dispositivo revocado deja de tener acceso, pero su registro se conserva hasta que borras
+            la cuenta.
           </li>
           <li>
             <strong>Comentarios:</strong> hasta que los borres, borres de tu colección la obra de la
@@ -320,10 +321,11 @@ export function PrivacyPage() {
             que se borra la cuenta de quien lo escribió o la de quien lo denunció.
           </li>
           <li>
-            <strong>Publicaciones, respuestas y votos del foro:</strong> hasta que los borres o borres
-            la cuenta. Al borrar una publicación se van con ella sus respuestas y sus votos, y borrar
-            de tu colección la obra enlazada no toca la publicación. La copia de una publicación
-            denunciada se conserva aunque se borre la publicación.
+            <strong>Publicaciones, respuestas y votos del foro:</strong> hasta que los borres o
+            borres la cuenta. Al borrar una publicación se van con ella sus respuestas y sus votos,
+            y borrar de tu colección la obra enlazada no toca la publicación. La copia de una
+            publicación denunciada se conserva aunque se borre la publicación, y se borra con la
+            cuenta de quien la escribió o de quien la denunció.
           </li>
           <li>
             <strong>Sesiones:</strong> se eliminan 120 días después de caducar o cerrarse.
@@ -345,22 +347,20 @@ export function PrivacyPage() {
       </LegalSection>
 
       <LegalSection title="Descargar tus datos y borrar la cuenta">
-        <p>
-          En Perfil → Tus datos puedes hacer las dos cosas sin escribirnos.
-        </p>
+        <p>En Perfil → Tus datos puedes hacer las dos cosas sin escribirnos.</p>
         <p>
           <strong>Descargar mis datos</strong> te da un archivo JSON con tu cuenta y perfil, la
           biblioteca y su historial, las conversaciones, los dispositivos, las sesiones, el uso de
           GlyphAI, los mensajes que nos has mandado con sus capturas, tus comentarios, tus
           publicaciones y respuestas del foro, tus votos, tus amigos, las personas que bloqueas, las
-          denuncias que has enviado y el estado de la conexión con Simkl.
-          No incluye las portadas ni la foto de perfil, las contraseñas y tokens, los registros
-          técnicos, el gasto de la IA ni lo que solo está en tu navegador. Tampoco te dice quién te
-          ha bloqueado o denunciado. Puedes pedirnos por correo lo que falte.
+          denuncias que has enviado y el estado de la conexión con Simkl. No incluye las portadas ni
+          la foto de perfil, las contraseñas y tokens, los registros técnicos, el gasto de la IA ni
+          lo que solo está en tu navegador. Tampoco te dice quién te ha bloqueado o denunciado.
+          Puedes pedirnos por correo lo que falte.
         </p>
         <p>
-          <strong>Borrar mi cuenta</strong> elimina al momento todo lo anterior de la base de datos y
-          las imágenes que subiste, e intenta retirar el permiso de Simkl. No se puede deshacer.
+          <strong>Borrar mi cuenta</strong> elimina al momento todo lo anterior de la base de datos
+          y las imágenes que subiste, e intenta retirar el permiso de Simkl. No se puede deshacer.
           Quedan:
         </p>
         <ul>
