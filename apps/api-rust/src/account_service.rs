@@ -25,7 +25,9 @@ pub(crate) struct AccountService {
     algorithm: Algorithm,
     expiry_minutes: i64,
     google: GoogleVerifier,
-    turnstile: crate::turnstile::Turnstile,
+    pub(crate) turnstile: crate::turnstile::Turnstile,
+    failures: crate::rate_limit::CaptchaFailures,
+    pub(crate) mailer: Option<std::sync::Arc<crate::Mailer>>,
     pub(crate) limiter: RateLimiter,
     login_attempts: AccountLimiter,
     /// Quién puede abrir el buzón de mensajes.
@@ -76,6 +78,8 @@ impl AccountService {
             algorithm,
             expiry_minutes: config.access_token_expire_minutes,
             google: GoogleVerifier::new(config.google_client_id, config.google_jwks_url),
+            mailer: config.mailer,
+            failures: Default::default(),
             turnstile: crate::turnstile::Turnstile::new(
                 config.turnstile_secret,
                 config.turnstile_hostname,
@@ -91,9 +95,10 @@ impl AccountService {
         &self,
         pool: &PgPool,
         credentials: Credentials,
-        captcha: Option<&str>,
     ) -> Result<(Account, String), ApiError> {
-        self.turnstile.check(captcha).await?;
+        self.turnstile
+            .check(credentials.captcha_token.as_deref(), "register")
+            .await?;
         if auth_repository::account_by_email(pool, &credentials.email)
             .await?
             .is_some()
@@ -123,6 +128,15 @@ impl AccountService {
         credentials: Credentials,
     ) -> Result<Account, ApiError> {
         // Antes de mirar la base: el freno es el mismo exista o no el correo.
+        if self.turnstile.enabled() && self.failures.required(&credentials.email, false)? {
+            self.turnstile
+                .check(credentials.captcha_token.as_deref(), "login")
+                .await
+                .map_err(|e| match e {
+                    ApiError::BadRequest(_) => ApiError::CaptchaRequired,
+                    other => other,
+                })?;
+        }
         self.login_attempts.attempt(&credentials.email)?;
         let user = auth_repository::account_by_email(pool, &credentials.email).await?;
         let hash = user.as_ref().and_then(|user| user.hashed_password.clone());
@@ -130,9 +144,13 @@ impl AccountService {
         // Mismo trabajo de bcrypt para una cuenta inexistente o sin contraseña.
         let hash = hash.unwrap_or_else(|| DUMMY_HASH.to_owned());
         let verified = verify_password(credentials.password, hash).await?;
-        let user = user
-            .filter(|_| has_password && verified)
-            .ok_or(WRONG_CREDENTIALS)?;
+        let Some(user) = user.filter(|_| has_password && verified) else {
+            if self.turnstile.enabled() && self.failures.required(&credentials.email, true)? {
+                return Err(ApiError::CaptchaRequired);
+            }
+            return Err(WRONG_CREDENTIALS);
+        };
+        self.failures.reset(&credentials.email)?;
         self.login_attempts.succeeded(&credentials.email)?;
         Ok(user)
     }
@@ -199,7 +217,10 @@ impl AccountService {
         auth_repository::lock_user(&mut tx, session.user_id).await?;
         crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
         match auth_repository::link_google(&mut tx, session.user_id, &email, &identity.sub).await {
-            Ok(true) => tx.commit().await?,
+            Ok(true) => {
+                crate::mail_repository::invalidate(&mut tx, session.user_id, "confirm").await?;
+                tx.commit().await?;
+            }
             Ok(false) => {
                 return Err(ApiError::Conflict(
                     "El correo de Google debe coincidir con el de tu cuenta y no puedes sustituir una vinculación existente.",
@@ -315,6 +336,27 @@ fn google_email_conflict(user: &Account) -> ApiError {
     } else {
         ApiError::Conflict("Email ya vinculado a otra cuenta de Google")
     }
+}
+
+pub(crate) async fn unlink_google(
+    pool: &PgPool,
+    jwt: &crate::auth::JwtVerifier,
+    bearer: &str,
+) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await?;
+    let session = crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
+    if session.session_id.is_none() {
+        return Err(ApiError::Unauthorized("Inicia sesión de nuevo"));
+    }
+    auth_repository::lock_user(&mut tx, session.user_id).await?;
+    crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
+    if !auth_repository::unlink_google(&mut tx, session.user_id).await? {
+        return Err(ApiError::Conflict(
+            "No puedes desvincular Google porque tu cuenta no tiene contraseña.",
+        ));
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 #[cfg(test)]

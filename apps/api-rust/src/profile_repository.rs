@@ -15,6 +15,7 @@ pub(crate) struct Profile {
     pub(crate) has_password: bool,
     pub(crate) has_recovery_code: bool,
     pub(crate) google_linked: bool,
+    pub(crate) email_verified: bool,
     pub(crate) hidden_types: Vec<EntryType>,
 }
 
@@ -24,9 +25,9 @@ pub(crate) async fn find(
     lock: bool,
 ) -> Result<Option<Profile>, sqlx::Error> {
     let sql = if lock {
-        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types FROM users WHERE id = $1 FOR UPDATE"
+        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked, email_verified, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types FROM users WHERE id = $1 FOR UPDATE"
     } else {
-        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types FROM users WHERE id = $1"
+        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked, email_verified, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types FROM users WHERE id = $1"
     };
     sqlx::query_as(sql).bind(id).fetch_optional(db).await
 }
@@ -65,7 +66,7 @@ pub(crate) async fn update(
                           updated_at = now()
          WHERE id = $1 RETURNING id, email, username, avatar_filename, bio,
                    hashed_password IS NOT NULL AS has_password,
-                   provider_id IS NOT NULL AS google_linked, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types",
+                   provider_id IS NOT NULL AS google_linked, email_verified, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types",
     )
     .bind(id)
     .bind(username)
@@ -84,7 +85,7 @@ pub(crate) async fn update_avatar(
         "UPDATE users SET avatar_filename = $2, updated_at = now()
          WHERE id = $1 RETURNING id, email, username, avatar_filename, bio,
                    hashed_password IS NOT NULL AS has_password,
-                   provider_id IS NOT NULL AS google_linked, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types",
+                   provider_id IS NOT NULL AS google_linked, email_verified, recovery_code_hash IS NOT NULL AS has_recovery_code, hidden_types",
     )
     .bind(id)
     .bind(filename)

@@ -1,4 +1,4 @@
-//! Solo el servidor puede canjear la prueba de registro, una vez.
+//! Solo el servidor puede canjear la prueba de cada acción, una vez.
 use crate::error::ApiError;
 use serde::Deserialize;
 use std::time::Duration;
@@ -34,7 +34,10 @@ impl Turnstile {
         }
     }
 
-    pub(crate) async fn check(&self, token: Option<&str>) -> Result<(), ApiError> {
+    pub(crate) fn enabled(&self) -> bool {
+        !self.secret.is_empty()
+    }
+    pub(crate) async fn check(&self, token: Option<&str>, action: &str) -> Result<(), ApiError> {
         if self.secret.is_empty() {
             return Ok(());
         }
@@ -57,7 +60,7 @@ impl Turnstile {
         let expected = if self.secret == "1x0000000000000000000000000000000AA" {
             ("example.com", None)
         } else {
-            (self.hostname.as_str(), Some("register"))
+            (self.hostname.as_str(), Some(action))
         };
         if !check.success
             || (check.hostname.as_deref(), check.action.as_deref())

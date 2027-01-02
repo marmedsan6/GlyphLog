@@ -35,6 +35,7 @@ pub(crate) struct ProfileResponse {
     has_password: bool,
     has_recovery_code: bool,
     google_linked: bool,
+    email_verified: bool,
     /// Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias.
     hidden_types: Vec<EntryType>,
     /// Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí.
@@ -169,6 +170,7 @@ impl Profile {
             has_password: self.has_password,
             has_recovery_code: self.has_recovery_code,
             google_linked: self.google_linked,
+            email_verified: self.email_verified,
             hidden_types: self.hidden_types,
             is_admin: false,
         }

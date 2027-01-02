@@ -263,6 +263,8 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::PUT, "/api/v1/users/me/password", Web),
         route(Method::POST, "/api/v1/users/me/recovery-code", Web),
         route(Method::POST, "/api/v1/users/me/google", Web),
+        route(Method::DELETE, "/api/v1/users/me/google", Web),
+        route(Method::POST, "/api/v1/users/me/email/confirmation", Web),
         route(Method::GET, "/api/v1/auth/sessions", Web),
         route(
             Method::DELETE,

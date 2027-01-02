@@ -14,6 +14,7 @@ const INVALID_EMAIL: &str = "Value error, El formato del email no es válido";
 #[derive(utoipa::ToSchema)]
 #[schema(as = LoginRequest)]
 pub(crate) struct Credentials {
+    pub(crate) captcha_token: Option<String>,
     #[schema(format = Email)]
     pub(crate) email: String,
     pub(crate) password: String,
@@ -34,6 +35,10 @@ impl Credentials {
         Ok(Self {
             email,
             password: password.to_owned(),
+            captcha_token: value
+                .get("captcha_token")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
     }
 }
@@ -115,7 +120,7 @@ impl AccountDeletion {
     }
 }
 
-fn new_password(fields: &Map<String, Value>) -> Result<String, ApiError> {
+pub(crate) fn new_password(fields: &Map<String, Value>) -> Result<String, ApiError> {
     field(fields, "new_password")
         .and_then(|password| validate_password(password).map(|()| password.to_owned()))
         .map_err(|detail| ApiError::Invalid(detail.into()))

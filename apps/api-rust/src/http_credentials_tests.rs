@@ -316,6 +316,11 @@ async fn una_cuenta_de_google_no_tiene_contrasena_ni_codigo() {
     let token = created["access_token"].as_str().unwrap();
     let (_, profile) = api.get(ME, token).await;
     assert_eq!(profile["has_password"], false);
+    assert_eq!(profile["email_verified"], true);
+    assert_eq!(
+        api.delete("/api/v1/users/me/google", token).await.0,
+        StatusCode::CONFLICT
+    );
     assert_eq!(profile["has_recovery_code"], false);
 
     let body = json!({"current_password": "", "new_password": NEW_PASSWORD});
@@ -936,3 +941,6 @@ async fn registro_exige_una_prueba_valida_de_un_solo_uso() {
     assert_eq!(register(Some("ok")).await.0, StatusCode::CREATED);
     assert_eq!(register(Some("ok")).await.0, StatusCode::BAD_REQUEST);
 }
+
+#[path = "http_mail_tests.rs"]
+mod mail;

@@ -34,7 +34,7 @@ pub(crate) async fn export_header(
     sqlx::query_as(
         "SELECT to_json(now())::text AS exported_at,
             json_build_object(
-                'id', u.id, 'email', u.email, 'provider', u.provider, 'google_linked', u.provider_id IS NOT NULL, 'username', u.username,
+                'id', u.id, 'email', u.email, 'provider', u.provider, 'google_linked', u.provider_id IS NOT NULL, 'email_verified', u.email_verified, 'username', u.username,
                 'bio', u.bio, 'avatar_url', '/uploads/avatars/' || NULLIF(u.avatar_filename, ''),
                 'hidden_types', u.hidden_types, 'created_at', u.created_at)::text AS account,
             COALESCE((

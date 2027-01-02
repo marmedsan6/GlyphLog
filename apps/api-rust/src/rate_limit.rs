@@ -18,6 +18,8 @@ pub(crate) enum Route {
     Login,
     Google,
     Recover,
+    Mail,
+    Redeem,
     Password,
     Activate,
     Simkl,
@@ -102,9 +104,13 @@ impl RateLimiter {
             | Route::CoverUpload
             | Route::Enrichment
             | Route::Feedback => &self.register,
-            Route::Login | Route::Google | Route::Recover | Route::Password | Route::Activate => {
-                &self.login
-            }
+            Route::Login
+            | Route::Mail
+            | Route::Redeem
+            | Route::Google
+            | Route::Recover
+            | Route::Password
+            | Route::Activate => &self.login,
         };
         let client = client.rate_key();
         let mut windows = self.windows.lock().map_err(|_| ApiError::Internal)?;
@@ -258,6 +264,41 @@ fn parse_limit(input: &str) -> Option<Limit> {
         unit,
         multiplier,
     })
+}
+
+// Solo hacen falta las tres últimas marcas. Si la tabla se llena, se exige la prueba
+// para correos nuevos en vez de desalojar contadores vigentes.
+#[derive(Default)]
+pub(crate) struct CaptchaFailures(Mutex<HashMap<String, std::collections::VecDeque<Instant>>>);
+
+impl CaptchaFailures {
+    pub(crate) fn required(&self, email: &str, failed: bool) -> Result<bool, ApiError> {
+        let mut table = self.0.lock().map_err(|_| ApiError::Internal)?;
+        let now = Instant::now();
+        let recent = |t: &Instant| now.duration_since(*t) < Duration::from_secs(900);
+        if !table.contains_key(email) && table.len() >= ACCOUNT_SLOTS {
+            table.retain(|_, q| q.back().is_some_and(recent));
+            if table.len() >= ACCOUNT_SLOTS {
+                return Ok(true);
+            }
+        }
+        if !failed && !table.contains_key(email) {
+            return Ok(false);
+        }
+        let q = table.entry(email.to_owned()).or_default();
+        q.retain(recent);
+        if failed {
+            if q.len() == 3 {
+                q.pop_front();
+            }
+            q.push_back(now);
+        }
+        Ok(q.len() == 3)
+    }
+    pub(crate) fn reset(&self, email: &str) -> Result<(), ApiError> {
+        self.0.lock().map_err(|_| ApiError::Internal)?.remove(email);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

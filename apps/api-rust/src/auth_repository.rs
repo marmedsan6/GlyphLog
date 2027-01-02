@@ -43,8 +43,8 @@ pub(crate) async fn insert_account(
     recovery_code: Option<&[u8]>,
 ) -> Result<Account, sqlx::Error> {
     sqlx::query_as(
-        "INSERT INTO users (id, email, hashed_password, provider, provider_id, recovery_code_hash)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, email, hashed_password, provider_id IS NOT NULL AS google_linked",
+        "INSERT INTO users (id, email, hashed_password, provider, provider_id, recovery_code_hash,email_verified)
+         VALUES ($1, $2, $3, $4, $5, $6, $4 = 'google') RETURNING id, email, hashed_password, provider_id IS NOT NULL AS google_linked",
     )
     .bind(Uuid::new_v4())
     .bind(email)
@@ -224,7 +224,7 @@ pub(crate) async fn link_google(
     sub: &str,
 ) -> Result<bool, sqlx::Error> {
     let result = sqlx::query(
-        "UPDATE users SET provider_id = $3
+        "UPDATE users SET provider_id = $3, email_verified=true
         WHERE id = $1 AND email = $2 AND hashed_password IS NOT NULL AND provider_id IS NULL",
     )
     .bind(user)
@@ -232,5 +232,10 @@ pub(crate) async fn link_google(
     .bind(sub)
     .execute(db)
     .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub(crate) async fn unlink_google(db: &mut PgConnection, user: Uuid) -> Result<bool, sqlx::Error> {
+    let result=sqlx::query("UPDATE users SET provider_id=NULL WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local'").bind(user).execute(db).await?;
     Ok(result.rows_affected() == 1)
 }

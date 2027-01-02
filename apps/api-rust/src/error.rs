@@ -9,6 +9,8 @@ use serde::Serialize;
 
 #[derive(Debug)]
 pub(crate) enum ApiError {
+    LinkInvalid,
+    CaptchaRequired,
     GlyphAiPaused,
     GlyphAiDailyCap,
     BadRequest(&'static str),
@@ -54,6 +56,8 @@ impl IntoResponse for ApiError {
                 .into_response();
         }
         let (status, detail) = match &self {
+            Self::LinkInvalid => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"code":"link_invalid","detail":"El enlace no es válido o ha caducado."}))).into_response(),
+            Self::CaptchaRequired => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"code":"captcha_required","detail":"Para seguir, comprueba que eres una persona."}))).into_response(),
             Self::GlyphAiPaused => return (
                 StatusCode::SERVICE_UNAVAILABLE,
                 Json(
@@ -110,8 +114,12 @@ impl From<sqlx::Error> for ApiError {
         {
             return Self::Invalid("El texto no puede contener el carácter NUL".into());
         }
-        // El mensaje puede repetir texto del usuario: escapado no abre líneas en el registro.
-        eprintln!("Error de PostgreSQL en GlyphLog: {:?}", error.to_string());
+        // El detalle de PostgreSQL puede incluir direcciones o credenciales de la fila.
+        let code = error.as_database_error().and_then(|db| db.code());
+        eprintln!(
+            "Error de PostgreSQL en GlyphLog: {}",
+            code.as_deref().unwrap_or("sin SQLSTATE")
+        );
         Self::Internal
     }
 }

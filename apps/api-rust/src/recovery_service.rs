@@ -36,7 +36,7 @@ const GROUP: usize = 4;
 #[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct RecoveryCodeResponse {
     /// Se devuelve solo esta vez: el servidor guarda su hash.
-    recovery_code: String,
+    pub(crate) recovery_code: String,
 }
 
 /// Código nuevo y el hash que se guarda. Son 28 símbolos de 5 bits: 140 bits de azar.
@@ -94,6 +94,7 @@ pub(crate) async fn recover(
     if !auth_repository::redeem_recovery_code(&mut tx, user, &used, &password, &hash).await? {
         return Err(WRONG_CODE);
     }
+    crate::mail_repository::invalidate(&mut tx, user, "recover").await?;
     session_repository::revoke_all(&mut tx, user, None).await?;
     device_repository::revoke_all(&mut tx, user).await?;
     tx.commit().await?;
@@ -122,6 +123,7 @@ pub(crate) async fn change_password(
     if !auth_repository::replace_password(&mut tx, user, &current, &password, &hash).await? {
         return Err(WRONG_PASSWORD);
     }
+    crate::mail_repository::invalidate(&mut tx, user, "recover").await?;
     session_repository::revoke_all(&mut tx, user, session.session_id).await?;
     device_repository::revoke_all(&mut tx, user).await?;
     tx.commit().await?;

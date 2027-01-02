@@ -43,6 +43,9 @@ mod glyphai_proposals;
 mod glyphai_service;
 mod glyphai_tools;
 mod google_auth;
+mod mail_repository;
+mod mail_service;
+pub use mail_service::Mailer;
 mod home_repository;
 mod home_service;
 mod http;
@@ -100,6 +103,7 @@ pub use proxy_headers::with_proxy_headers;
 
 /// Configuración de la emisión de JWT, las cuotas de cuenta y el inicio de sesión con Google.
 pub struct AccountConfig {
+    pub mailer: Option<std::sync::Arc<Mailer>>,
     pub access_token_expire_minutes: i64,
     pub rate_limit_register: String,
     pub rate_limit_login: String,
@@ -123,6 +127,7 @@ pub struct AccountConfig {
 impl Default for AccountConfig {
     fn default() -> Self {
         Self {
+            mailer: None,
             access_token_expire_minutes: 60,
             rate_limit_register: "3/minute".into(),
             rate_limit_login: "5/minute".into(),
