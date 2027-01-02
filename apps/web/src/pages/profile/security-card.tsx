@@ -5,7 +5,23 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { useChangePassword, useRenewRecoveryCode } from '@/hooks/useAccount'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
+import {
+  useChangePassword,
+  useRenewRecoveryCode,
+  useRequestEmailConfirmation,
+  useUnlinkGoogle,
+} from '@/hooks/useAccount'
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { newPasswordError } from '@/utils/new-password'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
@@ -15,9 +31,13 @@ type Panel = 'password' | 'code'
 
 /** Contraseña y código de recuperación. Solo se muestra cuando hay contraseña. */
 export function SecurityCard({
+  email,
+  emailVerified,
   hasRecoveryCode,
   googleLinked,
 }: {
+  email: string
+  emailVerified: boolean
   hasRecoveryCode: boolean
   googleLinked?: boolean
 }) {
@@ -45,6 +65,7 @@ export function SecurityCard({
         )}
         {panel === null && (
           <ul className="divide-y divide-border text-sm">
+            <EmailRow email={email} verified={emailVerified} />
             <li className="flex items-center justify-between py-3">
               Contraseña
               <Button
@@ -60,7 +81,7 @@ export function SecurityCard({
             {(env.googleClientId || googleLinked) && (
               <li className="flex items-center justify-between py-3">
                 Google
-                <GoogleLoginButton linkAccount disabled={googleLinked || !env.googleClientId} />
+                {googleLinked ? <UnlinkGoogleButton /> : <GoogleLoginButton linkAccount />}
               </li>
             )}
             <li className="flex items-center justify-between gap-2 py-3">
@@ -85,6 +106,84 @@ export function SecurityCard({
         {panel === 'code' && <RecoveryCodeForm replaces={hasRecoveryCode} onClose={close} />}
       </CardContent>
     </Card>
+  )
+}
+
+function EmailRow({ email, verified }: { email: string; verified: boolean }) {
+  const request = useRequestEmailConfirmation()
+  const sent = request.isSuccess
+
+  let status = 'Sin confirmar. Hace falta para comentar y publicar.'
+  if (verified) status = 'Confirmado'
+  else if (sent) status = 'Enlace enviado. Mira también en spam.'
+
+  return (
+    <li className="py-3">
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block truncate">{email}</span>
+          <span
+            role="status"
+            className={`text-[13px] ${verified || sent ? 'text-muted-foreground' : 'text-warning'}`}
+          >
+            {status}
+          </span>
+        </span>
+        {!verified && (
+          <Button
+            type="button"
+            className="h-11 shrink-0"
+            variant={sent ? 'outline' : 'default'}
+            disabled={sent || request.isPending}
+            onClick={() => request.mutate()}
+          >
+            {sent ? 'Enviado' : 'Enviar enlace'}
+          </Button>
+        )}
+      </div>
+      <FormError message={request.isError ? getSaveErrorMessage(request.error) : null} />
+    </li>
+  )
+}
+
+function UnlinkGoogleButton() {
+  const [open, setOpen] = useState(false)
+  const unlink = useUnlinkGoogle()
+
+  function handleOpenChange(next: boolean): void {
+    unlink.reset()
+    setOpen(next)
+  }
+
+  return (
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogTrigger asChild>
+        <Button type="button" className="h-11" variant="outline" aria-label="Desvincular Google">
+          Desvincular
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>¿Desvincular Google?</AlertDialogTitle>
+          <AlertDialogDescription>
+            Ya no podrás entrar con Google. Seguirás entrando con tu correo y tu contraseña.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <FormError message={unlink.isError ? getSaveErrorMessage(unlink.error) : null} />
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancelar</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={unlink.isPending}
+            onClick={(event) => {
+              event.preventDefault()
+              unlink.mutate(undefined, { onSuccess: () => setOpen(false) })
+            }}
+          >
+            {unlink.isPending ? 'Desvinculando…' : 'Desvincular'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   )
 }
 

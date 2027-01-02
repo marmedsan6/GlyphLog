@@ -6,6 +6,8 @@ export type WebSession = components['schemas']['SessionResponse']
 type SessionListResponse = components['schemas']['SessionListResponse']
 type RecoveryCodeResponse = components['schemas']['RecoveryCodeResponse']
 type RecoverRequest = components['schemas']['RecoverRequest']
+type MailRequest = components['schemas']['MailRequest']
+type LinkRecovery = components['schemas']['LinkPassword']
 type PasswordChange = components['schemas']['PasswordChange']
 type PasswordConfirmation = components['schemas']['PasswordConfirmation']
 type AccountDeletion = components['schemas']['AccountDeletion']
@@ -14,6 +16,26 @@ type AccountDeletion = components['schemas']['AccountDeletion']
 export async function recoverAccount(data: RecoverRequest): Promise<string> {
   const response = await apiClient.post<RecoveryCodeResponse>('/auth/recover', data)
   return response.data.recovery_code
+}
+
+/** Pide el enlace. La respuesta es la misma exista o no la cuenta. */
+export async function requestRecoveryLink(data: MailRequest): Promise<void> {
+  await apiClient.post('/auth/recover/request', data)
+}
+
+/** Cambia la contraseña con el enlace del correo y devuelve el código que sustituye al anterior. */
+export async function recoverWithLink(data: LinkRecovery): Promise<string> {
+  const response = await apiClient.post<RecoveryCodeResponse>('/auth/recover/link', data)
+  return response.data.recovery_code
+}
+
+/** Envía el enlace para confirmar el correo de la cuenta abierta. */
+export async function requestEmailConfirmation(): Promise<void> {
+  await apiClient.post('/users/me/email/confirmation')
+}
+
+export async function confirmEmail(token: string): Promise<void> {
+  await apiClient.post('/auth/email/confirm', { token })
 }
 
 /** Cambia la contraseña y devuelve otro código: el que hubiera deja de valer. */

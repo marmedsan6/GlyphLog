@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -11,8 +12,19 @@ vi.mock('@/services/auth.service')
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: false, login: vi.fn(), logout: vi.fn() }),
 }))
-vi.mock('@/lib/env', () => ({
-  env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: '', googleClientId: '' },
+const env = vi.hoisted(() => ({
+  apiUrl: 'http://localhost:8000/api/v1',
+  apiBaseUrl: '',
+  googleClientId: '',
+  turnstileSiteKey: '',
+}))
+vi.mock('@/lib/env', () => ({ env }))
+vi.mock('@/components/shared/captcha', () => ({
+  Captcha: ({ action, onToken }: { action: string; onToken: (token: string) => void }) => (
+    <button type="button" onClick={() => onToken(`prueba-${action}`)}>
+      Captcha
+    </button>
+  ),
 }))
 
 const session = { access_token: 'token', token_type: 'bearer' }
@@ -50,6 +62,36 @@ describe('LoginPage', () => {
 
     expect(await screen.findByText('Portada')).toBeInTheDocument()
     expect(screen.queryByText('Colección')).not.toBeInTheDocument()
+  })
+
+  it('pide el captcha cuando lo exige la API y lo manda en el siguiente intento', async () => {
+    env.turnstileSiteKey = 'sitio'
+    const refused = (status: number, data: object) =>
+      new AxiosError('x', undefined, undefined, undefined, { status, data } as AxiosResponse)
+    vi.mocked(authService.loginUser)
+      .mockRejectedValueOnce(refused(401, { detail: 'Email o contraseña incorrectos' }))
+      .mockRejectedValueOnce(refused(400, { code: 'captcha_required', detail: 'x' }))
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(screen.getByLabelText('Email'), 'ana@example.com')
+    await user.type(screen.getByLabelText('Contraseña'), 'secreto123')
+    const submit = screen.getByRole('button', { name: 'Iniciar sesión' })
+    await user.click(submit)
+    expect(await screen.findByText('Email o contraseña incorrectos')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Captcha' })).not.toBeInTheDocument()
+    await user.click(submit)
+    expect(await screen.findByText(/Para seguir, comprueba que eres una persona/)).toBeVisible()
+    expect(submit).toBeDisabled()
+
+    await user.click(screen.getByRole('button', { name: 'Captcha' }))
+    await user.click(submit)
+    expect(await screen.findByText('Portada')).toBeInTheDocument()
+    expect(authService.loginUser).toHaveBeenLastCalledWith({
+      email: 'ana@example.com',
+      password: 'secreto123',
+      captcha_token: 'prueba-login',
+    })
+    env.turnstileSiteKey = ''
   })
 
   it('lands on the homepage after coming back from Google', async () => {

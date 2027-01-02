@@ -14,7 +14,13 @@ declare global {
 
 const SOURCE = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
 
-export function RegistrationCaptcha({ onToken }: { onToken: (token: string) => void }) {
+interface CaptchaProps {
+  /** La API comprueba que la prueba se hizo para esto y no para otra cosa. */
+  action: 'register' | 'recover' | 'login'
+  onToken: (token: string) => void
+}
+
+export function Captcha({ action, onToken }: CaptchaProps) {
   const container = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
 
@@ -34,7 +40,7 @@ export function RegistrationCaptcha({ onToken }: { onToken: (token: string) => v
       }
       widget = window.turnstile.render(container.current, {
         sitekey: env.turnstileSiteKey,
-        action: 'register',
+        action,
         size: 'flexible',
         language: 'es',
         callback: (token: string) => {
@@ -62,7 +68,7 @@ export function RegistrationCaptcha({ onToken }: { onToken: (token: string) => v
       script.removeEventListener('error', fail)
       if (widget !== undefined) window.turnstile?.remove(widget)
     }
-  }, [onToken])
+  }, [action, onToken])
 
   return (
     <div className="min-h-16">

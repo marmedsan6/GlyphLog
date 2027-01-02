@@ -11,7 +11,7 @@ import { ThemeToggle } from '@/components/shared/theme-toggle'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
 import { LegalLinks } from '@/components/shared/legal-page'
 import { RecoveryCode } from '@/components/shared/recovery-code'
-import { RegistrationCaptcha } from '@/components/shared/registration-captcha'
+import { Captcha } from '@/components/shared/captcha'
 import { env } from '@/lib/env'
 import { newPasswordError } from '@/utils/new-password'
 
@@ -151,7 +151,7 @@ export function RegisterPage() {
                     required
                   />
                 </div>
-                {env.turnstileSiteKey && <RegistrationCaptcha key={attempt} onToken={setCaptcha} />}
+                {env.turnstileSiteKey && <Captcha action="register" key={attempt} onToken={setCaptcha} />}
                 <Button
                   type="submit"
                   className="h-11 w-full"

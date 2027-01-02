@@ -22,6 +22,7 @@ function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserProfileR
     has_password: true,
     has_recovery_code: true,
     google_linked: false,
+    email_verified: false,
     hidden_types: [],
     is_admin: false,
     ...overrides,

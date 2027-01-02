@@ -7,6 +7,8 @@ export function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserP
     username: 'gamer',
     avatar_url: 'https://api.dicebear.com/9.x/pixel-art/svg?seed=user-1',
     bio: null,
+    email_verified: false,
+    google_linked: false,
     has_password: true,
     has_recovery_code: true,
     hidden_types: [],

@@ -58,7 +58,12 @@ export function isConflictError(err: unknown): boolean {
   return isAxiosError(err) && err.response?.status === 409
 }
 
-export function isGlyphAiPaused(error: unknown): boolean {
+/** La API identifica con un código los errores que la web trata aparte. */
+export function hasErrorCode(error: unknown, code: string): boolean {
   const data: unknown = isAxiosError(error) ? error.response?.data : error
-  return typeof data === 'object' && data !== null && 'code' in data && data.code === 'glyphai_paused'
+  return typeof data === 'object' && data !== null && 'code' in data && data.code === code
+}
+
+export function isGlyphAiPaused(error: unknown): boolean {
+  return hasErrorCode(error, 'glyphai_paused')
 }

@@ -5,8 +5,10 @@ import {
   changePassword,
   listSessions,
   renewRecoveryCode,
+  requestEmailConfirmation,
   revokeSession,
 } from '@/services/account.service'
+import { unlinkGoogle } from '@/services/auth.service'
 
 const SESSIONS_QUERY_KEY = 'sessions'
 
@@ -45,6 +47,25 @@ export function useRenewRecoveryCode() {
 
   return useMutation({
     mutationFn: renewRecoveryCode,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
+  })
+}
+
+export function useRequestEmailConfirmation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: requestEmailConfirmation,
+    // Un 409 significa que ya está confirmado y el perfil es viejo.
+    onError: () => queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
+  })
+}
+
+export function useUnlinkGoogle() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: unlinkGoogle,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
   })
 }

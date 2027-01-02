@@ -4,7 +4,7 @@ import { RecoverPage } from '../../page-objects/RecoverPage';
 import { registerTestUser } from '../../utils/auth-helper';
 
 /**
- * Recuperar la cuenta con el código, sin correo (ADR-034).
+ * Recuperar la cuenta con el código, la segunda vía junto al enlace por correo (ADR-034 y 046).
  */
 test.describe('Recuperar la cuenta', () => {
   test('cambia la contraseña con el código y lo gasta', async ({ page }) => {
@@ -16,7 +16,7 @@ test.describe('Recuperar la cuenta', () => {
 
     // ACT — se llega desde el acceso
     await page.goto('/login');
-    await page.getByRole('link', { name: 'Tengo un código de recuperación' }).click();
+    await page.getByRole('link', { name: 'He olvidado la contraseña' }).click();
     await expect(page).toHaveURL('/recover');
     await recoverPage.recover(user.email, typedByHand, 'OtraClave456!');
 

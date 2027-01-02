@@ -27,6 +27,7 @@ export class RecoverPage extends BasePage {
   }
 
   async recover(email: string, code: string, newPassword: string) {
+    await this.page.getByRole('button', { name: 'Tengo un código de recuperación' }).click();
     await this.page.getByLabel('Email').fill(email);
     await this.page.getByLabel('Código de recuperación').fill(code);
     await this.page.getByLabel('Contraseña nueva', { exact: true }).fill(newPassword);

@@ -51,6 +51,10 @@ export async function logoutSession(): Promise<void> {
   await authClient.post('/auth/logout')
 }
 
+export async function unlinkGoogle(): Promise<void> {
+  await apiClient.delete('/users/me/google')
+}
+
 export async function linkGoogle(idToken: string): Promise<void> {
   await apiClient.post('/users/me/google', { id_token: idToken })
 }
