@@ -140,8 +140,8 @@ async fn adoption_preserves_rows_and_alembic_revision() {
         )
         .await
         .unwrap();
-        // La columna que añade la 0006 no cuenta: lo que se comprueba es lo que ya había.
-        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash')::text, xmin::text FROM users u";
+        // Las columnas que añaden la 0006 y la 0011 no cuentan: lo que se comprueba es lo que ya había.
+        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash' - 'hidden_types')::text, xmin::text FROM users u";
         let before: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
         success(command(url, "--migrate").output().unwrap());
         let after: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
@@ -288,7 +288,9 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11]);
+        // La 0011 solo añade los mensajes y los tipos apagados.
+        success(command(url, "--migrate-revert").output().unwrap());
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
         for _ in 0..4 {
             success(command(url, "--migrate-revert").output().unwrap());
@@ -393,7 +395,7 @@ async fn purging_a_source_keeps_the_tracking_and_what_the_person_wrote() {
 async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
-        for _ in 0..2 {
+        for _ in 0..3 {
             success(command(url, "--migrate-revert").output().unwrap());
         }
         db.execute(
@@ -422,7 +424,7 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
         )
         .await
         .unwrap();
-        for _ in 0..3 {
+        for _ in 0..4 {
             success(command(url, "--migrate-revert").output().unwrap());
         }
         rejected(url, "--migrate-revert", "Hay series o películas guardadas");
@@ -440,7 +442,9 @@ async fn repeated_works_stop_the_upgrade_and_stored_series_stop_the_revert() {
 async fn sending_series_to_simkl_starts_from_what_is_already_there() {
     with_database(async |db, url| {
         success(command(url, "--migrate").output().unwrap());
-        success(command(url, "--migrate-revert").output().unwrap());
+        for _ in 0..2 {
+            success(command(url, "--migrate-revert").output().unwrap());
+        }
         db.execute(
             "INSERT INTO users (id, email) VALUES
                 (gen_random_uuid(), 'sends@example.invalid'), (gen_random_uuid(), 'reads@example.invalid');
@@ -465,7 +469,9 @@ async fn sending_series_to_simkl_starts_from_what_is_already_there() {
         db.execute("UPDATE simkl_connections SET activities = '{\"all\": \"a\", \"lists\": [\"shows\"]}'")
             .await
             .unwrap();
-        success(command(url, "--migrate-revert").output().unwrap());
+        for _ in 0..2 {
+            success(command(url, "--migrate-revert").output().unwrap());
+        }
         let rows: Vec<String> = sqlx::query_scalar(synced).fetch_all(&mut *db).await.unwrap();
         assert!(rows.is_empty());
         let lists: i64 = sqlx::query_scalar(

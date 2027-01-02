@@ -1,7 +1,7 @@
 # Versión 1.2 — Listas, comunidad y cuenta
 
 Definido con Mario el 01/01/2027. Base revisada: `main` en `a2dce93`.
-Estado: definida, sin empezar. Falta aprobar las maquetas.
+Estado: en desarrollo los hitos 1.2.1, 1.2.2 y 1.2.3. Maquetas aprobadas: ver el final.
 El resto de la hoja de ruta está en [PLAN-hitos-glyphlog](./PLAN-hitos-glyphlog.md).
 
 Maqueta navegable: `docs/maquetas/1.2/glyphlog-1.2.html`, solo en `~/glyphlog-prod` de `pod02`. Git ignora esa carpeta porque lleva portadas reales y el repositorio es público.
@@ -28,6 +28,7 @@ La maqueta de hoy cubre los cinco hitos. Se puede aprobar hito a hito.
 
 - **Descubrir:** se quitan la página y su entrada del menú. `/discover/youtube` lleva al chat. El «+» guarda hasta 5 canales; los ya guardados se conservan.
 - **Inicio:** «Estrenos de series» y «Estrenos de películas», con «Este mes» y «Mes que viene», también sin sesión.
+- **Ocultar tipos:** un interruptor por tipo (anime, manga, juegos, series y películas) en «¿Qué te interesa?», que se abre con «Elegir qué me interesa» en Inicio y está también en el perfil. Se guarda en la cuenta y siempre queda al menos uno encendido. Lo apagado desaparece de Inicio al momento y deja de salir en las sugerencias; sin anime se van la temporada, sus cifras y «Para ti». No se borra nada: sigue en la colección y en «Sigues viendo», y su filtro solo se oculta si no hay ninguna obra de ese tipo. El buscador no cambia.
 - **Companion:** etiqueta «Beta», aviso de que puede fallar y enlace para avisar de un fallo.
 - **Feedback:** «¿Echas algo en falta?» en el menú del perfil, con tres tipos: me falta algo, algo falla y otra cosa. Los errores llevan página, navegador y versión, y admiten una captura. Se guarda en la base de datos y Mario lo lee en un buzón que solo ve su cuenta. Límite de envíos por persona.
 - **Importaciones:** comprobar con ficheros reales MyAnimeList (XML y .gz), AniList, Kitsu, Steam, texto libre y Simkl, en una copia aislada. Por cada fuente: cuántas obras entran, cuántas con el tipo, estado, nota y progreso correctos, y qué pasa con duplicados, listas largas y ficheros rotos. Los fallos se corrigen en este hito.
@@ -101,4 +102,6 @@ De 1.2.1 a 1.2.5, seguidos. La cuenta va antes que la comunidad porque abrir tex
 
 ## Maquetas aprobadas
 
-Ninguna todavía.
+Mario aprobó el 01/01/2027, en la maqueta v2, las pantallas de 1.2.1, 1.2.2 y 1.2.3.
+
+Faltan por aprobar las de confirmar el correo y las del captcha al recuperar la cuenta y al entrar.

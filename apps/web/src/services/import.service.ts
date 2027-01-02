@@ -4,6 +4,7 @@ import type { EntryType } from '@/types'
  */
 
 import { apiClient } from '@/lib/api-client'
+import { getApiErrorMessage } from '@/utils/api-errors'
 
 export type ImportSource = 'mal' | 'anilist' | 'kitsu' | 'steam' | 'text'
 
@@ -17,6 +18,7 @@ export interface ParsedEntry {
   year: number | null
   notes: string | null
   confidence: number
+  anilist_id?: string | null
 }
 
 export interface ImportParseRequest {
@@ -54,12 +56,34 @@ export async function parseImport(
   return response.data
 }
 
+/** Entradas que la API admite en cada petición. */
+const EXECUTE_BATCH = 500
+
 /**
- * Ejecuta la importación de entradas parseadas.
+ * Guarda las entradas en tandas. Si falla una después de la primera, lo anterior ya está
+ * guardado: se devuelve el recuento con el motivo en vez de dar por fallido todo.
  */
-export async function executeImport(
-  request: ImportExecuteRequest
-): Promise<ImportExecuteResponse> {
-  const response = await apiClient.post<ImportExecuteResponse>('/import/execute', request)
-  return response.data
+export async function executeImport({
+  entries,
+}: ImportExecuteRequest): Promise<ImportExecuteResponse> {
+  const total: ImportExecuteResponse = { created: 0, skipped: 0, errors: [] }
+  for (let start = 0; start < entries.length; start += EXECUTE_BATCH) {
+    const batch = entries.slice(start, start + EXECUTE_BATCH)
+    try {
+      const { data } = await apiClient.post<ImportExecuteResponse>('/import/execute', {
+        entries: batch,
+      })
+      total.created += data.created
+      total.skipped += data.skipped
+      total.errors.push(...data.errors)
+    } catch (error) {
+      if (start === 0) throw error
+      const reason = getApiErrorMessage(error)
+      const missing = entries.slice(start)
+      // Delante: el aviso enseña el primer motivo, y este es el que explica el corte.
+      total.errors.unshift(...missing.map(({ title }) => ({ title, error: reason })))
+      break
+    }
+  }
+  return total
 }

@@ -58,12 +58,13 @@ use crate::{
     entry_service,
     error::{ApiError, EntryConflict, ErrorBody},
     external_search::{ExternalSearchService, GamePlaytime, SearchResponse},
+    feedback_service::{self, Inbox},
     glyphai_input,
     glyphai_proposals::{self, Proposal},
-    glyphai_service, home_service,
+    glyphai_service, home_service, import_file,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
-    listing_service::{ListingPage, ListingQuery},
+    listing_service::{self, ListingPage, ListingQuery},
     llm::{JsonLlm, LlmError},
     openapi,
     profile_service::{self, AvatarResponse, ProfileResponse},
@@ -92,6 +93,7 @@ struct AppState {
     /// Por usuario: cada búsqueda gasta las cuotas de catálogo que comparten todos.
     catalog_limit: Arc<rate_limit::RateLimiter>,
     import_limit: Arc<rate_limit::RateLimiter>,
+    import_file_limit: Arc<rate_limit::RateLimiter>,
     /// Por usuario y tipo: decodificar y guardar imágenes cuesta memoria y disco.
     upload_limit: Arc<rate_limit::RateLimiter>,
     pool: PgPool,
@@ -160,7 +162,10 @@ fn router_with_discover(
             simkl: Simkl::from_env(catalog.clone()).map(Arc::new),
             simkl_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             catalog_limit: Arc::new(rate_limit::RateLimiter::new("30/minute", "30/minute")),
-            import_limit: Arc::new(rate_limit::RateLimiter::new("5/minute", "5/minute")),
+            // Cada fichero puede gastar todo el límite de AniList, que es de la aplicación.
+            import_file_limit: Arc::new(rate_limit::RateLimiter::new("5/minute", "5/minute")),
+            // La web envía la lista en tandas de 500: con diez cabe una colección entera.
+            import_limit: Arc::new(rate_limit::RateLimiter::new("10/minute", "10/minute")),
             upload_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             pool,
             jwt,
@@ -181,8 +186,8 @@ const MAX_SMALL_BODY: usize = 128 * 1024;
 const MAX_ANONYMOUS_BODY: usize = 16 * 1024;
 const MAX_PROFILE_BODY: usize = 64 * 1024;
 const MAX_CHAT_BODY: usize = 2 * 1024 * 1024;
-/// El análisis rechaza más de 800 kB de lista; escapada en JSON no llega al doble.
-const MAX_PARSE_BODY: usize = 2 * 1024 * 1024;
+/// Tres millones de caracteres: una exportación de MyAnimeList con más de 3.000 obras.
+const MAX_PARSE_BODY: usize = 4 * 1024 * 1024;
 /// 500 entradas con título y notas al máximo de caracteres rondan los 3 MB.
 const MAX_IMPORT_BODY: usize = 4 * 1024 * 1024;
 /// Un JSON de objetos diminutos ocupa en memoria cien veces su tamaño: lo que hay que
@@ -197,6 +202,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
     #[derive(OpenApi)]
     #[openapi(components(schemas(
         ListingQuery,
+        openapi::ScreenType,
         crate::collection::SortField,
         crate::collection::SortOrder
     )))]
@@ -246,6 +252,10 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(change_password))
         .routes(routes!(renew_recovery_code))
         .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
+        .routes(routes!(send_feedback).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
+        .routes(routes!(inbox))
+        .routes(routes!(inbox_screenshot))
+        .routes(routes!(inbox_done))
         .routes(routes!(stats_overview))
         .routes(routes!(search_external))
         .routes(routes!(game_playtime))
@@ -255,6 +265,7 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(discover_anime_season))
         .routes(routes!(discover_manga))
         .routes(routes!(discover_games))
+        .routes(routes!(discover_releases))
         .routes(routes!(home_me))
         .routes(routes!(home_for_you))
         .routes(routes!(listings))
@@ -398,6 +409,8 @@ const REFRESH_COOKIE: &str = "glyphlog_refresh";
 
 /// Las respuestas de sesión llevan un token en el cuerpo: no se cachean.
 const NO_STORE: &str = "no-store";
+/// Datos de una persona: ni la caché del navegador.
+const PRIVATE: &str = "private, no-store";
 const REFRESH_PATH: &str = "/api/v1/auth";
 
 #[utoipa::path(
@@ -703,6 +716,116 @@ async fn delete_account(
     let mut cookies = HeaderMap::new();
     cookies.append(header::SET_COOKIE, cleared_cookie(&state)?);
     Ok((cookies, StatusCode::NO_CONTENT))
+}
+
+// ── Mensajes de «¿Echas algo en falta?» y su buzón (hito 1.2.1) ──────────────
+
+#[utoipa::path(
+    post, path = "/api/v1/feedback", tag = "feedback",
+    security(("bearer" = [])),
+    request_body(content = openapi::FeedbackForm, content_type = "multipart/form-data"),
+    responses(
+        (status = 204, description = "Mensaje recibido"),
+        (status = 400, description = "Petición mal formada", body = ErrorBody),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de mensajes alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn send_feedback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Admitted<Request>,
+) -> Result<StatusCode, ApiError> {
+    let Admitted {
+        body: request,
+        permit: _permit,
+    } = request;
+    let token = bearer_token(&headers)?;
+    let form = EntryForm::read_with_file(request, "screenshot", None).await?;
+    feedback_service::send(
+        &state.pool,
+        &state.jwt,
+        &state.upload_limit,
+        token,
+        form,
+        user_agent(&headers),
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/inbox", tag = "feedback",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Mensajes sin atender, el último primero", body = Inbox),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 403, description = "La cuenta no administra GlyphLog", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn inbox(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let token = bearer_token(&headers)?;
+    let inbox =
+        feedback_service::inbox(&state.pool, &state.jwt, state.account.admin, token).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(inbox)).into_response())
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/inbox/{message_id}/screenshot", tag = "feedback",
+    security(("bearer" = [])),
+    params(("message_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", content_type = "image/webp", body = [u8]),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 403, description = "La cuenta no administra GlyphLog", body = ErrorBody),
+        (status = 404, description = "No existe o no tiene captura", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn inbox_screenshot(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, ApiError> {
+    let token = bearer_token(&headers)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid);
+    let image =
+        feedback_service::screenshot(&state.pool, &state.jwt, state.account.admin, token, id)
+            .await?;
+    let headers = [
+        (header::CONTENT_TYPE, "image/webp"),
+        (header::CACHE_CONTROL, PRIVATE),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+    ];
+    Ok((headers, image))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/inbox/{message_id}/done", tag = "feedback",
+    security(("bearer" = [])),
+    params(("message_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Atendido: deja de salir en el buzón"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 403, description = "La cuenta no administra GlyphLog", body = ErrorBody),
+        (status = 404, description = "Ese mensaje no existe", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn inbox_done(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid);
+    feedback_service::mark_done(&state.pool, &state.jwt, state.account.admin, token, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn refresh_cookie(state: &AppState, token: &str) -> Result<HeaderValue, ApiError> {
@@ -1346,7 +1469,7 @@ async fn get_profile(
 ) -> Result<Json<ProfileResponse>, ApiError> {
     profile_service::get(&state.pool, &state.jwt, bearer_token(&headers)?)
         .await
-        .map(Json)
+        .map(|profile| Json(profile.seen_by(state.account.admin)))
 }
 
 #[utoipa::path(
@@ -1393,7 +1516,7 @@ async fn update_profile(
     drop(body);
     profile_service::update(&state.pool, &state.jwt, bearer_token(&headers)?, changes)
         .await
-        .map(Json)
+        .map(|profile| Json(profile.seen_by(state.account.admin)))
 }
 
 #[utoipa::path(
@@ -1447,7 +1570,7 @@ async fn delete_avatar(
 ) -> Result<Json<ProfileResponse>, ApiError> {
     profile_service::delete_avatar(&state.pool, &state.jwt, bearer_token(&headers)?)
         .await
-        .map(Json)
+        .map(|profile| Json(profile.seen_by(state.account.admin)))
 }
 
 #[utoipa::path(
@@ -1489,13 +1612,22 @@ async fn import_parse(
     body: Admitted<Bytes>,
 ) -> Result<Json<ParseResponse>, ApiError> {
     let Admitted { body, permit } = body;
-    // Todas las esperas van antes de interpretar el JSON, y este se convierte enseguida: la
+    // Mientras el JSON está interpretado no se espera a nada, y se convierte enseguida: la
     // API usa un solo hilo, así que solo hay un JSON interpretado a la vez.
     let user_id = web_user(&state, &headers).await?;
-    ai_quota::check_budget(&state.pool, user_id).await?;
-    let llm = completion_client(&state).await?;
     let request = ParseRequest::parse(strict_json(&headers, &body)?).map_err(ApiError::Invalid)?;
     drop((body, permit));
+    if let Some(file) = import_file::read(&request.content)? {
+        drop(request);
+        state
+            .import_file_limit
+            .check_user(rate_limit::Route::ImportExecute, user_id)?;
+        return import_service::parse_file(&state.pool, &state.catalog, user_id, file)
+            .await
+            .map(Json);
+    }
+    ai_quota::check_budget(&state.pool, user_id).await?;
+    let llm = completion_client(&state).await?;
     import_service::parse(&state.pool, llm, user_id, request)
         .await
         .map(Json)
@@ -1777,6 +1909,29 @@ async fn discover_games(
     Ok(public_json(state.discover.games(window).await?))
 }
 
+#[utoipa::path(
+    get, path = "/api/v1/discover/releases", tag = "discover",
+    params(openapi::ReleasesQuery),
+    responses(
+        (status = 200, description = "OK", body = listing_service::ReleasesResponse),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
+async fn discover_releases(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let params = query_params(uri.query())?;
+    let kind = listing_service::screen_type(params.get("type").map(String::as_str))?;
+    let period = SeasonPeriod::parse(params.get("period").map(String::as_str))?;
+    let releases = state
+        .catalog
+        .releases(kind, period, chrono::Utc::now())
+        .await?;
+    Ok(public_json(releases))
+}
+
 fn public_json<T: Serialize>(body: T) -> Response {
     ([(header::CACHE_CONTROL, "public, max-age=300")], Json(body)).into_response()
 }
@@ -1823,7 +1978,7 @@ fn private_json<T: Serialize>(body: &T, turn: collection_turn::Turn) -> Result<R
     Ok((
         [
             (header::CONTENT_TYPE, "application/json"),
-            (header::CACHE_CONTROL, "private, no-store"),
+            (header::CACHE_CONTROL, PRIVATE),
         ],
         collection_turn::send_holding(data, turn),
     )

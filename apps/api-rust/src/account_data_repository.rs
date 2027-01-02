@@ -36,7 +36,7 @@ pub(crate) async fn export_header(
             json_build_object(
                 'id', u.id, 'email', u.email, 'provider', u.provider, 'username', u.username,
                 'bio', u.bio, 'avatar_url', '/uploads/avatars/' || NULLIF(u.avatar_filename, ''),
-                'created_at', u.created_at)::text AS account,
+                'hidden_types', u.hidden_types, 'created_at', u.created_at)::text AS account,
             COALESCE((
                 SELECT json_build_object(
                     'connected_at', k.connected_at, 'can_write', k.can_write,
@@ -145,6 +145,21 @@ pub(crate) fn export_ai_usage(db: &mut PgConnection, user: Uuid) -> Rows<'_, Str
     sqlx::query_scalar(
         "SELECT json_build_object('kind', a.kind, 'created_at', a.created_at)::text
          FROM ai_usage a WHERE a.user_id = $1 ORDER BY a.created_at, a.id",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+/// La captura va dentro: no hay otra dirección de la que descargarla.
+pub(crate) fn export_feedback(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object(
+            'kind', f.kind, 'message', f.message, 'contact_allowed', f.contact_allowed,
+            'page', f.page, 'user_agent', f.user_agent, 'app_version', f.app_version,
+            'screenshot', 'data:image/webp;base64,'
+                || translate(encode(f.screenshot, 'base64'), E'\\n', ''),
+            'created_at', f.created_at, 'done_at', f.done_at)::text
+         FROM feedback f WHERE f.user_id = $1 ORDER BY f.created_at, f.id",
     )
     .bind(user)
     .fetch(db)

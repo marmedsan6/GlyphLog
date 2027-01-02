@@ -135,6 +135,16 @@ En un despliegue manual, `TRAKT_CLIENT_ID` va en `.env.production`, que es el
 `env_file` del contenedor `api`. El workflow `deploy-production.yml` todavía no la
 mapea: si se despliega con él, hay que añadirla o el catálogo quedará apagado.
 
+## Buzón de mensajes
+
+```text
+GLYPHLOG_ADMIN_USER_ID
+```
+
+Es el `id` de la cuenta que puede abrir `/inbox` y ver las capturas (ADR-044). Va en
+`.env.production`. Vacía o sin poner, nadie ve el buzón, aunque los mensajes se siguen
+guardando. Si no es un UUID, la API no arranca y lo dice.
+
 ## SSH confiable
 
 `PROD_SSH_KNOWN_HOSTS` debe contener la salida verificada de `ssh-keyscan` para

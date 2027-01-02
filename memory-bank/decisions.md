@@ -42,6 +42,8 @@
 | [ADR-034](#adr-034) | Recuperar la cuenta sin correo y cerrar sesiones al momento | Aceptada | diciembre 2026 |
 | [ADR-035](#adr-035) | Abrir la biblioteca sin conexión | Aceptada | diciembre 2026 |
 | [ADR-043](#adr-043) | Donaciones: enlaces a Ko-fi y GitHub Sponsors, sin cobros propios | Aceptada | enero 2027 |
+| [ADR-044](#adr-044) | Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta | Aceptada | enero 2027 |
+| [ADR-047](#adr-047) | Las exportaciones oficiales se leen con código, no con IA | Aceptada | enero 2027 |
 
 ---
 
@@ -2020,3 +2022,65 @@ web.
 **Alternativas.** Liberapay (su ayuda dice que los donativos de una sola vez no están bien resueltos:
 https://liberapay.com/about/faq), Buy Me a Coffee (cobra 5 %, según el plan de hitos) y cobro propio con
 Stripe (obliga a llevar reembolsos y datos de pago).
+
+## ADR-044
+
+### Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** «¿Echas algo en falta?» guarda textos y capturas de pantalla de otras personas, que pueden
+enseñar cualquier cosa. Solo los debe leer Mario, y no hay roles de usuario.
+
+**Decisión.**
+
+- **Las capturas van en la tabla `feedback`, en una columna `bytea`.** `uploads/` se sirve sin sesión, así
+  que no es sitio para ellas. En la base de datos entran en la copia de `pg_dump`, se borran con la cuenta
+  por `ON DELETE CASCADE` y no quedan archivos sueltos. Antes se recodifican a WebP de 1600 px como mucho
+  (`image_upload.rs`): nunca se guarda el archivo recibido. Solo salen por `/inbox/{id}/screenshot`, con
+  sesión y `no-store`.
+- **Quien administra es una variable, `GLYPHLOG_ADMIN_USER_ID`**, y no una columna. Ningún fallo de la API
+  puede dar ese permiso escribiendo en la base de datos. Se comprueba en cada ruta del buzón; `is_admin` en
+  el perfil solo sirve para enseñar el enlace.
+- **Límite de 10 mensajes por persona en 24 horas**, contado en la tabla y con la cuenta bloqueada: ni
+  reiniciar la API ni enviar varios a la vez lo esquivan.
+- **Los tipos apagados se guardan en `users.hidden_types`** como lista de lo que no se quiere ver. Un tipo
+  nuevo saldría encendido. Un `CHECK` impide apagarlos todos.
+
+**Flujo.** `http.rs` lee el formulario → `feedback_service.rs` valida, mira el límite y recodifica la
+captura → `feedback_repository.rs` la guarda.
+
+**Contrapartida.** Las capturas engordan la base de datos y sus copias: a unos 200 kB cada una (estimación),
+mil son unos 200 MB. «Hecho» no las borra, porque forman parte de la descarga de la cuenta de quien las
+mandó. Cambiar de administrador obliga a reiniciar la API.
+
+**Alternativas.** Una carpeta privada (hay que copiarla y limpiarla aparte), una tabla de roles (para una
+sola cuenta sobra) y abrir una incidencia en GitHub (el repositorio es público).
+
+Las denuncias del hito 1.2.4 pueden llegar al mismo buzón: cada mensaje lleva su `kind`.
+
+## ADR-047
+
+### Las exportaciones oficiales se leen con código, no con IA
+
+**Fecha:** 2027-01-02 · **Estado:** aceptada
+
+**Problema.** Toda importación pasaba por el modelo. Con ficheros reales, Kitsu no importaba nada y AniList
+entraba con títulos inventados, porque sus exportaciones solo traen el id de cada obra. En los mangas de
+MyAnimeList confundía tomos con capítulos. Además costaba dinero, tenía un tope de 600 obras y tardaba.
+
+**Decisión.** `import_file.rs` reconoce el XML de MyAnimeList y Kitsu y el JSON de AniList por su contenido.
+Lo que falta se pide a AniList por id, con el mismo lote que ya usaba Simkl. El modelo queda para lo que no
+tiene formato fijo: texto libre, Steam y listas copiadas de una web.
+
+**Flujo.** El navegador descomprime el fichero y, si es de AniList, le quita todo menos la lista → `http.rs` →
+`import_file::read` → `ListFile::resolve` (AniList) → vista previa → la web guarda en tandas de 500.
+
+**Contrapartida.** Hay que mantener dos formatos ajenos. Una lista larga puede agotar durante un minuto el
+límite de AniList, que es de toda la aplicación. Si AniList está caído no se puede importar ninguna obra con
+id, tampoco las de MyAnimeList, aunque traigan título: entrarían con otro nombre y se duplicarían después.
+
+**Alternativas.** Mejorar el prompt (el modelo no puede saber el título de un id) y leer los ficheros en el
+navegador (habría que repetir allí la validación y el acceso a AniList).
+
+Resultados: [TEST-importaciones-1.2.1](../docs/tasks/TEST-importaciones-1.2.1.md).

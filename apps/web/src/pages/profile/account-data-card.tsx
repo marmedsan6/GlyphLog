@@ -54,7 +54,7 @@ export function AccountDataCard() {
         </CardTitle>
         <CardDescription>
           La descarga es un archivo JSON con tu biblioteca, su historial y tus conversaciones. Las
-          imágenes no van dentro.
+          portadas y la foto de perfil no van dentro.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap gap-2">

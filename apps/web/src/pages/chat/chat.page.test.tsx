@@ -7,9 +7,15 @@ import {
   getConversations,
   streamChat,
 } from '@/services/ai.service'
+import { getProfile } from '@/services/profile.service'
+import { generateChatYoutubeDiscovery } from '@/services/youtube-discovery.service'
+import { useYoutubeChannelsStore } from '@/stores/youtube-channels.store'
+import { makeProfile } from '@/test/fixtures/profile'
 import { TestQueryProvider } from '@/test/query-client-provider'
 
 vi.mock('@/services/ai.service')
+vi.mock('@/services/profile.service')
+vi.mock('@/services/youtube-discovery.service')
 
 const mockStreamChat = vi.mocked(streamChat)
 const mockGetConversations = vi.mocked(getConversations)
@@ -72,13 +78,70 @@ describe('ChatPage', () => {
     mockGetConversation.mockReset()
     mockDeleteConversation.mockReset()
     mockGetConversations.mockResolvedValue(makeConversations() as never)
+    vi.mocked(getProfile).mockResolvedValue(makeProfile())
+    useYoutubeChannelsStore.setState({ channels: [] })
+  })
+
+  it('la bienvenida no propone los tipos apagados', async () => {
+    vi.mocked(getProfile).mockResolvedValue(makeProfile({ hidden_types: ['anime'] }))
+    renderPage()
+
+    await waitFor(() =>
+      expect(screen.queryByText('¿Qué animes salen esta temporada?')).not.toBeInTheDocument()
+    )
+    expect(screen.getByText('¿Qué juego encaja con mis gustos?')).toBeInTheDocument()
+  })
+
+  it('guarda los canales de YouTube, analiza los que ya había y no admite otra dirección', async () => {
+    const saved = 'https://www.youtube.com/@Gigguk'
+    useYoutubeChannelsStore.setState({ channels: [saved] })
+    vi.mocked(generateChatYoutubeDiscovery).mockResolvedValue({
+      conversation_id: 'conv-2',
+      suggestions: [],
+    } as never)
+    renderPage()
+    fireEvent.click(await screen.findByText('Mira qué recomiendan mis canales de YouTube'))
+
+    const panel = within(screen.getByRole('region', { name: 'Descubrimiento YouTube' }))
+    expect(panel.getByText('youtube.com/@Gigguk')).toBeInTheDocument()
+    expect(panel.getByText('1 de 5 canales. Se quedan guardados.')).toBeInTheDocument()
+
+    const field = panel.getByLabelText('Dirección del canal')
+    for (const wrong of ['', 'https://example.com/@canal', 'https://www.youtube.com/watch?v=1']) {
+      fireEvent.change(field, { target: { value: wrong } })
+      fireEvent.click(panel.getByRole('button', { name: 'Añadir' }))
+      expect(useYoutubeChannelsStore.getState().channels).toEqual([saved])
+    }
+    const added = 'https://www.youtube.com/@TheAnimeMan'
+    fireEvent.change(field, { target: { value: added } })
+    fireEvent.click(panel.getByRole('button', { name: 'Añadir' }))
+    expect(window.localStorage.getItem('glyphlog_youtube_channels')).toBe(
+      JSON.stringify([saved, added])
+    )
+
+    fireEvent.click(panel.getByRole('button', { name: 'Analizar' }))
+    expect(generateChatYoutubeDiscovery).toHaveBeenCalledWith([saved, added], null)
+    expect(screen.queryByRole('region', { name: 'Descubrimiento YouTube' })).toBeNull()
+  })
+
+  it('con cinco canales no deja añadir más y se puede quitar uno', async () => {
+    useYoutubeChannelsStore.setState({
+      channels: [1, 2, 3, 4, 5].map((n) => `https://www.youtube.com/@canal${n}`),
+    })
+    renderPage()
+    fireEvent.click(await screen.findByText('Mira qué recomiendan mis canales de YouTube'))
+    const panel = within(screen.getByRole('region', { name: 'Descubrimiento YouTube' }))
+    expect(panel.queryByLabelText('Dirección del canal')).not.toBeInTheDocument()
+    fireEvent.click(panel.getByRole('button', { name: 'Quitar youtube.com/@canal3' }))
+    expect(panel.getByLabelText('Dirección del canal')).toBeInTheDocument()
+    expect(panel.getByText('4 de 5 canales. Se quedan guardados.')).toBeInTheDocument()
   })
 
   it('muestra la pantalla de bienvenida con sugerencias sin conversación activa', async () => {
     renderPage()
 
     await waitFor(() => expect(screen.getByText('Habla con GlyphAI')).toBeDefined())
-    expect(screen.getByText('¿Qué anime me recomiendas según mi colección?')).toBeDefined()
+    expect(screen.getByText('¿Qué animes salen esta temporada?')).toBeDefined()
   })
 
   it('una sugerencia inicia el chat y muestra la respuesta en streaming', async () => {
@@ -89,7 +152,7 @@ describe('ChatPage', () => {
 
     renderPage()
 
-    fireEvent.click(await screen.findByText('¿Qué anime me recomiendas según mi colección?'))
+    fireEvent.click(await screen.findByText('¿Qué animes salen esta temporada?'))
 
     await waitFor(() => {
       expect(screen.getByText('Te recomiendo Frieren')).toBeDefined()
@@ -173,7 +236,7 @@ describe('ChatPage', () => {
 
     renderPage()
 
-    fireEvent.click(await screen.findByText('¿Qué anime me recomiendas según mi colección?'))
+    fireEvent.click(await screen.findByText('¿Qué animes salen esta temporada?'))
 
     await waitFor(() => {
       expect(screen.getByText('AI service not configured')).toBeDefined()

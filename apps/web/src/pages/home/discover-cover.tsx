@@ -10,16 +10,17 @@ interface DiscoverCoverProps {
   // Franja «En tu lista» sobre la portada; `compact` para portadas estrechas (juegos).
   ribbon?: 'normal' | 'compact'
   // Portada de una entrada del usuario («Sigues viendo»): ruta de /uploads o URL que
-  // ya guardó él, como en la colección. Las demás llegan de AniList/IGDB.
+  // ya guardó él, como en la colección. Las demás llegan del catálogo.
   fromLibrary?: boolean
 }
 
-// Solo se aceptan colores #rrggbb y portadas https del catálogo, porque llegan de
-// AniList/IGDB y acaban en un `style` y en un `src`.
+// Solo se aceptan colores #rrggbb y portadas del catálogo, porque llegan de fuera y acaban
+// en un `style` y en un `src`. Las de Trakt las sirve nuestra API, con su ruta.
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
+const CATALOG_IMAGES = '/api/v1/external/images/'
 
 function safeCoverUrl(url: string | null, fromLibrary: boolean): string | null {
-  if (fromLibrary) return getCoverImageUrl(url)
+  if (fromLibrary || url?.startsWith(CATALOG_IMAGES)) return getCoverImageUrl(url)
   return url && url.startsWith('https://') ? url : null
 }
 

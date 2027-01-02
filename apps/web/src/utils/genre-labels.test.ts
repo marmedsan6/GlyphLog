@@ -10,6 +10,11 @@ describe('getGenreLabel', () => {
     expect(getGenreLabel('Action')).toBe('Acción')
   })
 
+  it('translates the genres that only Trakt has', () => {
+    expect(getGenreLabel('History')).toBe('Historia')
+    expect(getGenreLabel('War')).toBe('Bélico')
+  })
+
   it('shows an unknown genre as it comes', () => {
     expect(getGenreLabel('Kaiju')).toBe('Kaiju')
     expect(getGenreLabel('Role-playing (RPG)')).toBe('Role-playing (RPG)')

@@ -156,7 +156,7 @@ pub(crate) fn manga_started_after(now: DateTime<Utc>) -> NaiveDate {
     start.pred_opt().unwrap_or(start)
 }
 
-fn first_of_month(date: NaiveDate) -> NaiveDate {
+pub(crate) fn first_of_month(date: NaiveDate) -> NaiveDate {
     date.with_day(1).unwrap_or(date)
 }
 

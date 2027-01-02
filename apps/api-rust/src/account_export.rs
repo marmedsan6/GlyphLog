@@ -107,6 +107,8 @@ async fn write(
     list(account_data_repository::export_sessions(db, user), out).await?;
     out.push("],\"ai_usage\":[").await?;
     list(account_data_repository::export_ai_usage(db, user), out).await?;
+    out.push("],\"feedback\":[").await?;
+    list(account_data_repository::export_feedback(db, user), out).await?;
     out.push("],\"simkl\":").await?;
     out.push(&header.simkl).await?;
     // Lo último del archivo: la web lo busca para saber que ha llegado entero.

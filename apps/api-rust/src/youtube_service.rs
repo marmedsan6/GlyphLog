@@ -17,6 +17,7 @@ use crate::{
     error::ApiError,
     import_input::integer,
     llm::JsonLlm,
+    profile_repository,
     recommendation_service::body_object,
     youtube_client::{YoutubeClient, analysis_error},
 };
@@ -190,7 +191,9 @@ pub(crate) async fn analyze(
             &mut RequestBudget::new(db, user, ai_quota::YOUTUBE).already_counted(),
         )
         .await;
-        let mentions = mentions?;
+        let mut mentions = mentions?;
+        let hidden = profile_repository::hidden_types(db, user).await?;
+        mentions.retain(|mention| !hidden.contains(&mention.kind));
         if !mentions.is_empty() {
             let titles = entry_repository::youtube_collection_titles(db, user)
                 .await
