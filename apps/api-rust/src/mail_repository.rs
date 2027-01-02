@@ -3,6 +3,12 @@ use crate::{auth_repository, error::ApiError};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
+/// Gmail admite unos 500 correos al día.
+const DAILY_TOTAL: i64 = 400;
+/// Confirmar no pide captcha: no puede gastar lo que necesita quien ha perdido el acceso.
+const DAILY_CONFIRMATIONS: i64 = 300;
+const HOURLY_PER_ACCOUNT: i64 = 3;
+
 pub(crate) async fn reserve(
     pool: &PgPool,
     user: Uuid,
@@ -33,13 +39,30 @@ pub(crate) async fn reserve(
     )
     .execute(&mut *tx)
     .await?;
-    let (total,personal):(i64,i64)=sqlx::query_as("SELECT count(*), count(*) FILTER (WHERE user_id=$1 AND sent_at > clock_timestamp()-interval '1 hour') FROM account_mail_sends")
-      .bind(user).fetch_one(&mut *tx).await?;
-    if total >= 400 || personal >= 3 {
+    let (total, confirmations, hour, day): (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*),
+                count(*) FILTER (WHERE purpose = 'confirm'),
+                count(*) FILTER (WHERE user_id = $1 AND purpose = $2
+                                 AND sent_at > clock_timestamp() - interval '1 hour'),
+                count(*) FILTER (WHERE user_id = $1 AND purpose = $2)
+         FROM account_mail_sends",
+    )
+    .bind(user)
+    .bind(purpose)
+    .fetch_one(&mut *tx)
+    .await?;
+    let confirm = purpose == "confirm";
+    let daily = if confirm { 5 } else { 10 };
+    if total >= DAILY_TOTAL
+        || (confirm && confirmations >= DAILY_CONFIRMATIONS)
+        || hour >= HOURLY_PER_ACCOUNT
+        || day >= daily
+    {
         return Err(ApiError::RateLimited(3600));
     }
-    sqlx::query("INSERT INTO account_mail_sends(user_id) VALUES ($1)")
+    sqlx::query("INSERT INTO account_mail_sends(user_id, purpose) VALUES ($1, $2)")
         .bind(user)
+        .bind(purpose)
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO account_mail_tokens(user_id,purpose,token_hash,expires_at)
@@ -92,13 +115,11 @@ pub(crate) async fn reset(
     user: Uuid,
     password: &str,
     code: &[u8],
-) -> Result<(), ApiError> {
-    let result=sqlx::query("UPDATE users SET hashed_password=$2,recovery_code_hash=$3,provider_id=NULL,updated_at=now()
-      WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local'")
-    .bind(user).bind(password).bind(code).execute(&mut *db).await?;
-    if result.rows_affected() != 1 {
-        return Err(ApiError::LinkInvalid);
-    }
+) -> Result<String, ApiError> {
+    let email = sqlx::query_scalar("UPDATE users SET hashed_password=$2,recovery_code_hash=$3,provider_id=NULL,updated_at=now()
+      WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local' RETURNING email")
+    .bind(user).bind(password).bind(code).fetch_optional(&mut *db).await?
+    .ok_or(ApiError::LinkInvalid)?;
     invalidate(db, user, "confirm").await?;
-    Ok(())
+    Ok(email)
 }

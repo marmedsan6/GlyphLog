@@ -174,24 +174,26 @@ pub(crate) async fn confirm(pool: &PgPool, token: &str) -> Result<(), ApiError> 
     Ok(())
 }
 
+/// Devuelve también el correo de la cuenta, para quitarle los frenos del acceso.
 pub(crate) async fn recover(
     pool: &PgPool,
     token: &str,
     password: String,
-) -> Result<RecoveryCodeResponse, ApiError> {
+) -> Result<(String, RecoveryCodeResponse), ApiError> {
     let hash = Sha256::digest(token.as_bytes());
     let user = repo::owner(pool, "recover", &hash).await?;
     let password = hash_password(password).await?;
     let (code, code_hash) = recovery_service::new_code()?;
     let mut tx = pool.begin().await?;
     repo::consume(&mut tx, user, "recover", &hash).await?;
-    repo::reset(&mut tx, user, &password, &code_hash).await?;
+    let email = repo::reset(&mut tx, user, &password, &code_hash).await?;
     session_repository::revoke_all(&mut tx, user, None).await?;
     device_repository::revoke_all(&mut tx, user).await?;
     tx.commit().await?;
-    Ok(RecoveryCodeResponse {
+    let response = RecoveryCodeResponse {
         recovery_code: code,
-    })
+    };
+    Ok((email, response))
 }
 
 #[cfg(test)]

@@ -155,6 +155,12 @@ impl AccountService {
         Ok(user)
     }
 
+    /// Quien acaba de recuperar la cuenta no arrastra los fallos con la contraseña anterior.
+    pub(crate) fn forgive(&self, email: &str) -> Result<(), ApiError> {
+        self.failures.reset(email)?;
+        self.login_attempts.succeeded(email)
+    }
+
     pub(crate) async fn google(&self, pool: &PgPool, token: &str) -> Result<Account, ApiError> {
         let identity = self.google.verify(token).await?;
         let email = normalize_email(&identity.email).ok_or(INVALID_GOOGLE_TOKEN)?;

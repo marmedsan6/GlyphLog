@@ -153,11 +153,20 @@ async fn correo_confirmacion_concurrente_y_cuota_global() {
     let user = new_user(&pool).await;
     sqlx::raw_sql(
         "CREATE TEMP TABLE account_mail_sends (LIKE public.account_mail_sends INCLUDING DEFAULTS);
-        INSERT INTO account_mail_sends(sent_at) SELECT now() FROM generate_series(1,400)",
+        INSERT INTO account_mail_sends(purpose) SELECT 'confirm' FROM generate_series(1,300)",
     )
     .execute(&pool)
     .await
     .unwrap();
+    sqlx::query("UPDATE users SET hashed_password = 'x' WHERE id = $1")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    // Las confirmaciones no gastan lo reservado para recuperar la cuenta.
+    crate::mail_repository::reserve(&pool, user, "recover", Uuid::new_v4().as_bytes())
+        .await
+        .unwrap();
     assert!(matches!(
         crate::mail_repository::reserve(&pool, user, "confirm", &[1; 32]).await,
         Err(crate::error::ApiError::RateLimited(_))
@@ -259,6 +268,70 @@ async fn correo_limite_ip_y_cuentas_sin_password() {
     assert_eq!(ask(&email).await, ask(&local).await);
     assert_eq!(ask(&email).await.0, StatusCode::TOO_MANY_REQUESTS);
     let _ = read_link(&mut rx, "recover").await;
+    // El segundo correo demuestra que la tarea de la cuenta de Google, anterior, ya acabó.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let count:i64=sqlx::query_scalar("SELECT count(*) FROM account_mail_tokens WHERE user_id=(SELECT id FROM users WHERE email=$1)").bind(email).fetch_one(&api.db).await.unwrap();
     assert_eq!(count, 0);
+}
+
+#[tokio::test]
+#[ignore = "Requiere PostgreSQL"]
+async fn recuperar_por_enlace_limpia_el_acceso_y_no_mezcla_tipos() {
+    let (mailer, mut rx) = smtp().await;
+    let api = Api::with(AccountConfig {
+        mailer: Some(mailer),
+        rate_limit_login_account: "3/15 minutes".into(),
+        ..unlimited()
+    })
+    .await;
+    let (email, browser) = api.sign_up().await;
+    sqlx::query("UPDATE users SET provider_id = $2 WHERE email = $1")
+        .bind(&email)
+        .bind(Uuid::new_v4().to_string())
+        .execute(&api.db)
+        .await
+        .unwrap();
+    let ask = || api.post(ASK, "", json!({"email": email}));
+    let reset = |t: &str| api.post(RESET, "", json!({"token": t, "new_password": NEW_PASSWORD}));
+
+    // Cada enlace sirve solo para lo suyo.
+    api.post(SEND, &browser.token, json!({})).await;
+    let confirm = read_link(&mut rx, "confirm-email").await;
+    ask().await;
+    let recover = read_link(&mut rx, "recover").await;
+    assert_eq!(reset(&confirm).await.1["code"], "link_invalid");
+    let crossed = api.post(VERIFY, "", json!({"token": recover})).await;
+    assert_eq!(crossed.1["code"], "link_invalid");
+
+    // Cambiar la contraseña anula el enlace pendiente.
+    let change = json!({"current_password": PASSWORD, "new_password": "Otra-clave-77"});
+    let (status, body) = api
+        .request(Method::PUT, "/api/v1/users/me/password", &browser.token)
+        .json(&change)
+        .send()
+        .await
+        .map(|r| (r.status(), r))
+        .unwrap();
+    assert_eq!(status, StatusCode::OK);
+    let old_code = body.json::<Value>().await.unwrap()["recovery_code"].clone();
+    assert_eq!(reset(&recover).await.1["code"], "link_invalid");
+
+    // Con el acceso frenado por los fallos, el enlace deja entrar enseguida.
+    for _ in 0..3 {
+        api.login_status(&email, "mala-clave").await;
+    }
+    let blocked = api.login_status(&email, "Otra-clave-77").await;
+    assert_eq!(blocked, StatusCode::TOO_MANY_REQUESTS);
+    ask().await;
+    let (status, body) = reset(&read_link(&mut rx, "recover").await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_ne!(body["recovery_code"], old_code);
+    assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
+    let google: Option<String> =
+        sqlx::query_scalar("SELECT provider_id FROM users WHERE email = $1")
+            .bind(&email)
+            .fetch_one(&api.db)
+            .await
+            .unwrap();
+    assert_eq!(google, None);
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { RecoveryCode } from '@/components/shared/recovery-code'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ import {
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { newPasswordError } from '@/utils/new-password'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
+import { PROFILE_QUERY_KEY } from '@/hooks/useProfile'
 import { env } from '@/lib/env'
 
 type Panel = 'password' | 'code'
@@ -112,6 +114,17 @@ export function SecurityCard({
 function EmailRow({ email, verified }: { email: string; verified: boolean }) {
   const request = useRequestEmailConfirmation()
   const sent = request.isSuccess
+  const queryClient = useQueryClient()
+
+  // El correo se confirma en otra pestaña o en otro aparato, y el perfil se guarda un rato en el
+  // navegador: hasta que esté confirmado se vuelve a mirar al entrar y al volver a esta pestaña.
+  useEffect(() => {
+    if (verified) return
+    const refresh = () => void queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] })
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => window.removeEventListener('focus', refresh)
+  }, [queryClient, verified])
 
   let status = 'Sin confirmar. Hace falta para comentar y publicar.'
   if (verified) status = 'Confirmado'

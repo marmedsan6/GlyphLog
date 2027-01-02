@@ -699,7 +699,8 @@ async fn recover_link(
         .and_then(Value::as_str)
         .ok_or(ApiError::LinkInvalid)?;
     let password = crate::account_input::new_password(crate::account_input::body_object(&input)?)?;
-    let response = crate::mail_service::recover(&state.pool, token, password).await?;
+    let (email, response) = crate::mail_service::recover(&state.pool, token, password).await?;
+    state.account.forgive(&email)?;
     Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
 }
 
@@ -831,7 +832,9 @@ async fn recover_account(
         .account
         .limiter
         .check(rate_limit::Route::Recover, client_host(peer, client))?;
+    let email = request.email.clone();
     let response = recovery_service::recover(&state.pool, request).await?;
+    state.account.forgive(&email)?;
     Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
 }
 

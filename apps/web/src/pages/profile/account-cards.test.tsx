@@ -1,6 +1,6 @@
 import type { ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -66,6 +66,20 @@ describe('SecurityCard', () => {
     renderCard(<SecurityCard {...OWNER} hasRecoveryCode />)
     expect(screen.getByText('Confirmado')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Enviar enlace' })).not.toBeInTheDocument()
+  })
+
+  it('vuelve a mirar el perfil al regresar del correo, hasta que esté confirmado', () => {
+    const refresh = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    renderCard(<SecurityCard {...OWNER} emailVerified={false} hasRecoveryCode />)
+    fireEvent.focus(window)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    cleanup()
+
+    refresh.mockClear()
+    renderCard(<SecurityCard {...OWNER} hasRecoveryCode />)
+    fireEvent.focus(window)
+    expect(refresh).not.toHaveBeenCalled()
+    refresh.mockRestore()
   })
 
   it('desvincula Google solo después de confirmarlo', async () => {

@@ -2149,8 +2149,11 @@ puede esperar o entrar por la web. La petición de enlace usa `recover`. El cód
 y TLS obligatorio para no incorporar OpenSSL ni implementar el protocolo a mano. El envío en segundo
 plano evita que los tiempos de búsqueda y SMTP delaten si existe una cuenta. Si se reinicia la API se
 pueden perder solicitudes en curso. No guardamos los mensajes en una cola persistente porque incluirían
-enlaces de acceso. El límite global de 400 reservas en 24 horas y el de tres por cuenta en una hora
-se serializan en PostgreSQL. Un fallo de envío consume cuota.
+enlaces de acceso. Los topes se cuentan en PostgreSQL, en 24 horas: 400 correos entre todos,
+de ellos 300 como mucho para confirmar direcciones. Confirmar no pide captcha, así que unas pocas
+cuentas no pueden dejar sin enlaces a quien ha perdido el acceso. Por cuenta y tipo son tres por hora, con
+5 confirmaciones y 10 recuperaciones al día. Un fallo de envío consume cuota. Recuperar la cuenta, con
+enlace o con código, quita además los frenos del acceso: los fallos eran con la contraseña anterior.
 
 La 0014 confirma los correos que Google ya verificó. Cada enlace contiene 32 bytes aleatorios en
 hexadecimal dentro del fragmento. Solo guardamos el SHA-256 del token enviado. Una solicitud aceptada

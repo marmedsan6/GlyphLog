@@ -238,8 +238,8 @@ Recrea la API tras cambiarlas. Ninguna se incorpora a la web.
 Con las seis vacías, la API arranca y las rutas de correo responden 503. Con configuración incompleta
 o formato incorrecto, el arranque identifica la variable. La conexión y las credenciales se comprueban al
 enviar. Un 202 acepta la solicitud, no garantiza la entrega. Los fallos SMTP dejan un aviso sin datos
-personales. Cada intento reservado cuenta para los topes de tres por cuenta en una hora y 400 globales
-en 24 horas. No hay reenvío automático. El enlace más reciente de cada tipo sustituye al anterior.
+personales. Cada intento reservado cuenta para los topes de la ADR-046: 400 correos en 24 horas entre
+todos y tres por cuenta, tipo y hora. No hay reenvío automático. El enlace más reciente de cada tipo sustituye al anterior.
 
 La migración 0014 añade la verificación y las tablas de enlaces y cuotas. Revertirla elimina esa
 información y deja sin efecto los enlaces emitidos. Se mantienen los accesos por contraseña y Google.

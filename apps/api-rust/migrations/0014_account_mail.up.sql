@@ -12,5 +12,6 @@ CREATE TABLE account_mail_tokens (
 -- La baja elimina los enlaces, pero no devuelve cuota global al remitente.
 CREATE TABLE account_mail_sends (
     user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    purpose text NOT NULL CHECK (purpose IN ('recover', 'confirm')),
     sent_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );

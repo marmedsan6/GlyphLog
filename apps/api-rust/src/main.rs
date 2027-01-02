@@ -63,7 +63,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let defaults = AccountConfig::default();
     let turnstile_secret = env::var("TURNSTILE_SECRET_KEY").unwrap_or_default();
     if turnstile_secret.is_empty() {
-        eprintln!("Aviso: TURNSTILE_SECRET_KEY sin configurar. Registro sin captcha.");
+        eprintln!(
+            "Aviso: TURNSTILE_SECRET_KEY sin configurar. Registro, acceso y recuperación sin captcha."
+        );
     }
     let account = AccountConfig {
         mailer: glyphlog_api_rust::Mailer::from_env().map_err(|name| {
