@@ -17,6 +17,9 @@ import { DiscoverItem } from './discover-item'
 import { SeasonFeature } from './season-feature'
 import { ExternalLink, SectionError, SectionLoading, SkeletonBlock } from './section-states'
 
+/** AniList deja de contar aquí: con este total, la cifra no es la de la temporada. */
+const ANILIST_TOTAL_CAP = 5000
+
 // Temporada de la respuesta, o la calculada en Madrid mientras llega (o si falla),
 // para que el selector siempre tenga sus dos rótulos.
 function useSeasonLabels(): Record<SeasonPeriod, SeasonAndYear> {
@@ -94,12 +97,13 @@ function SeasonContent({ data }: { data: AnimeSeasonResponse }) {
   }
 
   const seasonName = SEASON_LABELS[data.season].toLowerCase()
+  const hasCount = data.total < ANILIST_TOTAL_CAP
 
   return (
     <>
       <p className="mt-2.5 text-[15px] text-muted-foreground">
         {isCurrent
-          ? `${data.total} series en emisión.`
+          ? `${hasCount ? `${data.total} series` : 'Series'} en emisión.`
           : `Empieza en ${getSeasonStartMonth(data.season)}. Estas son las series que más gente está esperando.`}
       </p>
       <div className="mt-[26px] grid gap-[34px] md:grid-cols-[300px_1fr]">
@@ -127,7 +131,7 @@ function SeasonContent({ data }: { data: AnimeSeasonResponse }) {
           <p className="mt-[22px]">
             <ExternalLink href={anilistSeasonUrl(data.season, data.year)}>
               {isCurrent
-                ? `Ver las ${data.total} series de ${seasonName}`
+                ? `Ver ${hasCount ? `las ${data.total}` : 'todas las'} series de ${seasonName}`
                 : `Ver todos los estrenos de ${seasonName}`}
             </ExternalLink>
           </p>

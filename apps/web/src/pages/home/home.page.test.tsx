@@ -351,6 +351,15 @@ describe('HomePage sin sesión', () => {
     expect(await screen.findByText('Ember & Iron', { selector: 'p' })).toBeInTheDocument()
   })
 
+  it('no da el tope de AniList como si fuera el número de series', async () => {
+    routes['anime-season?current'] = () => makeCurrentSeason({ total: 5000 })
+    renderHome()
+    const season = await seasonLoaded()
+    expect(await season.findByText('Series en emisión.')).toBeInTheDocument()
+    expect(season.getByRole('link', { name: 'Ver todas las series de otoño' })).toBeInTheDocument()
+    expect(screen.queryByText(/5000/)).not.toBeInTheDocument()
+  })
+
   it('CA-30: empty lists show their messages', async () => {
     routes['anime-season?current'] = () =>
       makeCurrentSeason({
