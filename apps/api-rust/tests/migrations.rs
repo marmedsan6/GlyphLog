@@ -301,7 +301,7 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]);
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
         revert_to(db, url, 6).await;
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
@@ -634,4 +634,124 @@ async fn community_keeps_existing_accounts_and_works_on_upgrade_and_revert() {
         assert!(restored);
         success(command(url, "--migrate").output().unwrap());
     }).await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn forum_adds_tables_and_keeps_its_copy_through_purge_and_revert() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        revert_to(db, url, 15).await;
+        db.execute(
+            "INSERT INTO users (id, email, username) VALUES
+                (gen_random_uuid(), 'a@example.com', 'ana'),
+                (gen_random_uuid(), 'b@example.com', 'bea');
+             INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
+             SELECT gen_random_uuid(), id, 'Serie', 'anime', 'completed', 'anilist', '12'
+             FROM users WHERE username = 'ana'",
+        )
+        .await
+        .unwrap();
+        success(command(url, "--migrate").output().unwrap());
+
+        db.execute(
+            "INSERT INTO forum_posts (user_id, section, title, text, work_type, work_source,
+                work_external_id, work_title, work_cover)
+             SELECT u.id, 'questions', '¿Empiezo?', 'Va de una serie.', 'anime', 'anilist',
+                '12', 'Serie', '/api/v1/external/images/trakt/portada.webp'
+             FROM users u WHERE u.username = 'ana';
+             INSERT INTO forum_posts (user_id, section, title, text)
+             SELECT u.id, 'games', 'Sin obra', '' FROM users u WHERE u.username = 'bea';
+             INSERT INTO forum_replies (post_id, user_id, text)
+             SELECT p.id, u.id, 'Yo también' FROM forum_posts p, users u
+             WHERE u.username = 'bea' AND p.section = 'questions';
+             INSERT INTO forum_votes (post_id, user_id)
+             SELECT p.id, u.id FROM forum_posts p, users u
+             WHERE u.username = 'bea' AND p.section = 'questions';
+             INSERT INTO forum_reports (target_id, kind, post_id, post_title, reporter_id,
+                author_id, text, reason)
+             SELECT p.id, 'post', p.id, p.title, b.id, p.user_id, p.title, 'spam'
+             FROM forum_posts p, users b
+             WHERE b.username = 'bea' AND p.section = 'questions'",
+        )
+        .await
+        .unwrap();
+        // Lo que la API anterior ya sabía leer sigue igual.
+        let untouched: (String, String) = sqlx::query_as(
+            "SELECT (SELECT title FROM entries), (SELECT username FROM users WHERE username = 'bea')",
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+        assert_eq!(untouched, ("Serie".to_owned(), "bea".to_owned()));
+        // La obra va entera o no va; la portada puede faltar.
+        for invalid in [
+            "UPDATE forum_posts SET work_type = 'anime' WHERE work_title IS NULL",
+            "UPDATE forum_posts SET work_source = NULL WHERE work_type IS NOT NULL",
+            "UPDATE forum_posts SET work_external_id = NULL WHERE work_title IS NOT NULL",
+            "UPDATE forum_posts SET section = 'general'",
+            "UPDATE forum_posts SET title = ''",
+            "UPDATE forum_posts SET text = repeat('x', 4001)",
+            "INSERT INTO forum_replies (post_id, user_id, text)
+                SELECT id, user_id, '' FROM forum_posts",
+            "INSERT INTO forum_votes (post_id, user_id) SELECT post_id, user_id FROM forum_votes",
+            "INSERT INTO forum_reports (target_id, kind, post_id, post_title, reporter_id,
+                author_id, text, reason)
+             SELECT target_id, 'comment', post_id, post_title, reporter_id, author_id, 'x', reason
+             FROM forum_reports",
+            "UPDATE forum_reports SET reason = 'unknown'",
+        ] {
+            assert!(db.execute(invalid).await.is_err(), "{invalid}");
+        }
+        // La copia sobrevive a la retirada de la fuente, como la de un comentario.
+        success(command(url, "--purge-source").arg("anilist").output().unwrap());
+        let kept: (String, String) = sqlx::query_as(
+            "SELECT work_title, work_cover FROM forum_posts WHERE work_title IS NOT NULL",
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+        assert_eq!(
+            kept,
+            (
+                "Serie".to_owned(),
+                "/api/v1/external/images/trakt/portada.webp".to_owned()
+            )
+        );
+        // Borrar la publicación se lleva respuestas y votos; la denuncia se queda.
+        db.execute("DELETE FROM forum_posts WHERE section = 'questions'")
+            .await
+            .unwrap();
+        let left: (i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM forum_replies), (SELECT count(*) FROM forum_votes),
+                (SELECT count(*) FROM forum_reports)",
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+        assert_eq!(left, (0, 0, 1));
+        // Borrar la cuenta se lleva todo lo suyo.
+        db.execute("DELETE FROM users WHERE username = 'bea'")
+            .await
+            .unwrap();
+        let left: i64 =
+            sqlx::query_scalar("SELECT (SELECT count(*) FROM forum_reports)")
+                .fetch_one(&mut *db)
+                .await
+                .unwrap();
+        assert_eq!(left, 0);
+
+        revert_to(db, url, 15).await;
+        let restored: bool = sqlx::query_scalar(
+            "SELECT to_regclass('forum_posts') IS NULL AND to_regclass('forum_replies') IS NULL
+                AND to_regclass('forum_votes') IS NULL AND to_regclass('forum_reports') IS NULL
+                AND (SELECT count(*) FROM users) = 1 AND (SELECT title FROM entries) = 'Serie'",
+        )
+        .fetch_one(&mut *db)
+        .await
+        .unwrap();
+        assert!(restored);
+        success(command(url, "--migrate").output().unwrap());
+    })
+    .await;
 }

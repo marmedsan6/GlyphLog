@@ -44,6 +44,9 @@ mod feedback;
 #[path = "http_community_tests.rs"]
 mod community;
 
+#[path = "http_forum_tests.rs"]
+mod forum;
+
 #[path = "http_session_tests.rs"]
 mod sessions;
 
@@ -307,6 +310,61 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(
             Method::POST,
             &format!("/api/v1/inbox/reports/{SOME_ID}/resolve"),
+            Web,
+        ),
+        route(Method::GET, "/api/v1/forum/overview", Web),
+        route(Method::GET, "/api/v1/forum/posts", Web),
+        route(Method::POST, "/api/v1/forum/posts", Web),
+        route(Method::GET, &format!("/api/v1/forum/posts/{SOME_ID}"), Web),
+        route(Method::PUT, &format!("/api/v1/forum/posts/{SOME_ID}"), Web),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/forum/posts/{SOME_ID}"),
+            Web,
+        ),
+        route(
+            Method::PUT,
+            &format!("/api/v1/forum/posts/{SOME_ID}/vote"),
+            Web,
+        ),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/forum/posts/{SOME_ID}/vote"),
+            Web,
+        ),
+        route(
+            Method::POST,
+            &format!("/api/v1/forum/posts/{SOME_ID}/report"),
+            Web,
+        ),
+        route(
+            Method::GET,
+            &format!("/api/v1/forum/posts/{SOME_ID}/replies"),
+            Web,
+        ),
+        route(
+            Method::POST,
+            &format!("/api/v1/forum/posts/{SOME_ID}/replies"),
+            Web,
+        ),
+        route(
+            Method::PUT,
+            &format!("/api/v1/forum/replies/{SOME_ID}"),
+            Web,
+        ),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/forum/replies/{SOME_ID}"),
+            Web,
+        ),
+        route(
+            Method::POST,
+            &format!("/api/v1/forum/replies/{SOME_ID}/report"),
+            Web,
+        ),
+        route(
+            Method::POST,
+            &format!("/api/v1/inbox/forum-reports/{SOME_ID}/resolve"),
             Web,
         ),
         route(

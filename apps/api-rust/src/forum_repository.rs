@@ -29,13 +29,21 @@ const REPLY_VISIBLE: &str = "r.user_id = $1 OR (ru.suspended_at IS NULL
         WHERE (b.blocker_id = $1 AND b.blocked_id = r.user_id)
            OR (b.blocker_id = r.user_id AND b.blocked_id = $1)))";
 
-const POST_FIELDS: &str = "p.id, p.user_id, u.username, u.avatar_filename, p.section, p.title,
-    p.text, p.work_type, p.work_source, p.work_external_id, p.work_title, p.work_cover,
-    p.created_at, p.edited_at,
-    (SELECT count(*) FROM forum_votes v JOIN users vu ON vu.id = v.user_id
-        WHERE v.post_id = p.id AND vu.suspended_at IS NULL) AS votes,
-    EXISTS (SELECT 1 FROM forum_votes v WHERE v.post_id = p.id AND v.user_id = $1) AS voted,
-    r.total AS replies, r.last_username, r.last_created_at, e.id AS entry_id";
+/// Los votos que cuentan: los de una cuenta suspendida no. Se escribe aquí una sola vez porque
+/// el recuento y el orden por populares lo necesitan, y un alias no vale dentro de una expresión
+/// de `ORDER BY`.
+const VOTES: &str = "(SELECT count(*) FROM forum_votes v JOIN users vu ON vu.id = v.user_id
+    WHERE v.post_id = p.id AND vu.suspended_at IS NULL)";
+
+fn post_fields() -> String {
+    format!(
+        "p.id, p.user_id, u.username, u.avatar_filename, p.section, p.title,
+         p.text, p.work_type, p.work_source, p.work_external_id, p.work_title, p.work_cover,
+         p.created_at, p.edited_at, ({VOTES}) AS votes,
+         EXISTS (SELECT 1 FROM forum_votes v WHERE v.post_id = p.id AND v.user_id = $1) AS voted,
+         r.total AS replies, r.last_username, r.last_created_at, e.id AS entry_id"
+    )
+}
 
 const REPLY_FIELDS: &str = "r.id, r.user_id, ru.username, ru.avatar_filename, r.text,
     r.created_at, r.edited_at, r.user_id = p.user_id AS by_post_author";
@@ -205,15 +213,16 @@ pub(crate) async fn page(
     .await?;
     let order = match query.sort {
         // Lo antiguo cede el sitio sin desaparecer y lo recién publicado se ve.
-        ForumSort::Popular => {
-            "(votes + 1) / (EXTRACT(EPOCH FROM (now() - p.created_at)) / 86400
-            + 3) DESC, p.created_at DESC, p.id DESC"
-        }
-        ForumSort::Recent => "p.created_at DESC, p.id DESC",
+        ForumSort::Popular => format!(
+            "({VOTES} + 1) / (EXTRACT(EPOCH FROM (now() - p.created_at)) / 86400 + 3) DESC,
+             p.created_at DESC, p.id DESC"
+        ),
+        ForumSort::Recent => "p.created_at DESC, p.id DESC".to_owned(),
     };
     let rows = sqlx::query_as::<_, PostRow>(&format!(
-        "SELECT {POST_FIELDS} {} WHERE ({POST_VISIBLE}) AND {LIST_FILTER}
+        "SELECT {} {} WHERE ({POST_VISIBLE}) AND {LIST_FILTER}
          ORDER BY {order} LIMIT $4 OFFSET $5",
+        post_fields(),
         post_from()
     ))
     .bind(user)
@@ -235,7 +244,8 @@ pub(crate) async fn post(
     id: Uuid,
 ) -> sqlx::Result<Option<ForumPost>> {
     sqlx::query_as::<_, PostRow>(&format!(
-        "SELECT {POST_FIELDS} {} WHERE p.id = $2 AND ({POST_VISIBLE})",
+        "SELECT {} {} WHERE p.id = $2 AND ({POST_VISIBLE})",
+        post_fields(),
         post_from()
     ))
     .bind(user)
