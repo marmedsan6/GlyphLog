@@ -9,14 +9,14 @@ pub(crate) struct Account {
     pub(crate) id: Uuid,
     pub(crate) email: String,
     pub(crate) hashed_password: Option<String>,
-    pub(crate) provider: String,
+    pub(crate) google_linked: bool,
 }
 
 pub(crate) async fn account_by_email(
     pool: &PgPool,
     email: &str,
 ) -> Result<Option<Account>, sqlx::Error> {
-    sqlx::query_as("SELECT id, email, hashed_password, provider FROM users WHERE email = $1")
+    sqlx::query_as("SELECT id, email, hashed_password, provider_id IS NOT NULL AS google_linked FROM users WHERE email = $1")
         .bind(email)
         .fetch_optional(pool)
         .await
@@ -27,7 +27,7 @@ pub(crate) async fn google_account(
     sub: &str,
 ) -> Result<Option<Account>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT id, email, hashed_password, provider FROM users WHERE provider = 'google' AND provider_id = $1",
+        "SELECT id, email, hashed_password, provider_id IS NOT NULL AS google_linked FROM users WHERE provider_id = $1",
     )
     .bind(sub)
     .fetch_optional(pool)
@@ -40,18 +40,16 @@ pub(crate) async fn insert_account(
     hash: Option<&str>,
     provider: &str,
     provider_id: Option<&str>,
-    recovery_code: Option<&[u8]>,
 ) -> Result<Account, sqlx::Error> {
     sqlx::query_as(
-        "INSERT INTO users (id, email, hashed_password, provider, provider_id, recovery_code_hash)
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, email, hashed_password, provider",
+        "INSERT INTO users (id, email, hashed_password, provider, provider_id, email_verified)
+         VALUES ($1, $2, $3, $4, $5, $4 = 'google') RETURNING id, email, hashed_password, provider_id IS NOT NULL AS google_linked",
     )
     .bind(Uuid::new_v4())
     .bind(email)
     .bind(hash)
     .bind(provider)
     .bind(provider_id)
-    .bind(recovery_code)
     .fetch_one(pool)
     .await
 }
@@ -80,77 +78,22 @@ pub(crate) async fn password_hash(
         .map(Option::flatten)
 }
 
-pub(crate) async fn user_by_recovery_code(
-    pool: &PgPool,
-    email: &str,
-    code: &[u8],
-) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT id FROM users
-         WHERE email = $1 AND recovery_code_hash = $2 AND hashed_password IS NOT NULL",
-    )
-    .bind(email)
-    .bind(code)
-    .fetch_optional(pool)
-    .await
-}
-
-/// Canjea el código por la contraseña nueva. `false` si ese código ya no es el vigente.
-pub(crate) async fn redeem_recovery_code(
-    db: &mut PgConnection,
-    user: Uuid,
-    used: &[u8],
-    password: &str,
-    next: &[u8],
-) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now()
-         WHERE id = $1 AND recovery_code_hash = $2",
-    )
-    .bind(user)
-    .bind(used)
-    .bind(password)
-    .bind(next)
-    .execute(db)
-    .await?;
-    Ok(updated.rows_affected() == 1)
-}
-
 /// `current` es el hash ya comprobado: si otra petición lo cambió antes, no se toca nada.
+/// El código de recuperación ya no se usa, pero volvería a valer con la versión anterior.
 pub(crate) async fn replace_password(
     db: &mut PgConnection,
     user: Uuid,
     current: &str,
     password: &str,
-    code: &[u8],
 ) -> Result<bool, sqlx::Error> {
     let updated = sqlx::query(
-        "UPDATE users SET hashed_password = $3, recovery_code_hash = $4, updated_at = now()
+        "UPDATE users SET hashed_password = $3, recovery_code_hash = NULL, updated_at = now()
          WHERE id = $1 AND hashed_password = $2",
     )
     .bind(user)
     .bind(current)
     .bind(password)
-    .bind(code)
     .execute(db)
-    .await?;
-    Ok(updated.rows_affected() == 1)
-}
-
-pub(crate) async fn set_recovery_code(
-    pool: &PgPool,
-    user: Uuid,
-    current_password: &str,
-    code: &[u8],
-) -> Result<bool, sqlx::Error> {
-    let updated = sqlx::query(
-        "UPDATE users SET recovery_code_hash = $3, updated_at = now()
-         WHERE id = $1 AND hashed_password = $2",
-    )
-    .bind(user)
-    .bind(current_password)
-    .bind(code)
-    .execute(pool)
     .await?;
     Ok(updated.rows_affected() == 1)
 }
@@ -214,4 +157,27 @@ pub(crate) async fn touch_device(
         .execute(db)
         .await?;
     Ok(touched.rows_affected() == 1)
+}
+
+pub(crate) async fn link_google(
+    db: &mut PgConnection,
+    user: Uuid,
+    email: &str,
+    sub: &str,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        "UPDATE users SET provider_id = $3, email_verified=true
+        WHERE id = $1 AND email = $2 AND hashed_password IS NOT NULL AND provider_id IS NULL",
+    )
+    .bind(user)
+    .bind(email)
+    .bind(sub)
+    .execute(db)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub(crate) async fn unlink_google(db: &mut PgConnection, user: Uuid) -> Result<bool, sqlx::Error> {
+    let result=sqlx::query("UPDATE users SET provider_id=NULL WHERE id=$1 AND hashed_password IS NOT NULL AND provider='local'").bind(user).execute(db).await?;
+    Ok(result.rows_affected() == 1)
 }

@@ -1,4 +1,4 @@
-//! Sesiones abiertas, código de recuperación, cambio de contraseña, descarga y borrado.
+//! Sesiones abiertas, cambio de contraseña, descarga y borrado.
 //!
 //! Cubre SPEC-recuperacion-cuenta.md y los RF-6, RF-7 y RF-9 de SPEC-app-movil.md.
 
@@ -13,13 +13,11 @@ const PASSWORD: &str = "contraseña-de-antes";
 const NEW_PASSWORD: &str = "contraseña-de-ahora";
 const ME: &str = "/api/v1/users/me";
 const SESSIONS: &str = "/api/v1/auth/sessions";
-const RECOVER: &str = "/api/v1/auth/recover";
 
 /// Una sesión abierta de verdad: token de acceso y cookie de refresco.
 struct Browser {
     token: String,
     cookie: String,
-    code: Option<String>,
 }
 
 impl Api {
@@ -38,7 +36,6 @@ impl Api {
         Browser {
             token: body["access_token"].as_str().unwrap().to_owned(),
             cookie,
-            code: body["recovery_code"].as_str().map(str::to_owned),
         }
     }
 
@@ -72,18 +69,6 @@ impl Api {
             .status();
         (access == StatusCode::OK, refresh == StatusCode::OK)
     }
-
-    async fn recover(&self, email: &str, code: &str, password: &str) -> (StatusCode, Value) {
-        let body = json!({"email": email, "recovery_code": code, "new_password": password});
-        self.post(RECOVER, "", body).await
-    }
-}
-
-fn wrong_code() -> (StatusCode, Value) {
-    (
-        StatusCode::BAD_REQUEST,
-        json!({"detail": "El correo o el código no son correctos"}),
-    )
 }
 
 #[tokio::test]
@@ -140,113 +125,7 @@ async fn cerrar_sesion_invalida_tambien_el_token_de_acceso() {
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn el_codigo_recupera_la_cuenta_una_sola_vez_y_echa_a_los_demas() {
-    let api = Api::start().await;
-    let (email, browser) = api.sign_up().await;
-    let code = browser.code.clone().unwrap();
-    let (_, device) = api
-        .companion(&Session {
-            id: Uuid::nil(),
-            token: browser.token.clone(),
-        })
-        .await;
-    assert_eq!(
-        api.get(ME, &browser.token).await.1["has_recovery_code"],
-        true
-    );
-
-    // Una contraseña que no vale no gasta el código.
-    let (status, _) = api.recover(&email, &code, "corta").await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-
-    let typed = code.to_lowercase().replace('-', " ");
-    let (status, body) = api
-        .recover(&email.to_uppercase(), &typed, NEW_PASSWORD)
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let next = body["recovery_code"].as_str().unwrap();
-    assert_ne!(next, code);
-
-    assert_eq!(api.alive(&browser).await, (false, false));
-    assert_eq!(
-        api.get("/api/v1/entries/", &device).await.0,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        api.login_status(&email, PASSWORD).await,
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
-
-    // El usado, uno inventado y un correo sin cuenta reciben la misma respuesta.
-    assert_eq!(api.recover(&email, &code, PASSWORD).await, wrong_code());
-    let invented = "0".repeat(28);
-    assert_eq!(api.recover(&email, &invented, PASSWORD).await, wrong_code());
-    assert_eq!(api.recover(&email, "nada", PASSWORD).await, wrong_code());
-    assert_eq!(
-        api.recover("nadie@example.com", next, PASSWORD).await,
-        wrong_code()
-    );
-    assert_eq!(
-        api.recover("sin-arroba", next, PASSWORD).await,
-        wrong_code()
-    );
-    assert_eq!(api.recover(&email, next, PASSWORD).await.0, StatusCode::OK);
-}
-
-#[tokio::test]
-#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn dos_peticiones_a_la_vez_con_el_mismo_codigo_no_lo_gastan_dos_veces() {
-    let api = Api::start().await;
-    let (email, browser) = api.sign_up().await;
-    let code = browser.code.unwrap();
-    let (one, two) = tokio::join!(
-        api.recover(&email, &code, "primera-contraseña"),
-        api.recover(&email, &code, "segunda-contraseña"),
-    );
-    let mut statuses = [one.0, two.0];
-    statuses.sort();
-    assert_eq!(statuses, [StatusCode::OK, StatusCode::BAD_REQUEST]);
-}
-
-/// Entrar o renovar justo mientras se recupera la cuenta no deja una sesión viva: ni con
-/// la contraseña vieja ni con la cookie de antes.
-#[tokio::test]
-#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn recuperar_la_cuenta_no_deja_colarse_a_nadie_a_la_vez() {
-    let api = Api::start().await;
-    for _ in 0..5 {
-        let (email, browser) = api.sign_up().await;
-        let code = browser.code.clone().unwrap();
-        let old = json!({"email": email, "password": PASSWORD});
-        let renew = async {
-            for _ in 0..40 {
-                api.alive(&browser).await;
-            }
-        };
-        let login = async {
-            for _ in 0..3 {
-                api.post("/api/v1/auth/login", "", old.clone()).await;
-            }
-        };
-        let (recovered, (), ()) =
-            tokio::join!(api.recover(&email, &code, NEW_PASSWORD), renew, login);
-        assert_eq!(recovered.0, StatusCode::OK, "{}", recovered.1);
-        let open: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM auth_sessions s JOIN users u ON u.id = s.user_id
-             WHERE u.email = $1 AND s.revoked_at IS NULL",
-        )
-        .bind(&email)
-        .fetch_one(&api.db)
-        .await
-        .unwrap();
-        assert_eq!(open, 0);
-    }
-}
-
-#[tokio::test]
-#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn cambiar_la_contrasena_conserva_solo_esta_sesion_y_anula_el_codigo() {
+async fn cambiar_la_contrasena_conserva_solo_esta_sesion() {
     let api = Api::start().await;
     let path = "/api/v1/users/me/password";
     let (email, here) = api.sign_up().await;
@@ -266,7 +145,7 @@ async fn cambiar_la_contrasena_conserva_solo_esta_sesion_y_anula_el_codigo() {
     assert_eq!(api.get(ME, &there.token).await.0, StatusCode::OK);
 
     let (status, body) = change(PASSWORD, NEW_PASSWORD).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert_eq!(api.alive(&here).await, (true, true));
     assert_eq!(api.alive(&there).await, (false, false));
     assert_eq!(
@@ -274,81 +153,31 @@ async fn cambiar_la_contrasena_conserva_solo_esta_sesion_y_anula_el_codigo() {
         StatusCode::UNAUTHORIZED
     );
     assert_eq!(api.login_status(&email, NEW_PASSWORD).await, StatusCode::OK);
-
-    // El código de antes ya no vale; el que se acaba de entregar, sí.
-    let old = here.code.as_deref().unwrap();
-    assert_eq!(api.recover(&email, old, PASSWORD).await, wrong_code());
-    let new = body["recovery_code"].as_str().unwrap();
-    assert_eq!(api.recover(&email, new, PASSWORD).await.0, StatusCode::OK);
 }
 
 #[tokio::test]
 #[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn generar_otro_codigo_pide_la_contrasena_y_anula_el_anterior() {
-    let api = Api::start().await;
-    let path = "/api/v1/users/me/recovery-code";
-    let (email, browser) = api.sign_up().await;
-    let old = browser.code.unwrap();
-    let ask =
-        |password: &str| api.post(path, &browser.token, json!({"current_password": password}));
-
-    assert_eq!(ask("no-es-esta").await.0, StatusCode::BAD_REQUEST);
-    let (status, body) = ask(PASSWORD).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(api.recover(&email, &old, NEW_PASSWORD).await, wrong_code());
-    let new = body["recovery_code"].as_str().unwrap();
-    assert_eq!(
-        api.recover(&email, new, NEW_PASSWORD).await.0,
-        StatusCode::OK
-    );
-}
-
-#[tokio::test]
-#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn una_cuenta_de_google_no_tiene_contrasena_ni_codigo() {
+async fn una_cuenta_de_google_no_tiene_contrasena() {
     let api = google_api().await;
     let name = Uuid::new_v4().simple().to_string();
     let email = format!("{name}@example.com");
     let (_, created) = api
         .post("/api/v1/auth/google", "", google_token(&email, &name, true))
         .await;
-    assert!(created.get("recovery_code").is_none(), "{created}");
     let token = created["access_token"].as_str().unwrap();
     let (_, profile) = api.get(ME, token).await;
     assert_eq!(profile["has_password"], false);
-    assert_eq!(profile["has_recovery_code"], false);
+    assert_eq!(profile["email_verified"], true);
+    assert_eq!(
+        api.delete("/api/v1/users/me/google", token).await.0,
+        StatusCode::CONFLICT
+    );
 
     let body = json!({"current_password": "", "new_password": NEW_PASSWORD});
     let (status, _) = api
         .put("/api/v1/users/me/password", token, body.clone())
         .await;
     assert_eq!(status, StatusCode::CONFLICT);
-    let (status, _) = api
-        .post("/api/v1/users/me/recovery-code", token, body)
-        .await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    assert_eq!(
-        api.recover(&email, &"0".repeat(28), NEW_PASSWORD).await,
-        wrong_code()
-    );
-}
-
-#[tokio::test]
-#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
-async fn recuperar_tiene_el_mismo_limite_de_intentos_que_entrar() {
-    let api = Api::with(AccountConfig {
-        rate_limit_login: "2/minute".into(),
-        ..unlimited()
-    })
-    .await;
-    for expected in [
-        StatusCode::BAD_REQUEST,
-        StatusCode::BAD_REQUEST,
-        StatusCode::TOO_MANY_REQUESTS,
-    ] {
-        let (status, _) = api.recover("a@example.com", "x", NEW_PASSWORD).await;
-        assert_eq!(status, expected);
-    }
 }
 
 #[tokio::test]
@@ -820,3 +649,112 @@ async fn borrar_la_cuenta_no_deja_filas_ni_archivos_y_respeta_los_ajenos() {
         .unwrap();
     assert_eq!(spend, None);
 }
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn vincular_google_es_exclusivo_y_conserva_las_credenciales() {
+    let api = google_api().await;
+    let (a, first) = api.sign_up().await;
+    let (b, second) = api.sign_up().await;
+    let sub = Uuid::new_v4().to_string();
+    let path = "/api/v1/users/me/google";
+    let link = |session: &Browser, email: &str| {
+        let request = api
+            .request(Method::POST, path, &session.token)
+            .json(&google_token(email, &sub, true));
+        send(request)
+    };
+    assert_eq!(link(&first, &b).await.0, StatusCode::CONFLICT);
+    let (left, right) = tokio::join!(link(&first, &a), link(&second, &b));
+    let (email, winner, other, loser, conflict) = if left.0 == StatusCode::NO_CONTENT {
+        (a, first, b, second, right)
+    } else {
+        assert_eq!(right.0, StatusCode::NO_CONTENT);
+        (b, second, a, first, left)
+    };
+    assert_eq!(conflict.0, StatusCode::CONFLICT);
+    assert!(
+        conflict.1["detail"]
+            .as_str()
+            .unwrap()
+            .contains("otra cuenta")
+    );
+    assert_eq!(link(&loser, &other).await.0, StatusCode::CONFLICT);
+    assert_eq!(api.get(ME, &loser.token).await.1["google_linked"], false);
+    assert_eq!(api.get(ME, &winner.token).await.1["google_linked"], true);
+    assert_eq!(api.login_status(&email, PASSWORD).await, StatusCode::OK);
+    let google = || api.post("/api/v1/auth/google", "", google_token(&email, &sub, true));
+    assert_eq!(google().await.1["user"]["email"], email);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn cambiar_la_contrasena_desde_el_perfil_conserva_google() {
+    let api = google_api().await;
+    let (email, browser) = api.sign_up().await;
+    let identity = google_token(&email, &Uuid::new_v4().to_string(), true);
+    let link = api
+        .post("/api/v1/users/me/google", &browser.token, identity.clone())
+        .await;
+    assert_eq!(link.0, StatusCode::NO_CONTENT);
+    let change = json!({"current_password": PASSWORD, "new_password": NEW_PASSWORD});
+    assert_eq!(
+        api.put("/api/v1/users/me/password", &browser.token, change)
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    let google = api.post("/api/v1/auth/google", "", identity).await;
+    assert_eq!(google.1["user"]["email"], email);
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn registro_exige_una_prueba_valida_de_un_solo_uso() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    let used = Arc::new(AtomicBool::new(false));
+    let fake = Router::new().route(
+        "/",
+        axum::routing::post(move |body: String| async move {
+            let mut result =
+                json!({"success":true,"hostname":"glyphlog.qzz.io","action":"register"});
+            match body.as_str() {
+                "secret=test&response=ok" if !used.swap(true, Ordering::SeqCst) => (),
+                "secret=test&response=host" => result["hostname"] = json!("otro.example"),
+                "secret=test&response=action" => result["action"] = json!("login"),
+                "secret=test&response=down" => return (StatusCode::BAD_GATEWAY, Json(result)),
+                _ => result = json!({"success":false,"error-codes":["timeout-or-duplicate"]}),
+            }
+            (StatusCode::OK, Json(result))
+        }),
+    );
+    let api = Api::with(AccountConfig {
+        turnstile_url: serve(fake).await,
+        turnstile_secret: "test".into(),
+        ..unlimited()
+    })
+    .await;
+    let register = |token: Option<&str>| {
+        let mut input =
+            json!({"email":format!("{}@example.com", Uuid::new_v4()),"password":PASSWORD});
+        if let Some(value) = token {
+            input["captcha_token"] = json!(value);
+        }
+        api.post("/api/v1/auth/register", "", input)
+    };
+    for token in [None, Some("bad"), Some("host"), Some("action")] {
+        assert_eq!(register(token).await.0, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(
+        register(Some("down")).await.0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(register(Some("ok")).await.0, StatusCode::CREATED);
+    assert_eq!(register(Some("ok")).await.0, StatusCode::BAD_REQUEST);
+}
+
+#[path = "http_mail_tests.rs"]
+mod mail;

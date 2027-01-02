@@ -50,7 +50,7 @@ Hecho cuando: una obra de cada tipo entra en Favoritas y en una lista propia, y 
 ## Hito 1.2.3: recuperar la cuenta y freno a los bots
 
 - **Enlace por correo**, válido una hora y una sola vez. La respuesta es la misma exista o no la cuenta. Al cambiar la contraseña se cierran las demás sesiones, como ahora.
-- **Se mantienen** el código, como segunda vía, y el registro con contraseña.
+- **Se mantiene** el registro con contraseña. El código de recuperación se quita (Mario, 02/01/2027): el enlace lo sustituye.
 - **Vincular Google** desde el perfil, con la sesión abierta.
 - **Correo confirmado** para poder publicar en la comunidad. Las cuentas de Google ya lo tienen.
 - **Captcha** (Cloudflare Turnstile) en registro y recuperación, y en el acceso tras varios fallos. Se comprueba en el servidor.
@@ -59,10 +59,10 @@ Coste, comprobado el 01/01/2027:
 
 | Pieza | Gratis | Fuente |
 |---|---|---|
-| Resend (correo) | 3.000 al mes, 100 al día | [Precios](https://resend.com/pricing) |
+| Gmail por SMTP (correo) | Unos 500 al día | [Límites](https://support.google.com/mail/answer/22839) |
 | Turnstile (captcha) | 20 widgets | [Planes](https://developers.cloudflare.com/turnstile/plans/) |
 
-`glyphlog.qzz.io` tiene el DNS en Cloudflare, así que en principio se puede verificar como remitente. **Lo primero del hito es esa prueba:** si el correo no llega a Gmail y Outlook, o cae en spam, se decide entre quedarse con el código o dejar solo Google. Cambia la ADR-034, que descartó el correo para no depender de un tercero, y añade dos proveedores a la página de privacidad.
+Resend, la primera idea, no admite `qzz.io` por ser un dominio público gratuito (02/01/2027). Mario eligió enviar desde la cuenta de Gmail de GlyphLog: la prueba llegó a la bandeja de entrada de Gmail y a la de la Universidad de Sevilla. Falta probar Outlook. **Lo primero del hito es esa prueba:** si el correo no llega a Gmail y Outlook, o cae en spam, se decide entre quedarse con el código o dejar solo Google. Cambia la ADR-034, que descartó el correo para no depender de un tercero, y añade dos proveedores a la página de privacidad.
 
 Hecho cuando: una cuenta de prueba recupera el acceso desde Gmail y desde Outlook, un enlace usado o caducado no vale, y un registro sin captcha válido se rechaza.
 

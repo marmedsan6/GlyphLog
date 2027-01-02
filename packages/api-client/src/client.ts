@@ -218,7 +218,10 @@ export class GlyphLogClient {
 
 function parseDetail(text: string, status: number): string {
   try {
-    const parsed = JSON.parse(text) as { detail?: unknown };
+    const parsed = JSON.parse(text) as { detail?: unknown; code?: unknown };
+    if (parsed.code === "captcha_required") {
+      return "Espera 15 minutos o inicia sesión antes desde la web de GlyphLog.";
+    }
     if (typeof parsed.detail === "string") return parsed.detail;
   } catch {
     // cuerpo no JSON

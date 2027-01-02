@@ -1,15 +1,17 @@
 import type { ReactElement } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as account from '@/services/account.service'
+import { unlinkGoogle } from '@/services/auth.service'
 import { AccountDataCard } from './account-data-card'
 import { SecurityCard } from './security-card'
 import { SessionsCard } from './sessions-card'
 
 vi.mock('@/services/account.service')
+vi.mock('@/services/auth.service')
 const logout = vi.hoisted(() => vi.fn())
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ isAuthenticated: true, login: vi.fn(), logout }),
@@ -32,6 +34,8 @@ function renderCard(card: ReactElement) {
 
 beforeEach(() => vi.resetAllMocks())
 
+const OWNER = { email: 'ana@example.com', emailVerified: true }
+
 describe('SessionsCard', () => {
   it('cierra otra sesión y no ofrece cerrar la propia', async () => {
     const session = { created_at: '2026-12-01T10:00:00Z', last_used_at: '2026-12-02T10:00:00Z' }
@@ -50,36 +54,60 @@ describe('SessionsCard', () => {
 })
 
 describe('SecurityCard', () => {
-  it('avisa a quien no tiene código y se lo enseña al crearlo', async () => {
-    vi.mocked(account.renewRecoveryCode).mockResolvedValue('NNNN-VVVV')
-    const user = renderCard(<SecurityCard hasRecoveryCode={false} />)
+  it('pide el enlace para confirmar el correo una vez, y no lo ofrece si ya está confirmado', async () => {
+    vi.mocked(account.requestEmailConfirmation).mockResolvedValue()
+    const user = renderCard(<SecurityCard {...OWNER} emailVerified={false} />)
+    expect(screen.getByText(/Sin confirmar/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Enviar enlace' }))
+    expect(await screen.findByText('Enlace enviado. Mira también en spam.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Enviado' })).toBeDisabled()
+    cleanup()
 
-    expect(screen.getByText(/Aún no tienes código de recuperación/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Crear código de recuperación' }))
-    await user.type(screen.getByLabelText('Contraseña actual'), 'secreto123')
-    await user.click(screen.getByRole('button', { name: 'Generar código' }))
-
-    expect(await screen.findByTestId('recovery-code')).toHaveTextContent('NNNN-VVVV')
-    expect(vi.mocked(account.renewRecoveryCode).mock.calls[0][0]).toBe('secreto123')
-    expect(screen.getByRole('button', { name: 'Terminar' })).toBeDisabled()
+    renderCard(<SecurityCard {...OWNER} />)
+    expect(screen.getByText('Confirmado')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Enviar enlace' })).not.toBeInTheDocument()
   })
+
+  it('vuelve a mirar el perfil al regresar del correo, hasta que esté confirmado', () => {
+    const refresh = vi.spyOn(QueryClient.prototype, 'invalidateQueries')
+    renderCard(<SecurityCard {...OWNER} emailVerified={false} />)
+    fireEvent.focus(window)
+    expect(refresh).toHaveBeenCalledTimes(2)
+    cleanup()
+
+    refresh.mockClear()
+    renderCard(<SecurityCard {...OWNER} />)
+    fireEvent.focus(window)
+    expect(refresh).not.toHaveBeenCalled()
+    refresh.mockRestore()
+  })
+
+  it('desvincula Google solo después de confirmarlo', async () => {
+    vi.mocked(unlinkGoogle).mockResolvedValue()
+    const user = renderCard(<SecurityCard {...OWNER} googleLinked />)
+    await user.click(screen.getByRole('button', { name: 'Desvincular Google' }))
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(unlinkGoogle).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Desvincular Google' }))
+    await user.click(screen.getByRole('button', { name: 'Desvincular' }))
+    await waitFor(() => expect(unlinkGoogle).toHaveBeenCalledOnce())
+  })
+
 })
 
 describe('Cambiar la contraseña', () => {
-  it('avisa de que el código cambia y enseña el nuevo', async () => {
-    vi.mocked(account.changePassword).mockResolvedValue('NNNN-VVVV')
-    const user = renderCard(<SecurityCard hasRecoveryCode />)
+  it('avisa de lo que se cierra, lo confirma y vuelve a la tarjeta', async () => {
+    vi.mocked(account.changePassword).mockResolvedValue()
+    const user = renderCard(<SecurityCard {...OWNER} />)
 
     await user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }))
-    expect(screen.getByText(/el que tienes dejará de valer/)).toBeInTheDocument()
+    expect(screen.getByText(/Se cerrarán tus demás sesiones/)).toBeInTheDocument()
     await user.type(screen.getByLabelText('Contraseña actual'), 'secreto123')
     await user.type(screen.getByLabelText('Contraseña nueva'), 'secreto456')
     await user.type(screen.getByLabelText('Repite la contraseña nueva'), 'secreto456')
     await user.click(screen.getByRole('button', { name: 'Guardar contraseña' }))
 
-    expect(await screen.findByTestId('recovery-code')).toHaveTextContent('NNNN-VVVV')
-    expect(screen.getByRole('status')).toHaveTextContent('el anterior ya no vale')
-    await user.click(screen.getByLabelText('Lo he guardado'))
+    expect(await screen.findByText('Contraseña cambiada.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Terminar' }))
     expect(screen.getByRole('button', { name: 'Cambiar contraseña' })).toBeInTheDocument()
   })

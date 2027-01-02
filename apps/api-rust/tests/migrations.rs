@@ -153,8 +153,8 @@ async fn adoption_preserves_rows_and_alembic_revision() {
         )
         .await
         .unwrap();
-        // Las columnas que añaden la 0006 y la 0011 no cuentan: lo que se comprueba es lo que ya había.
-        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash' - 'hidden_types')::text, xmin::text FROM users u";
+        // Las columnas que añaden la 0006, la 0011 y la 0014 no cuentan: lo que se comprueba es lo que ya había.
+        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash' - 'hidden_types' - 'email_verified')::text, xmin::text FROM users u";
         let before: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
         success(command(url, "--migrate").output().unwrap());
         let after: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
@@ -301,7 +301,7 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12,13,14]);
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
         revert_to(db, url, 6).await;
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
@@ -525,4 +525,51 @@ async fn lists_reach_the_accounts_that_already_exist_and_revert_without_losing_w
         success(command(url, "--migrate").output().unwrap());
     })
     .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn google_link_preserves_existing_credentials_in_both_directions() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        revert_to(db, url, 12).await;
+        db.execute(
+            "INSERT INTO users (id, email, provider, provider_id, hashed_password, recovery_code_hash)
+             VALUES (gen_random_uuid(), 'local@example.com', 'local', NULL, 'hash', decode(repeat('00',32),'hex')),
+                    (gen_random_uuid(), 'google@example.com', 'google', 'original', NULL, NULL)",
+        )
+        .await
+        .unwrap();
+        let credentials = "SELECT email, provider, provider_id, hashed_password, recovery_code_hash
+                           FROM users ORDER BY email";
+        type Row = (String, String, Option<String>, Option<String>, Option<Vec<u8>>);
+        let before = sqlx::query_as::<_, Row>(credentials).fetch_all(&mut *db).await.unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        assert_eq!(sqlx::query_as::<_, Row>(credentials).fetch_all(&mut *db).await.unwrap(), before);
+        assert!(db.execute("UPDATE users SET provider_id = 'original' WHERE provider = 'local'").await.is_err());
+        db.execute("UPDATE users SET provider_id = 'nuevo' WHERE provider = 'local'").await.unwrap();
+        revert_to(db, url, 12).await;
+        assert_eq!(sqlx::query_as::<_, Row>(credentials).fetch_all(db).await.unwrap(), before);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn mail_migration_verifies_only_google_and_cascades() {
+    with_database(async |db,url|{
+        success(command(url,"--migrate").output().unwrap());
+        revert_to(db,url,13).await;
+        db.execute("INSERT INTO users(id,email,provider,provider_id) VALUES
+          (gen_random_uuid(),'a@example.com','local',NULL),
+          (gen_random_uuid(),'b@example.com','local','linked'),
+          (gen_random_uuid(),'c@example.com','google','original')").await.unwrap();
+        success(command(url,"--migrate").output().unwrap());
+        assert_eq!(sqlx::query_scalar::<_,bool>("SELECT email_verified FROM users ORDER BY email").fetch_all(&mut *db).await.unwrap(),[false,true,true]);
+        db.execute("INSERT INTO account_mail_tokens SELECT id,'confirm',decode(repeat('00',32),'hex'),now() FROM users WHERE NOT email_verified;
+        DELETE FROM users WHERE NOT email_verified").await.unwrap();
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM account_mail_tokens").fetch_one(&mut *db).await.unwrap(),0);
+        revert_to(db,url,13).await;
+        assert!(sqlx::query_scalar::<_,bool>("SELECT to_regclass('account_mail_tokens') IS NULL AND to_regclass('account_mail_sends') IS NULL").fetch_one(db).await.unwrap());
+    }).await;
 }

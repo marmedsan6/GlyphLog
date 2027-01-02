@@ -81,7 +81,10 @@ apiClient.interceptors.response.use(
       // que renovar, se limpia el token y la caché para que los datos de una
       // cuenta previa no lleguen a la siguiente.
       clearSession()
-      rememberReturnTo(window.location)
+      // La vuelta de Google ocurre en /login, pero la vinculación empezó en el perfil.
+      rememberReturnTo(
+        requestUrl === '/users/me/google' ? { pathname: '/profile', search: '' } : window.location
+      )
       // El aviso de sesión caducada lo pinta LoginPage a partir del query param.
       window.location.href = '/login?sessionExpired=1'
     }

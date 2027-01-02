@@ -39,7 +39,7 @@ use crate::{
     account_data_service, account_export,
     account_input::{
         AccountDeletion, Activation, AssistantTokenRequest, Credentials, PasswordChange,
-        PasswordConfirmation, RecoverRequest, device_uuid, google_token,
+        device_uuid, google_token,
     },
     account_service::{AccountService, RegisterResponse, TokenResponse},
     ai_quota,
@@ -71,13 +71,12 @@ use crate::{
     },
     listing_service::{self, ListingPage, ListingQuery},
     llm::{JsonLlm, LlmError},
-    openapi,
+    openapi, password_service,
     profile_service::{self, AvatarResponse, ProfileResponse},
     progress::ProgressUpdate,
     progress_history::{self, HistoryPage, ResetRequest},
     proxy_headers::{ClientHost, ForwardedScheme},
     rate_limit, recommendation_service,
-    recovery_service::{self, RecoveryCodeResponse},
     season::GameWindow,
     session_service::{self, Opened, SessionList, SessionService},
     stats_service::{self, Overview},
@@ -223,11 +222,16 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(register).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(login).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(google).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(link_google).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .routes(routes!(refresh_token))
         .routes(routes!(logout))
         .routes(routes!(list_sessions))
         .routes(routes!(revoke_session))
-        .routes(routes!(recover_account).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(request_recovery).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(recover_link).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(request_confirmation).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(confirm_email).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
+        .routes(routes!(unlink_google).layer(DefaultBodyLimit::max(MAX_ANONYMOUS_BODY)))
         .route("/api/v1/devices", get(devices_redirect))
         .routes(routes!(list_devices))
         .routes(routes!(revoke_device))
@@ -261,7 +265,6 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(delete_account))
         .routes(routes!(export_account))
         .routes(routes!(change_password))
-        .routes(routes!(renew_recovery_code))
         .routes(routes!(upload_avatar, delete_avatar).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
         .routes(routes!(send_feedback).layer(DefaultBodyLimit::max(MAX_BODY_SIZE)))
         .routes(routes!(inbox))
@@ -322,6 +325,8 @@ async fn health() -> Json<Health> {
     post, path = "/api/v1/auth/register", tag = "auth",
     request_body = openapi::UserCreate,
     responses(
+        (status = 400, description = "Captcha no válido", body = ErrorBody),
+        (status = 503, description = "Cloudflare no disponible", body = ErrorBody),
         (status = 201, description = "Creado", body = RegisterResponse),
         (status = 409, description = "Conflicto con el estado actual", body = ErrorBody),
         (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
@@ -337,14 +342,23 @@ async fn register(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<(StatusCode, HeaderMap, Json<RegisterResponse>), ApiError> {
-    let credentials = Credentials::parse(parse_json(&headers, &body)?, true)?;
+    let input = parse_json(&headers, &body)?;
+
+    let credentials = Credentials::parse(input, true)?;
     state
         .account
         .limiter
         .check(rate_limit::Route::Register, client_host(peer, client))?;
-    let (user, code) = state.account.register(&state.pool, credentials).await?;
+    let user = state.account.register(&state.pool, credentials).await?;
     let (cookies, session) = open_session(&state, &user, &headers).await?;
-    let response = state.account.register_response(user, session, Some(code))?;
+    // Un correo mal escrito conviene descubrirlo pronto: es la única forma de recuperar la
+    // cuenta. Si no se puede mandar, la cuenta ya está creada y se pide desde el perfil.
+    if let Some(mail) = state.account.mailer.clone()
+        && mail.issue(&state.pool, user.id, "confirm").await.is_err()
+    {
+        eprintln!("No se pudo preparar el correo de confirmación de una cuenta nueva");
+    }
+    let response = state.account.register_response(user, session)?;
     Ok((StatusCode::CREATED, cookies, Json(response)))
 }
 
@@ -352,6 +366,8 @@ async fn register(
     post, path = "/api/v1/auth/login", tag = "auth",
     request_body = Credentials,
     responses(
+        (status = 400, description = "Se requiere captcha", body = AccountError),
+        (status = 503, description = "Cloudflare no disponible", body = ErrorBody),
         (status = 200, description = "OK", body = TokenResponse),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
@@ -406,8 +422,44 @@ async fn google(
         .check(rate_limit::Route::Google, client_host(peer, client))?;
     let user = state.account.google(&state.pool, &token).await?;
     let (cookies, session) = open_session(&state, &user, &headers).await?;
-    let response = state.account.register_response(user, session, None)?;
+    let response = state.account.register_response(user, session)?;
     Ok((cookies, Json(response)))
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/users/me/google", tag = "users",
+    security(("bearer" = [])),
+    request_body = openapi::GoogleLoginRequest,
+    responses(
+        (status = 204, description = "Google vinculado"),
+        (status = 400, description = "Identidad no válida", body = ErrorBody),
+        (status = 401, description = "Se requiere una sesión web", body = ErrorBody),
+        (status = 409, description = "Cuenta incompatible o ya vinculada", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Google no disponible", body = ErrorBody),
+    )
+)]
+async fn link_google(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    let bearer = bearer_token(&headers)?;
+    let token = parse_json(&headers, &body).and_then(google_token);
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Google, client_host(peer, client))?;
+    state
+        .account
+        .link_google(&state.pool, &state.jwt, bearer, token)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ── Sesión web con cookie de refresco (etapa 4, RF-5) ───────────────────────
@@ -543,48 +595,217 @@ async fn revoke_session(
     Ok(StatusCode::NO_CONTENT)
 }
 
-// ── Contraseña y código de recuperación (SPEC-recuperacion-cuenta.md) ────────
+#[derive(utoipa::ToSchema, Serialize)]
+struct AccountError {
+    code: String,
+    detail: String,
+}
+
+#[derive(utoipa::ToSchema, serde::Deserialize)]
+struct MailRequest {
+    #[schema(format=Email)]
+    email: String,
+    captcha_token: Option<String>,
+}
+
+#[derive(utoipa::ToSchema, Serialize)]
+struct LinkPassword {
+    token: String,
+    #[schema(min_length = 8, max_length = 128)]
+    new_password: String,
+}
+
+#[derive(utoipa::ToSchema, Serialize)]
+struct MailToken {
+    token: String,
+}
+
+fn mailer(state: &AppState) -> Result<Arc<crate::Mailer>, ApiError> {
+    state
+        .account
+        .mailer
+        .clone()
+        .ok_or(crate::mail_service::DISABLED)
+}
 
 #[utoipa::path(
-    post, path = "/api/v1/auth/recover", tag = "auth",
-    request_body = RecoverRequest,
+    post, path = "/api/v1/auth/recover/request", tag = "auth",
+    request_body = MailRequest,
     responses(
-        (status = 200, description = "Contraseña cambiada; el código usado deja de valer", body = RecoveryCodeResponse),
-        (status = 400, description = "El correo o el código no son correctos", body = ErrorBody),
-        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 202, description = "Solicitud aceptada"),
+        (status = 400, description = "Enlace o captcha no válido", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String),
         (status = 422, description = "Datos no válidos", body = ErrorBody),
-        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
+        (status = 429, description = "Demasiadas peticiones", body = ErrorBody),
         (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
     )
 )]
-async fn recover_account(
+async fn request_recovery(
     State(state): State<AppState>,
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     client: Option<Extension<ClientHost>>,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<
-    (
-        [(header::HeaderName, &'static str); 1],
-        Json<RecoveryCodeResponse>,
-    ),
-    ApiError,
-> {
-    let request = RecoverRequest::parse(parse_json(&headers, &body)?)?;
+) -> Result<StatusCode, ApiError> {
     state
         .account
         .limiter
-        .check(rate_limit::Route::Recover, client_host(peer, client))?;
-    let response = recovery_service::recover(&state.pool, request).await?;
-    Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
+        .check(rate_limit::Route::Mail, client_host(peer, client))?;
+    let mail = mailer(&state)?;
+    let input: MailRequest = serde_json::from_value(parse_json(&headers, &body)?)
+        .map_err(|_| ApiError::Invalid("Se requiere el correo".into()))?;
+    let email = crate::account_input::normalize_email(&input.email)
+        .ok_or(ApiError::Invalid("Correo no válido".into()))?;
+    state
+        .account
+        .turnstile
+        .check(input.captcha_token.as_deref(), "recover")
+        .await?;
+    mail.request(state.pool.clone(), email);
+    Ok(StatusCode::ACCEPTED)
 }
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/recover/link", tag = "auth",
+    request_body = LinkPassword,
+    responses(
+        (status = 204, description = "Contraseña cambiada; se cierran todas las sesiones y los dispositivos"),
+        (status = 400, description = "Enlace o captcha no válido", body = AccountError),
+        (status = 413, description = "Cuerpo demasiado grande", body = String),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Demasiadas peticiones", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
+async fn recover_link(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Redeem, client_host(peer, client))?;
+    mailer(&state)?;
+    let input = parse_json(&headers, &body)?;
+    let token = input
+        .get("token")
+        .and_then(Value::as_str)
+        .ok_or(ApiError::LinkInvalid)?;
+    let password = crate::account_input::new_password(crate::account_input::body_object(&input)?)?;
+    let email = crate::mail_service::recover(&state.pool, token, password).await?;
+    state.account.forgive(&email)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/users/me/email/confirmation", tag = "users",
+    security(("bearer" = [])),
+    responses(
+        (status = 202, description = "Solicitud aceptada"),
+        (status = 401, description = "Se requiere sesión web", body = ErrorBody),
+        (status = 409, description = "Estado de cuenta incompatible", body = ErrorBody),
+        (status = 429, description = "Demasiadas peticiones", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
+async fn request_confirmation(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Mail, client_host(peer, client))?;
+    let session = crate::auth::authenticate_session(
+        &mut *state.pool.acquire().await?,
+        &state.jwt,
+        bearer_token(&headers)?,
+    )
+    .await?;
+    if session.session_id.is_none() {
+        return Err(ApiError::Unauthorized("Inicia sesión de nuevo"));
+    }
+    mailer(&state)?
+        .issue(&state.pool, session.user_id, "confirm")
+        .await?;
+    Ok(StatusCode::ACCEPTED)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/auth/email/confirm", tag = "auth",
+    request_body = MailToken,
+    responses(
+        (status = 204, description = "Operación completada"),
+        (status = 400, description = "Enlace o captcha no válido", body = AccountError),
+        (status = 413, description = "Cuerpo demasiado grande", body = String),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Demasiadas peticiones", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+        (status = 503, description = "Servicio no disponible", body = ErrorBody),
+    )
+)]
+async fn confirm_email(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<StatusCode, ApiError> {
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Redeem, client_host(peer, client))?;
+    mailer(&state)?;
+    let input = parse_json(&headers, &body)?;
+    let token = input
+        .get("token")
+        .and_then(Value::as_str)
+        .ok_or(ApiError::LinkInvalid)?;
+    crate::mail_service::confirm(&state.pool, token).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/users/me/google", tag = "users",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "Operación completada"),
+        (status = 401, description = "Se requiere sesión web", body = ErrorBody),
+        (status = 409, description = "Estado de cuenta incompatible", body = ErrorBody),
+        (status = 429, description = "Demasiadas peticiones", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn unlink_google(
+    State(state): State<AppState>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: Option<Extension<ClientHost>>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    state
+        .account
+        .limiter
+        .check(rate_limit::Route::Google, client_host(peer, client))?;
+    crate::account_service::unlink_google(&state.pool, &state.jwt, bearer_token(&headers)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Contraseña (SPEC-recuperacion-cuenta.md) ─────────────────────────────────
 
 #[utoipa::path(
     put, path = "/api/v1/users/me/password", tag = "users",
     security(("bearer" = [])),
     request_body = PasswordChange,
     responses(
-        (status = 200, description = "Contraseña cambiada, con otro código de recuperación; se cierran las demás sesiones y los dispositivos", body = RecoveryCodeResponse),
+        (status = 204, description = "Contraseña cambiada; se cierran las demás sesiones y los dispositivos"),
         (status = 400, description = "La contraseña actual no es correcta", body = ErrorBody),
         (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
         (status = 409, description = "La cuenta entra con Google", body = ErrorBody),
@@ -611,51 +832,8 @@ async fn change_password(
         .account
         .limiter
         .check(rate_limit::Route::Password, client_host(peer, client))?;
-    let response =
-        recovery_service::change_password(&state.pool, &state.jwt, token, request).await?;
-    Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
-}
-
-#[utoipa::path(
-    post, path = "/api/v1/users/me/recovery-code", tag = "users",
-    security(("bearer" = [])),
-    request_body = PasswordConfirmation,
-    responses(
-        (status = 200, description = "Código nuevo; el anterior deja de valer", body = RecoveryCodeResponse),
-        (status = 400, description = "La contraseña actual no es correcta", body = ErrorBody),
-        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
-        (status = 409, description = "La cuenta entra con Google", body = ErrorBody),
-        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
-        (status = 422, description = "Datos no válidos", body = ErrorBody),
-        (status = 429, description = "Límite de peticiones alcanzado", body = ErrorBody),
-        (status = 500, description = "Error interno", body = ErrorBody),
-    )
-)]
-async fn renew_recovery_code(
-    State(state): State<AppState>,
-    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
-    client: Option<Extension<ClientHost>>,
-    headers: HeaderMap,
-    body: Admitted<Bytes>,
-) -> Result<
-    (
-        [(header::HeaderName, &'static str); 1],
-        Json<RecoveryCodeResponse>,
-    ),
-    ApiError,
-> {
-    let Admitted {
-        body,
-        permit: _permit,
-    } = body;
-    let token = bearer_token(&headers)?;
-    let request = parse_json(&headers, &body).and_then(PasswordConfirmation::parse);
-    state
-        .account
-        .limiter
-        .check(rate_limit::Route::Password, client_host(peer, client))?;
-    let response = recovery_service::renew_code(&state.pool, &state.jwt, token, request).await?;
-    Ok(([(header::CACHE_CONTROL, NO_STORE)], Json(response)))
+    password_service::change_password(&state.pool, &state.jwt, token, request).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ── Descargar los datos y borrar la cuenta (RF-7 y RF-9) ─────────────────────

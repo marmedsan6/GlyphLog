@@ -43,6 +43,9 @@ mod glyphai_proposals;
 mod glyphai_service;
 mod glyphai_tools;
 mod google_auth;
+mod mail_repository;
+mod mail_service;
+pub use mail_service::Mailer;
 mod home_repository;
 mod home_service;
 mod http;
@@ -60,6 +63,7 @@ mod listing_service;
 mod listing_tool;
 mod llm;
 mod openapi;
+mod password_service;
 mod profile_repository;
 mod profile_service;
 mod progress;
@@ -69,7 +73,6 @@ mod progress_history_repository;
 mod proxy_headers;
 mod rate_limit;
 mod recommendation_service;
-mod recovery_service;
 mod season;
 mod session_repository;
 mod session_service;
@@ -83,6 +86,7 @@ mod stats_service;
 mod support_tests;
 mod title_match;
 mod trakt_client;
+mod turnstile;
 mod work;
 mod work_clients;
 mod works_repository;
@@ -99,12 +103,16 @@ pub use proxy_headers::with_proxy_headers;
 
 /// Configuración de la emisión de JWT, las cuotas de cuenta y el inicio de sesión con Google.
 pub struct AccountConfig {
+    pub mailer: Option<std::sync::Arc<Mailer>>,
     pub access_token_expire_minutes: i64,
     pub rate_limit_register: String,
     pub rate_limit_login: String,
     /// Intentos de contraseña fallidos por cuenta, vengan de la IP que vengan.
     pub rate_limit_login_account: String,
     pub google_client_id: String,
+    pub turnstile_secret: String,
+    pub turnstile_hostname: String,
+    pub turnstile_url: String,
     pub google_jwks_url: String,
     /// La cookie de refresco viaja con `Secure`. Se apaga en desarrollo sobre http.
     pub refresh_cookie_secure: bool,
@@ -119,11 +127,15 @@ pub struct AccountConfig {
 impl Default for AccountConfig {
     fn default() -> Self {
         Self {
+            mailer: None,
             access_token_expire_minutes: 60,
             rate_limit_register: "3/minute".into(),
             rate_limit_login: "5/minute".into(),
             rate_limit_login_account: "10/15 minutes".into(),
             google_client_id: String::new(),
+            turnstile_secret: String::new(),
+            turnstile_hostname: "glyphlog.qzz.io".into(),
+            turnstile_url: "https://challenges.cloudflare.com/turnstile/v0/siteverify".into(),
             google_jwks_url: google_auth::DEFAULT_JWKS_URL.into(),
             refresh_cookie_secure: true,
             refresh_ttl_days: 90,

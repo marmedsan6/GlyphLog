@@ -4,9 +4,10 @@ import { PROFILE_QUERY_KEY } from '@/hooks/useProfile'
 import {
   changePassword,
   listSessions,
-  renewRecoveryCode,
+  requestEmailConfirmation,
   revokeSession,
 } from '@/services/account.service'
+import { unlinkGoogle } from '@/services/auth.service'
 
 const SESSIONS_QUERY_KEY = 'sessions'
 
@@ -29,7 +30,7 @@ export function useChangePassword() {
 
   return useMutation({
     mutationFn: changePassword,
-    // El servidor cierra las demás sesiones, desconecta los dispositivos y crea otro código.
+    // El servidor cierra las demás sesiones y desconecta los dispositivos.
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
@@ -40,11 +41,21 @@ export function useChangePassword() {
   })
 }
 
-export function useRenewRecoveryCode() {
+export function useRequestEmailConfirmation() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: renewRecoveryCode,
+    mutationFn: requestEmailConfirmation,
+    // Un 409 significa que ya está confirmado y el perfil es viejo.
+    onError: () => queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
+  })
+}
+
+export function useUnlinkGoogle() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: unlinkGoogle,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [PROFILE_QUERY_KEY] }),
   })
 }

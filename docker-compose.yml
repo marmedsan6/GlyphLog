@@ -51,6 +51,14 @@ services:
       - RATE_LIMIT_LOGIN=100/minute
       - RATE_LIMIT_LOGIN_ACCOUNT=100/minute
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-}
+      - SMTP_USERNAME=${SMTP_USERNAME:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - MAIL_FROM=${MAIL_FROM:-}
+      - PUBLIC_WEB_URL=${PUBLIC_WEB_URL:-}
+      - TURNSTILE_SECRET_KEY=${TURNSTILE_SECRET_KEY:-}
+      - TURNSTILE_HOSTNAME=${TURNSTILE_HOSTNAME:-glyphlog.qzz.io}
     depends_on:
       postgres:
         condition: service_healthy
@@ -101,6 +109,7 @@ services:
       # Si está vacío, el botón no se renderiza (modo degradado).
       # Debe coincidir con GOOGLE_CLIENT_ID del servicio api.
       - VITE_GOOGLE_CLIENT_ID=${VITE_GOOGLE_CLIENT_ID:-}
+      - VITE_TURNSTILE_SITE_KEY=${VITE_TURNSTILE_SITE_KEY:-}
     depends_on:
       - api-gateway
     restart: unless-stopped

@@ -13,7 +13,6 @@ use crate::{
     feedback_service::Admin,
     google_auth::{GoogleVerifier, INVALID_GOOGLE_TOKEN},
     rate_limit::{AccountLimiter, RateLimiter},
-    recovery_service,
 };
 
 const DUPLICATE_EMAIL: &str = "Ya existe una cuenta con este email";
@@ -25,6 +24,9 @@ pub(crate) struct AccountService {
     algorithm: Algorithm,
     expiry_minutes: i64,
     google: GoogleVerifier,
+    pub(crate) turnstile: crate::turnstile::Turnstile,
+    failures: crate::rate_limit::CaptchaFailures,
+    pub(crate) mailer: Option<std::sync::Arc<crate::Mailer>>,
     pub(crate) limiter: RateLimiter,
     login_attempts: AccountLimiter,
     /// Quién puede abrir el buzón de mensajes.
@@ -43,10 +45,6 @@ pub(crate) struct RegisterResponse {
     user: UserResponse,
     #[serde(flatten)]
     token: TokenResponse,
-    /// Código de recuperación. Solo al registrarse con contraseña, y solo esta vez.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(nullable = false)]
-    recovery_code: Option<String>,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -75,6 +73,13 @@ impl AccountService {
             algorithm,
             expiry_minutes: config.access_token_expire_minutes,
             google: GoogleVerifier::new(config.google_client_id, config.google_jwks_url),
+            mailer: config.mailer,
+            failures: Default::default(),
+            turnstile: crate::turnstile::Turnstile::new(
+                config.turnstile_secret,
+                config.turnstile_hostname,
+                config.turnstile_url,
+            ),
             limiter: RateLimiter::new(&config.rate_limit_register, &config.rate_limit_login),
             login_attempts: AccountLimiter::new(&config.rate_limit_login_account),
             admin: Admin(config.admin_user_id),
@@ -85,7 +90,10 @@ impl AccountService {
         &self,
         pool: &PgPool,
         credentials: Credentials,
-    ) -> Result<(Account, String), ApiError> {
+    ) -> Result<Account, ApiError> {
+        self.turnstile
+            .check(credentials.captcha_token.as_deref(), "register")
+            .await?;
         if auth_repository::account_by_email(pool, &credentials.email)
             .await?
             .is_some()
@@ -93,18 +101,9 @@ impl AccountService {
             return Err(ApiError::Conflict(DUPLICATE_EMAIL));
         }
         let hash = hash_password(credentials.password).await?;
-        let (code, code_hash) = recovery_service::new_code()?;
-        let user = auth_repository::insert_account(
-            pool,
-            &credentials.email,
-            Some(&hash),
-            "local",
-            None,
-            Some(&code_hash),
-        )
-        .await
-        .map_err(|error| map_integrity(error, false))?;
-        Ok((user, code))
+        auth_repository::insert_account(pool, &credentials.email, Some(&hash), "local", None)
+            .await
+            .map_err(|error| map_integrity(error, false))
     }
 
     /// Devuelve la cuenta con el hash que se ha comprobado: la sesión solo se abre si
@@ -115,6 +114,15 @@ impl AccountService {
         credentials: Credentials,
     ) -> Result<Account, ApiError> {
         // Antes de mirar la base: el freno es el mismo exista o no el correo.
+        if self.turnstile.enabled() && self.failures.required(&credentials.email, false)? {
+            self.turnstile
+                .check(credentials.captcha_token.as_deref(), "login")
+                .await
+                .map_err(|e| match e {
+                    ApiError::BadRequest(_) => ApiError::CaptchaRequired,
+                    other => other,
+                })?;
+        }
         self.login_attempts.attempt(&credentials.email)?;
         let user = auth_repository::account_by_email(pool, &credentials.email).await?;
         let hash = user.as_ref().and_then(|user| user.hashed_password.clone());
@@ -122,11 +130,21 @@ impl AccountService {
         // Mismo trabajo de bcrypt para una cuenta inexistente o sin contraseña.
         let hash = hash.unwrap_or_else(|| DUMMY_HASH.to_owned());
         let verified = verify_password(credentials.password, hash).await?;
-        let user = user
-            .filter(|_| has_password && verified)
-            .ok_or(WRONG_CREDENTIALS)?;
+        let Some(user) = user.filter(|_| has_password && verified) else {
+            if self.turnstile.enabled() && self.failures.required(&credentials.email, true)? {
+                return Err(ApiError::CaptchaRequired);
+            }
+            return Err(WRONG_CREDENTIALS);
+        };
+        self.failures.reset(&credentials.email)?;
         self.login_attempts.succeeded(&credentials.email)?;
         Ok(user)
+    }
+
+    /// Quien acaba de recuperar la cuenta no arrastra los fallos con la contraseña anterior.
+    pub(crate) fn forgive(&self, email: &str) -> Result<(), ApiError> {
+        self.failures.reset(email)?;
+        self.login_attempts.succeeded(email)
     }
 
     pub(crate) async fn google(&self, pool: &PgPool, token: &str) -> Result<Account, ApiError> {
@@ -142,7 +160,7 @@ impl AccountService {
             return Err(google_email_conflict(&user));
         }
         let sub = Some(identity.sub.as_str());
-        match auth_repository::insert_account(pool, &email, None, "google", sub, None).await {
+        match auth_repository::insert_account(pool, &email, None, "google", sub).await {
             Ok(user) => Ok(user),
             Err(error) if duplicate_email(&error) => {
                 // El INSERT falló en su propia transacción. La consulta puede leer al ganador,
@@ -161,22 +179,69 @@ impl AccountService {
         }
     }
 
+    pub(crate) async fn link_google(
+        &self,
+        pool: &PgPool,
+        jwt: &crate::auth::JwtVerifier,
+        bearer: &str,
+        token: Result<String, ApiError>,
+    ) -> Result<(), ApiError> {
+        let session =
+            crate::auth::authenticate_session(&mut *pool.acquire().await?, jwt, bearer).await?;
+        if session.session_id.is_none() {
+            return Err(ApiError::Unauthorized(
+                "Inicia sesión de nuevo para vincular Google",
+            ));
+        }
+        let identity = self
+            .google
+            .verify(&token?)
+            .await
+            .map_err(|error| match error {
+                ApiError::Unauthorized(_) => {
+                    ApiError::BadRequest("El acceso de Google no es válido o ha caducado")
+                }
+                other => other,
+            })?;
+        let email = normalize_email(&identity.email)
+            .ok_or(ApiError::BadRequest("Correo de Google no válido"))?;
+        let mut tx = pool.begin().await?;
+        auth_repository::lock_user(&mut tx, session.user_id).await?;
+        crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
+        match auth_repository::link_google(&mut tx, session.user_id, &email, &identity.sub).await {
+            Ok(true) => {
+                crate::mail_repository::invalidate(&mut tx, session.user_id, "confirm").await?;
+                tx.commit().await?;
+            }
+            Ok(false) => {
+                return Err(ApiError::Conflict(
+                    "El correo de Google debe coincidir con el de tu cuenta y no puedes sustituir una vinculación existente.",
+                ));
+            }
+            Err(e)
+                if e.as_database_error()
+                    .is_some_and(|e| e.is_unique_violation()) =>
+            {
+                return Err(ApiError::Conflict(
+                    "Esa cuenta de Google ya está vinculada a otra cuenta de GlyphLog.",
+                ));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(())
+    }
+
     pub(crate) fn register_response(
         &self,
         user: Account,
         session: Uuid,
-        recovery_code: Option<String>,
     ) -> Result<RegisterResponse, ApiError> {
         let token = self.issue_token(user.id, session)?;
         let user = UserResponse {
             id: user.id,
             email: user.email,
         };
-        Ok(RegisterResponse {
-            user,
-            token,
-            recovery_code,
-        })
+        Ok(RegisterResponse { user, token })
     }
 
     pub(crate) fn issue_token(&self, id: Uuid, session: Uuid) -> Result<TokenResponse, ApiError> {
@@ -251,13 +316,34 @@ fn map_integrity(error: sqlx::Error, google: bool) -> ApiError {
 }
 
 fn google_email_conflict(user: &Account) -> ApiError {
-    if user.provider == "local" {
+    if !user.google_linked {
         ApiError::Conflict(
             "Ya existe una cuenta con este email. Inicia sesión con tu contraseña y vincula Google desde tu perfil.",
         )
     } else {
         ApiError::Conflict("Email ya vinculado a otra cuenta de Google")
     }
+}
+
+pub(crate) async fn unlink_google(
+    pool: &PgPool,
+    jwt: &crate::auth::JwtVerifier,
+    bearer: &str,
+) -> Result<(), ApiError> {
+    let mut tx = pool.begin().await?;
+    let session = crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
+    if session.session_id.is_none() {
+        return Err(ApiError::Unauthorized("Inicia sesión de nuevo"));
+    }
+    auth_repository::lock_user(&mut tx, session.user_id).await?;
+    crate::auth::authenticate_session(&mut tx, jwt, bearer).await?;
+    if !auth_repository::unlink_google(&mut tx, session.user_id).await? {
+        return Err(ApiError::Conflict(
+            "No puedes desvincular Google porque tu cuenta no tiene contraseña.",
+        ));
+    }
+    tx.commit().await?;
+    Ok(())
 }
 
 #[cfg(test)]

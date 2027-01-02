@@ -82,6 +82,14 @@ describe('apiClient 401 response interceptor', () => {
     expect(window.location.href).toBe('/login?sessionExpired=1')
   })
 
+  it('recuerda el perfil si caduca la sesión al vincular Google', async () => {
+    const error = { response: { status: 401 }, config: { url: '/users/me/google', _renewed: true } }
+    await expect(responseErrorHandler(error)).rejects.toEqual(error)
+    expect(window.location.href).toBe('/login?sessionExpired=1')
+    const { takeReturnTo } = await import('@/lib/return-to')
+    expect(takeReturnTo()).toBe('/profile')
+  })
+
   it('does not redirect more than once for concurrent 401 errors', async () => {
     const firstError = {
       response: { status: 401 },

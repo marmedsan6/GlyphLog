@@ -13,6 +13,7 @@ use crate::{
 
 #[derive(ToSchema)]
 pub(crate) struct UserCreate {
+    captcha_token: Option<String>,
     #[schema(format = Email)]
     email: String,
     #[schema(min_length = 8, max_length = 128, pattern = r"\S")]

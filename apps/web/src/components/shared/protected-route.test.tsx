@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { takeReturnTo } from '@/lib/return-to'
+import { rememberReturnTo, takeReturnTo } from '@/lib/return-to'
 import { useAuthStore } from '@/stores/auth.store'
 import { ProtectedRoute } from './protected-route'
 
@@ -29,6 +29,14 @@ describe('ProtectedRoute', () => {
 
     expect(screen.getByText('Entrar')).toBeInTheDocument()
     expect(takeReturnTo()).toBe('/profile/simkl?tab=1')
+    expect(takeReturnTo()).toBe('/')
+  })
+
+  it('no sustituye el perfil por el acceso cuando caduca la sesión', () => {
+    rememberReturnTo({ pathname: '/profile', search: '' })
+    rememberReturnTo({ pathname: '/login', search: '?sessionExpired=1' })
+    expect(takeReturnTo()).toBe('/profile')
+    sessionStorage.setItem('glyphlog_return_to', '/login')
     expect(takeReturnTo()).toBe('/')
   })
 

@@ -1682,6 +1682,9 @@ sesión: lo que enseña entonces lo decide ADR-035.
 
 ## ADR-034
 
+**Actualización del 02/01/2027 (ADR-046).** Sustituida en parte: la cuenta se recupera con un enlace por
+correo y el código ya no existe. Lo demás (cerrar sesiones, revocar y borrar) sigue igual.
+
 ### Recuperar la cuenta sin correo y cerrar sesiones al momento
 
 **Estado:** aceptado, diciembre de 2026.
@@ -2098,6 +2101,80 @@ obras y 50 listas filtradas por género, responde en medio segundo; por eso hay 
 y a impedir que se borre), una tabla aparte de favoritas (añade un cruce a cada listado sin ganar nada) y
 guardar las obras de las listas con filtros (hay que recalcularlas en cada cambio de nota, estado o
 catálogo, y se desincronizan).
+
+## ADR-046
+
+### Acceso con Google, recuperación por correo y Turnstile
+
+**Fecha:** 2027-01-02 · **Estado:** aceptada para el hito 1.2.3.
+
+**Acceso.** Conservamos el origen del alta en `provider`. La contraseña y el código dependen de sus
+hashes, y Google de `provider_id` (el `sub` firmado). El índice único de la 0013 cubre todos los
+orígenes. Así dos peticiones simultáneas no pueden asignar una identidad a dos cuentas. La subida
+no reescribe cuentas. La bajada elimina las vinculaciones nuevas de cuentas locales, conserva sus
+contraseñas y códigos y mantiene el acceso de las cuentas creadas con Google.
+
+**Sesión robada.** Solo se puede vincular con una sesión web abierta con identificador de sesión.
+Comprobamos la firma, el emisor, la audiencia, la caducidad y el correo verificado por Google.
+Exigimos que coincida con el de la cuenta y no permitimos sustituir un vínculo. No se vuelve a pedir
+la contraseña porque quien robe solo la sesión no podrá añadir su propio correo. Queda el riesgo de
+que también controle una identidad de Google con ese correo, por ejemplo si se reasigna una dirección
+de terceros. Permitir correos distintos exigiría volver a pedir la contraseña. La coincidencia por sí
+sola nunca vincula durante el acceso. El navegador distingue el retorno al perfil mediante un estado
+aleatorio de un solo uso por pestaña. La API vuelve a comprobar la sesión bajo bloqueo antes de escribir.
+
+**Recuperación.** Cambiar la contraseña desde el perfil conserva el vínculo. Recuperarla con el
+enlace del correo elimina también el acceso por Google añadido a una cuenta local, en la misma
+transacción que revoca las sesiones y dispositivos. Así, quien hubiera robado
+una sesión y controlado el buzón no mantiene esa vía de entrada tras la recuperación. Las cuentas
+creadas con Google conservan su acceso original. La API permite desvincular desde el perfil. Si alguien sigue
+controlando el buzón y consigue otra sesión web, podría volver a vincular Google. Hay que proteger
+también el buzón.
+
+**Registro con contraseña.** Usamos el widget oficial y el cliente HTTPS existente. Tras limitar la
+frecuencia, la API canjea la prueba con Siteverify antes de consultar el correo o calcular el hash.
+Exige éxito, el host configurado y la acción `register`. Cloudflare invalida las pruebas usadas.
+Un fallo de red impide el alta. Solo la clave pública de prueba de éxito espera `example.com` sin acción.
+Sin `TURNSTILE_SECRET_KEY` la API avisa y desactiva la comprobación para desarrollo. En producción hay
+que configurar también `TURNSTILE_HOSTNAME` y compilar la web con `VITE_TURNSTILE_SITE_KEY`.
+La CSP permite el script y el marco de challenges.cloudflare.com.
+
+La CLI, MCP y el piloto Leptos usan el acceso con contraseña. La extensión se empareja mediante un código.
+Tras tres fallos en quince minutos por correo normalizado, Turnstile exige la acción `login` antes de
+bcrypt. El contador local conserva tres marcas por correo, hasta 65 536 correos. Si se llena, también
+pide captcha a los nuevos. Se reinicia al acertar o reiniciar la API. CLI, MCP y Leptos indican que se
+puede esperar o entrar por la web. La petición de enlace usa `recover`.
+
+**Correo (02/01/2027).** Mario eligió Gmail SMTP. Usamos lettre con rustls, certificados verificados
+y TLS obligatorio para no incorporar OpenSSL ni implementar el protocolo a mano. El envío en segundo
+plano evita que los tiempos de búsqueda y SMTP delaten si existe una cuenta. Si se reinicia la API se
+pueden perder solicitudes en curso. No guardamos los mensajes en una cola persistente porque incluirían
+enlaces de acceso. Los topes se cuentan en PostgreSQL, en 24 horas: 400 correos entre todos,
+de ellos 300 como mucho para confirmar direcciones. Confirmar no pide captcha, así que unas pocas
+cuentas no pueden dejar sin enlaces a quien ha perdido el acceso. Por cuenta y tipo son tres por hora, con
+5 confirmaciones y 10 recuperaciones al día. Un fallo de envío consume cuota. Recuperar la cuenta quita
+además los frenos del acceso: los fallos eran con la contraseña anterior.
+
+El enlace para confirmar sale solo al registrarse con contraseña, y se puede pedir otro desde el perfil.
+Así un correo mal escrito se descubre pronto. Si el envío falla, la cuenta se crea igual.
+
+**Sin código de recuperación (02/01/2027).** Con el correo funcionando, Mario retiró el código de la
+ADR-034: era una pantalla más al registrarse y otra cosa que guardar. A cambio, quien pierda su correo o
+lo escribiera mal al registrarse no puede recuperar la cuenta solo, y todos dependemos de que Gmail envíe.
+La columna `users.recovery_code_hash` se queda un tiempo sin uso, para poder volver a la versión anterior;
+se borrará en una migración posterior.
+
+La 0014 confirma los correos que Google ya verificó. Cada enlace contiene 32 bytes aleatorios en
+hexadecimal dentro del fragmento. Solo guardamos el SHA-256 del token enviado. Una solicitud aceptada
+sustituye el enlace anterior del mismo tipo. Bloquear la cuenta y borrar el enlace vigente en la misma
+transacción evita canjes dobles. La confirmación dura 24 horas. Recuperar por correo en una hora
+confirma la dirección y cierra sesiones y dispositivos. Cambiar la contraseña invalida el enlace
+de recuperación pendiente. Se puede desvincular Google desde una sesión web si queda la contraseña.
+El correo confirmado no limita todavía la participación.
+
+[Validación en el servidor](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/),
+[claves de prueba](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) y
+[CSP](https://developers.cloudflare.com/turnstile/reference/content-security-policy/).
 
 ## ADR-047
 

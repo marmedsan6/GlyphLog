@@ -6,12 +6,16 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { isAxiosError } from 'axios'
 import { useAuth } from '@/hooks/useAuth'
-import { loginUser, loginWithGoogle } from '@/services/auth.service'
+import { linkGoogle, loginUser, loginWithGoogle } from '@/services/auth.service'
 import { ThemeToggle } from '@/components/shared/theme-toggle'
+import { Captcha } from '@/components/shared/captcha'
 import { GoogleLoginButton } from '@/components/shared/google-login-button'
 import { LegalLinks } from '@/components/shared/legal-page'
 import { env } from '@/lib/env'
 import { takeReturnTo } from '@/lib/return-to'
+import { queryClient } from '@/lib/query-client'
+import { getSaveErrorMessage, hasErrorCode } from '@/utils/api-errors'
+import { toast } from '@/hooks/use-toast'
 
 export function LoginPage() {
   const navigate = useNavigate()
@@ -21,11 +25,43 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(false)
+  // La API lo pide tras varios fallos con el mismo correo.
+  const [captchaRequired, setCaptchaRequired] = useState(false)
+  const [captcha, setCaptcha] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  const needsCaptcha = captchaRequired && Boolean(env.turnstileSiteKey) && !captcha
 
   const sessionExpired = searchParams.get('sessionExpired') === '1'
   const showGoogleButton = Boolean(env.googleClientId)
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1))
+    const idToken = params.get('id_token')
+    const state = params.get('state')
+    const pending = sessionStorage.getItem('google-link-state')
+    if (!idToken && !params.has('error')) return
+    window.history.replaceState(null, '', window.location.pathname + window.location.search)
+
+    async function finishLink() {
+      sessionStorage.removeItem('google-link-state')
+      setIsLoading(true)
+      try {
+        if (!pending || pending !== state) {
+          toast({ title: 'La solicitud de vinculación no es válida.', variant: 'destructive' })
+        } else if (!idToken || params.has('error')) {
+          toast({ title: 'Se ha cancelado la vinculación de Google.' })
+        } else {
+          await linkGoogle(idToken)
+          await queryClient.invalidateQueries({ queryKey: ['profile'] })
+          toast({ title: 'Google vinculado: ya puedes entrar de las dos formas' })
+        }
+      } catch (err) {
+        toast({ title: 'No se pudo vincular Google', description: getSaveErrorMessage(err), variant: 'destructive' })
+      } finally {
+        navigate('/profile', { replace: true })
+      }
+    }
+
     async function handleGoogleCallback(idToken: string) {
       setIsLoading(true)
       setError(null)
@@ -44,21 +80,13 @@ export function LoginPage() {
       }
     }
 
-    const hash = window.location.hash
-    if (hash) {
-      const params = new URLSearchParams(hash.substring(1))
-      const idToken = params.get('id_token')
-      if (idToken) {
-        // Limpiar el hash de la URL para seguridad
-        window.history.replaceState(null, '', window.location.pathname + window.location.search)
-
-        void handleGoogleCallback(idToken)
-      }
-    }
+    if (pending || state) void finishLink()
+    else if (idToken) void handleGoogleCallback(idToken)
   }, [login, navigate])
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
+    if (isLoading || needsCaptcha) return
     setError(null)
 
     if (!email || !password) {
@@ -68,11 +96,22 @@ export function LoginPage() {
 
     setIsLoading(true)
     try {
-      const response = await loginUser({ email, password })
+      const response = await loginUser({ email, password, captcha_token: captcha || undefined })
       login(response.access_token)
       navigate(takeReturnTo(), { replace: true })
     } catch (err) {
-      if (isAxiosError(err) && err.response?.data?.detail) {
+      // Cada comprobación de Cloudflare vale para un solo intento.
+      setCaptcha('')
+      setAttempt((value) => value + 1)
+      if (hasErrorCode(err, 'captcha_required')) {
+        setCaptchaRequired(true)
+        // Sin fallos en esta página, los cometió otra persona: la contraseña puede ser buena.
+        setError(
+          attempt > 0
+            ? 'Email o contraseña incorrectos. Para seguir, comprueba que eres una persona.'
+            : 'Para seguir, comprueba que eres una persona.'
+        )
+      } else if (isAxiosError(err) && err.response?.data?.detail) {
         setError(err.response.data.detail)
       } else {
         setError('Error inesperado. Inténtalo de nuevo.')
@@ -109,7 +148,10 @@ export function LoginPage() {
               </div>
             )}
             {error && (
-              <div className="bg-destructive/10 rounded-md p-3 text-sm text-destructive">
+              <div
+                role="alert"
+                className="bg-destructive/10 rounded-md p-3 text-sm text-destructive"
+              >
                 {error}
               </div>
             )}
@@ -135,9 +177,18 @@ export function LoginPage() {
                 required
               />
             </div>
-            <Button type="submit" className="w-full" disabled={isLoading}>
+            {captchaRequired && env.turnstileSiteKey && (
+              <Captcha key={attempt} action="login" onToken={setCaptcha} />
+            )}
+            <Button type="submit" className="w-full" disabled={isLoading || needsCaptcha}>
               {isLoading ? 'Iniciando sesión...' : 'Iniciar sesión'}
             </Button>
+            <Link
+              to="/recover"
+              className="flex min-h-11 items-center justify-center text-sm underline hover:no-underline"
+            >
+              He olvidado la contraseña
+            </Link>
           </form>
           {showGoogleButton && (
             <>
@@ -162,11 +213,6 @@ export function LoginPage() {
               ¿No tienes cuenta?{' '}
               <Link to="/register" className="text-foreground underline hover:no-underline">
                 Regístrate
-              </Link>
-            </p>
-            <p>
-              <Link to="/recover" className="text-foreground underline hover:no-underline">
-                Tengo un código de recuperación
               </Link>
             </p>
             <p className="flex justify-center gap-3">

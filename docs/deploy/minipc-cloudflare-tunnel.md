@@ -204,6 +204,47 @@ cambiarlas obliga a reconstruir el servicio `web`.
 Con las dos variables vacías no aparece ningún enlace y `/support` no existe: no se puede activar sin
 recompilar. No hay webhooks ni tablas nuevas, así que la base y las migraciones no se tocan.
 
+## 8. Turnstile en registro, recuperación y acceso
+
+Configura las dos claves del mismo widget en `.env.production`. La API lee
+`TURNSTILE_SECRET_KEY` al arrancar. La web incorpora `VITE_TURNSTILE_SITE_KEY` al compilar,
+así que hay que recompilar la web al cambiar la clave pública. El secreto solo va en la API.
+`TURNSTILE_HOSTNAME` es el nombre de la web sin protocolo, puerto ni ruta. Si falta o está
+vacío se usa `glyphlog.qzz.io`. Autoriza ese dominio también en el widget de Cloudflare.
+
+- Con ambas claves, la API exige una prueba válida para el dominio y la acción `register`.
+  Si Cloudflare no responde, se rechaza el registro.
+- Con solo el secreto, la web no muestra el widget y la API rechaza el registro con contraseña.
+- Con solo la clave pública, la web muestra el widget pero la API acepta altas sin comprobarlo.
+- Sin claves, el registro queda sin captcha. La API avisa al arrancar siempre que falta el secreto.
+
+Usa las acciones `register`, `recover` y `login`. El acceso solo pide la prueba tras tres fallos
+en quince minutos.
+
+## 9. Correo de cuenta
+
+El servicio API recibe las variables mediante `env_file`. Configura juntas las seis en `.env.production`.
+Sin ellas nadie puede recuperar su cuenta: el enlace por correo es la única vía.
+Recrea la API tras cambiarlas. Ninguna se incorpora a la web.
+
+| Variable | Configuración |
+|---|---|
+| `SMTP_HOST` | Servidor de Gmail, `smtp.gmail.com` |
+| `SMTP_PORT` | `465` para TLS desde la conexión o `587` para STARTTLS obligatorio |
+| `SMTP_USERNAME` | Dirección de la cuenta remitente |
+| `SMTP_PASSWORD` | Contraseña de aplicación de esa cuenta, solo en el servidor |
+| `MAIL_FROM` | Dirección autorizada, sin nombre ni ángulos. El nombre visible es GlyphLog |
+| `PUBLIC_WEB_URL` | Origen HTTPS público sin ruta, por ejemplo `https://glyphlog.qzz.io` |
+
+Con las seis vacías, la API arranca y las rutas de correo responden 503. Con configuración incompleta
+o formato incorrecto, el arranque identifica la variable. La conexión y las credenciales se comprueban al
+enviar. Un 202 acepta la solicitud, no garantiza la entrega. Los fallos SMTP dejan un aviso sin datos
+personales. Cada intento reservado cuenta para los topes de la ADR-046: 400 correos en 24 horas entre
+todos y tres por cuenta, tipo y hora. No hay reenvío automático. El enlace más reciente de cada tipo sustituye al anterior.
+
+La migración 0014 añade la verificación y las tablas de enlaces y cuotas. Revertirla elimina esa
+información y deja sin efecto los enlaces emitidos. Se mantienen los accesos por contraseña y Google.
+
 ## Rollback
 
 Si la VPS de Oracle revive: `docker compose -f docker-compose.prod.yml up -d`

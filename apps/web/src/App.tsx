@@ -20,6 +20,9 @@ const RegisterPage = lazy(async () => ({
 const RecoverPage = lazy(async () => ({
   default: (await import('@/pages/recover/recover.page')).RecoverPage,
 }))
+const ConfirmEmailPage = lazy(async () => ({
+  default: (await import('@/pages/confirm-email/confirm-email.page')).ConfirmEmailPage,
+}))
 const PrivacyPage = lazy(async () => ({
   default: (await import('@/pages/privacy/privacy.page')).PrivacyPage,
 }))
@@ -101,6 +104,7 @@ const router = createBrowserRouter([
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/recover', element: <RecoverPage /> },
+  { path: '/confirm-email', element: <ConfirmEmailPage /> },
   { path: '/privacy', element: <PrivacyPage /> },
   { path: '/terms', element: <TermsPage /> },
   { path: '/support', element: <SupportPage /> },

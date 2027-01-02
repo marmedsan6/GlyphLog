@@ -61,7 +61,22 @@ async fn main() -> Result<(), Box<dyn Error>> {
     };
     let origins = allowed_origins()?;
     let defaults = AccountConfig::default();
+    let turnstile_secret = env::var("TURNSTILE_SECRET_KEY").unwrap_or_default();
+    if turnstile_secret.is_empty() {
+        eprintln!(
+            "Aviso: TURNSTILE_SECRET_KEY sin configurar. Registro, acceso y recuperación sin captcha."
+        );
+    }
     let account = AccountConfig {
+        mailer: glyphlog_api_rust::Mailer::from_env().map_err(|name| {
+            config_error(&format!("Configuración incorrecta o incompleta en {name}"))
+        })?,
+        turnstile_secret,
+        turnstile_hostname: turnstile_hostname(
+            env::var("TURNSTILE_HOSTNAME").ok(),
+            defaults.turnstile_hostname,
+        ),
+        turnstile_url: defaults.turnstile_url,
         access_token_expire_minutes: env::var("ACCESS_TOKEN_EXPIRE_MINUTES")
             .map_or(Ok(defaults.access_token_expire_minutes), |value| {
                 value.trim().parse()
@@ -184,4 +199,26 @@ fn allowed_origins() -> Result<Vec<HeaderValue>, Box<dyn Error>> {
 
 fn config_error(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+fn turnstile_hostname(value: Option<String>, default: String) -> String {
+    value
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or(default)
+}
+
+#[test]
+fn turnstile_usa_el_host_por_defecto_si_falta_o_esta_vacio() {
+    let default = AccountConfig::default().turnstile_hostname;
+    for value in [None, Some(String::new()), Some("   ".into())] {
+        assert_eq!(
+            turnstile_hostname(value, default.clone()),
+            "glyphlog.qzz.io"
+        );
+    }
+    assert_eq!(
+        turnstile_hostname(Some(" otro.example ".into()), default),
+        "otro.example"
+    );
 }

@@ -63,6 +63,20 @@ pub async fn login(email: String, password: String) -> Result<String, ApiError> 
         .send()
         .await
         .map_err(request_error)?;
+    #[derive(Deserialize)]
+    struct LoginError {
+        code: String,
+    }
+    if response.status() == 400
+        && response
+            .json::<LoginError>()
+            .await
+            .is_ok_and(|e| e.code == "captcha_required")
+    {
+        return Err(ApiError::Request(
+            "Espera 15 minutos o inicia sesión antes desde la web de GlyphLog.".into(),
+        ));
+    }
     let login: LoginResponse = decode(response).await?;
     Ok(login.access_token)
 }

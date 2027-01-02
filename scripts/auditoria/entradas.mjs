@@ -122,7 +122,6 @@ async function crearCuenta(letra) {
   if (r.estado !== 201) throw new Error(`No se pudo crear la cuenta de pruebas: ${r.estado}`)
   cuenta.token = r.datos.access_token
   cuenta.cookie = r.cab.getSetCookie()[0]?.split(';')[0]
-  cuenta.codigo = r.datos.recovery_code
   cuenta.cacheRegistro = r.cab.get('cache-control')
   cuenta.id = JSON.parse(Buffer.from(cuenta.token.split('.')[1], 'base64url')).sub
   return cuenta
@@ -535,10 +534,7 @@ async function registros(a, b) {
   await pedir(`/api/v1/external/search?q=catalogo${marca}`, { cuenta: a })
   await pedir('/api/v1/auth/login', { method: 'POST', json: { email: b.correo, password: b.clave } })
   await pedir('/api/v1/auth/login', { method: 'POST', json: { email: b.correo, password: `mala-${b.clave}` } })
-  await pedir('/api/v1/auth/recover', {
-    method: 'POST',
-    json: { email: b.correo, recovery_code: b.codigo, new_password: b.clave },
-  })
+  await pedir('/api/v1/auth/recover/request', { method: 'POST', json: { email: b.correo } })
   await pedir('/mcp', {
     method: 'POST',
     headers: { Authorization: `Bearer ${a.token}`, Accept: 'application/json, text/event-stream' },
@@ -573,7 +569,6 @@ async function registros(a, b) {
     ['contraseñas', b.clave],
     ['token de acceso', a.token],
     ['cookie de refresco', a.cookie?.split('=')[1]],
-    ['código de recuperación', b.codigo],
     ['títulos y notas', privado],
   ]) {
     comprueba(!valor || !texto.includes(valor), `registros: sin ${nombre}`, texto.includes(valor) ? 'aparece' : 'no aparece')

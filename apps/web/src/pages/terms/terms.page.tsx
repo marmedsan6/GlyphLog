@@ -26,8 +26,8 @@ export function TermsPage() {
         <ul>
           <li>Debes tener al menos 14 años.</li>
           <li>
-            Guarda bien tu contraseña y tu código de recuperación. GlyphLog no envía correos para
-            restablecer la contraseña.
+            Guarda bien tu contraseña. Si la olvidas, te enviamos un enlace para cambiarla al correo
+            de tu cuenta, así que usa uno que puedas abrir.
           </li>
           <li>
             Si crees que alguien ha entrado en tu cuenta, cambia la contraseña y revoca los

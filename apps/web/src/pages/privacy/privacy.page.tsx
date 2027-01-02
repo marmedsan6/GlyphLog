@@ -26,8 +26,8 @@ export function PrivacyPage() {
       <LegalSection title="Qué datos guardamos">
         <ul>
           <li>
-            <strong>Cuenta:</strong> tu correo y las fechas de alta y de cambios. La contraseña y el
-            código de recuperación se guardan como hash, no en claro. Si entras con Google, guardamos
+            <strong>Cuenta:</strong> tu correo y las fechas de alta y de cambios. La contraseña se
+            guarda como hash, no en claro. Si entras con Google, guardamos
             tu correo y el identificador de tu cuenta de Google, no tu nombre ni tu foto.
           </li>
           <li>
@@ -99,6 +99,15 @@ export function PrivacyPage() {
           <li>
             <strong>Cloudflare:</strong> todo el tráfico entre tu navegador y GlyphLog pasa por su
             red, incluida tu dirección IP.
+          </li>
+          <li>
+            <strong>Cloudflare Turnstile:</strong> al registrarte con contraseña, al pedir un
+            enlace para recuperar la cuenta y al entrar tras varios fallos, analiza tu IP y señales
+            del navegador para distinguir a las personas de los bots.
+          </li>
+          <li>
+            <strong>Gmail (Google):</strong> envía los correos para recuperar la cuenta y confirmar
+            tu dirección. Recibe tu correo y el texto del mensaje, con su enlace.
           </li>
           <li>
             <strong>Google Drive:</strong> guarda una copia de seguridad cifrada antes de salir de
