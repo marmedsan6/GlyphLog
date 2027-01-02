@@ -10413,7 +10413,7 @@
           "reasons": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/ReportReason"
             }
           },
           "reporters": {

@@ -1969,7 +1969,7 @@ export interface components {
             entry_id: string | null;
             /** Format: uuid */
             id: string;
-            reasons: string[];
+            reasons: components["schemas"]["ReportReason"][];
             /** Format: int64 */
             reporters: number;
             text: string;

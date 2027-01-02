@@ -75,7 +75,7 @@ pub(crate) struct CommentWrite {
     pub text: String,
 }
 
-#[derive(ToSchema, Deserialize, sqlx::Type)]
+#[derive(ToSchema, Deserialize, Serialize, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub(crate) enum ReportReason {
@@ -171,7 +171,7 @@ pub(crate) struct InboxReport {
     pub id: Uuid,
     pub author: Person,
     pub text: String,
-    pub reasons: Vec<String>,
+    pub reasons: Vec<ReportReason>,
     pub reporters: i64,
     pub work_title: String,
     pub work_type: EntryType,
