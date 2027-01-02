@@ -1,20 +1,22 @@
 import { useState } from 'react'
+import { useMutation } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
-import { useReportComment } from '@/hooks/useComments'
 import { cn } from '@/lib/utils'
 import type { ReportReason } from '@/services/community.service'
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { REPORT_REASON_ORDER, REPORT_REASONS } from '@/utils/report-reasons'
 
 interface ReportFormProps {
-  commentId: string
+  // «este comentario», «esta publicación», «esta respuesta».
+  what: string
+  send: (reason: ReportReason) => Promise<void>
   onClose: () => void
 }
 
-export function ReportForm({ commentId, onClose }: ReportFormProps) {
+export function ReportForm({ what, send, onClose }: ReportFormProps) {
   const [reason, setReason] = useState<ReportReason | null>(null)
-  const report = useReportComment(commentId)
+  const report = useMutation({ mutationFn: send })
 
   function handleSend(): void {
     if (!reason) {
@@ -38,10 +40,10 @@ export function ReportForm({ commentId, onClose }: ReportFormProps) {
   return (
     <div
       role="group"
-      aria-label="Denunciar el comentario"
+      aria-label={`Denunciar ${what}`}
       className="mt-2 rounded-[4px] border border-border bg-card p-4"
     >
-      <p className="mb-3 text-sm font-semibold">¿Qué pasa con este comentario?</p>
+      <p className="mb-3 text-sm font-semibold">¿Qué pasa con {what}?</p>
       <div className="grid gap-2 sm:grid-cols-2">
         {REPORT_REASON_ORDER.map((option) => (
           <button

@@ -1,13 +1,12 @@
-import { useId, useRef, useState, type FormEvent } from 'react'
-import { EyeOff, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { useRef, useState, type FormEvent } from 'react'
+import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { SpoilerField } from '@/components/shared/community/spoiler-field'
 import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
 import { toast } from '@/hooks/use-toast'
 import { useSaveComment } from '@/hooks/useComments'
 import type { Comment } from '@/services/community.service'
 import { getSaveErrorMessage } from '@/utils/api-errors'
-import { hasContent, SPOILER_MARK, splitSpoilers, toggleSpoiler } from '@/utils/spoiler-text'
-import { CommentText } from './comment-text'
+import { hasContent } from '@/utils/spoiler-text'
 
 const MAX_LENGTH = 1000
 
@@ -21,24 +20,8 @@ interface CommentFormProps {
 export function CommentForm({ entryId, comment, onClose }: CommentFormProps) {
   const save = useSaveComment(entryId)
   const textRef = useRef<HTMLTextAreaElement>(null)
-  const hintId = useId()
   const [recommended, setRecommended] = useState<boolean | null>(comment?.recommended ?? null)
   const [text, setText] = useState(comment?.text ?? '')
-  const hasSpoiler = splitSpoilers(text).some((part) => part.hidden)
-
-  function handleSpoiler(): void {
-    const field = textRef.current
-    if (!field) return
-    const next = toggleSpoiler({ text, start: field.selectionStart, end: field.selectionEnd })
-    field.focus()
-    if (!next) {
-      toast({ title: 'Selecciona antes el trozo que quieres tapar' })
-      return
-    }
-    setText(next.text)
-    // La selección se recoloca cuando React ya ha escrito el texto nuevo.
-    requestAnimationFrame(() => field.setSelectionRange(next.start, next.end))
-  }
 
   function handleSubmit(event: FormEvent): void {
     event.preventDefault()
@@ -98,41 +81,15 @@ export function CommentForm({ entryId, comment, onClose }: CommentFormProps) {
         </div>
       </div>
 
-      <Textarea
+      <SpoilerField
         ref={textRef}
+        label="Tu comentario"
         value={text}
-        onChange={(event) => setText(event.target.value)}
-        aria-label="Tu comentario"
-        aria-describedby={hintId}
+        onChange={setText}
         rows={4}
         maxLength={MAX_LENGTH}
         placeholder="Qué te ha parecido"
-        className="rounded-[3px] text-base md:text-sm"
       />
-
-      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11"
-          // Sin quitarle el foco al texto: en el móvil se cerraría el teclado.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={handleSpoiler}
-        >
-          <EyeOff aria-hidden="true" />
-          Tapar spoiler
-        </Button>
-        <p id={hintId} className="text-[13px] text-muted-foreground">
-          Selecciona el trozo y tápalo. Queda entre {SPOILER_MARK}.
-        </p>
-      </div>
-
-      {hasSpoiler && (
-        <div className="mt-3">
-          <p className="mb-1 text-[13px] text-muted-foreground">Así lo verán los demás:</p>
-          <CommentText text={text.trim()} />
-        </div>
-      )}
 
       <div className="mt-4 flex justify-end gap-2">
         {onClose && (

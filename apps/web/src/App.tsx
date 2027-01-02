@@ -89,6 +89,21 @@ const FeedbackPage = lazy(() =>
 const UserPage = lazy(() =>
   import('@/pages/user/user.page').then((module) => ({ default: module.UserPage }))
 )
+const CommunityPage = lazy(async () => ({
+  default: (await import('@/pages/community/community.page')).CommunityPage,
+}))
+const PostPage = lazy(async () => ({
+  default: (await import('@/pages/community/post.page')).PostPage,
+}))
+const NewPostPage = lazy(async () => ({
+  default: (await import('@/pages/community/new-post.page')).NewPostPage,
+}))
+const EditPostPage = lazy(async () => ({
+  default: (await import('@/pages/community/edit-post.page')).EditPostPage,
+}))
+const RulesPage = lazy(async () => ({
+  default: (await import('@/pages/community/rules.page')).RulesPage,
+}))
 const InboxPage = lazy(() =>
   import('@/pages/inbox/inbox.page').then((module) => ({ default: module.InboxPage }))
 )
@@ -103,7 +118,14 @@ const router = createBrowserRouter([
   // ── Rutas públicas ─────────────────────────────────────────────────────────
   // La portada es pública. HomeFrame la enmarca con AppLayout si hay sesión y con
   // una cabecera propia si no; nunca redirige.
-  { element: <HomeFrame />, children: [{ path: '/', element: <HomePage /> }] },
+  // Las normas de la comunidad forman parte de las condiciones: usan el mismo marco.
+  {
+    element: <HomeFrame />,
+    children: [
+      { path: '/', element: <HomePage /> },
+      { path: '/community/rules', element: <RulesPage /> },
+    ],
+  },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/recover', element: <RecoverPage /> },
@@ -138,6 +160,10 @@ const router = createBrowserRouter([
           { path: '/lists/new', element: <CreateListPage /> },
           { path: '/lists/:id', element: <ListPage /> },
           { path: '/lists/:id/edit', element: <EditListPage /> },
+          { path: '/community', element: <CommunityPage /> },
+          { path: '/community/new', element: <NewPostPage /> },
+          { path: '/community/:id', element: <PostPage /> },
+          { path: '/community/:id/edit', element: <EditPostPage /> },
           { path: '/entries/new', element: <CreateEntryPage /> },
           { path: '/entries/:id', element: <EntryDetailPage /> },
           { path: '/import', element: withGlyphAI(<ImportPage />) },

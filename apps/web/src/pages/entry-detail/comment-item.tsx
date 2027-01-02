@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
+import { CommentText } from '@/components/shared/community/comment-text'
 import { PersonLink } from '@/components/shared/community/person-link'
 import { ReportForm } from '@/components/shared/community/report-form'
 import {
@@ -16,12 +17,11 @@ import {
 import { useDeleteComment } from '@/hooks/useComments'
 import { toast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
-import type { Comment } from '@/services/community.service'
+import { reportComment, type Comment } from '@/services/community.service'
 import type { EntryType } from '@/types'
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { reachedLabel } from '@/utils/comment-progress'
 import { relativeDate } from '@/utils/relative-date'
-import { CommentText } from './comment-text'
 
 const ACTION =
   'min-h-11 rounded-[3px] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
@@ -41,10 +41,7 @@ export function CommentItem({ comment, type, own }: CommentItemProps) {
   return (
     <li className="py-4">
       <div className="flex items-center justify-between gap-3">
-        <PersonLink
-          person={comment.author}
-          detail={`${reachedLabel(comment, type)}, ${when}`}
-        />
+        <PersonLink person={comment.author} detail={`${reachedLabel(comment, type)}, ${when}`} />
         <span
           className={cn(
             'inline-flex shrink-0 items-center gap-1.5 text-[13px] font-semibold',
@@ -80,7 +77,13 @@ export function CommentItem({ comment, type, own }: CommentItemProps) {
           </button>
         )}
       </div>
-      {reporting && <ReportForm commentId={comment.id} onClose={() => setReporting(false)} />}
+      {reporting && (
+        <ReportForm
+          what="este comentario"
+          send={(reason) => reportComment(comment.id, reason)}
+          onClose={() => setReporting(false)}
+        />
+      )}
     </li>
   )
 }

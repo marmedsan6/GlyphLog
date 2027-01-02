@@ -15,11 +15,11 @@ function renderAt(path: string) {
 }
 
 describe('BottomNav', () => {
-  it('lleva a los cinco destinos de uso diario en el mismo orden', () => {
+  it('lleva a los seis destinos de uso diario en el mismo orden', () => {
     const nav = renderAt('/')
 
     const labels = nav.getAllByRole('link').map((link) => link.textContent)
-    expect(labels).toEqual(['Inicio', 'Colección', 'Añadir', 'GlyphAI', 'Perfil'])
+    expect(labels).toEqual(['Inicio', 'Colección', 'Añadir', 'Comunidad', 'GlyphAI', 'Perfil'])
     expect(nav.getByRole('link', { name: 'Añadir' })).toHaveAttribute('href', '/entries/new')
     expect(nav.getByRole('link', { name: 'Colección' })).toHaveAttribute('href', '/collection')
   })

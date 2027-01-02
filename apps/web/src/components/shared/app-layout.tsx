@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Plus,
   User,
+  Users,
 } from 'lucide-react'
 import { BottomNav } from '@/components/shared/bottom-nav'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: House },
   { to: '/collection', label: 'Colección', icon: Library },
   { to: '/lists', label: 'Mis listas', icon: List },
+  { to: '/community', label: 'Comunidad', icon: Users },
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 
@@ -154,10 +156,7 @@ function SidebarContent({ onNavigate }: SidebarContentProps) {
               ¿Echas algo en falta?
             </DropdownMenuItem>
             {profile?.is_admin && (
-              <DropdownMenuItem
-                onClick={() => openFromMenu('/inbox')}
-                className="cursor-pointer"
-              >
+              <DropdownMenuItem onClick={() => openFromMenu('/inbox')} className="cursor-pointer">
                 <Inbox className="mr-2 h-4 w-4" />
                 Buzón (solo tú)
               </DropdownMenuItem>
@@ -204,8 +203,8 @@ export function AppLayout() {
               to="/collection"
               aria-label="Ir a mi colección"
               // En 360 px el nombre recortaba el hueco del buscador: se queda en la barra
-            // inferior y en el cajón, donde ya se lee.
-            className="hidden font-display text-xl font-extrabold leading-none text-foreground sm:block lg:hidden"
+              // inferior y en el cajón, donde ya se lee.
+              className="hidden font-display text-xl font-extrabold leading-none text-foreground sm:block lg:hidden"
             >
               <span aria-hidden="true">GlyphLog</span>
             </Link>
@@ -243,7 +242,7 @@ export function AppLayout() {
         </DialogContent>
       </Dialog>
 
-      {/* Barra inferior en móvil: los cinco destinos de uso diario a un toque. */}
+      {/* Barra inferior en móvil: los seis destinos de uso diario a un toque. */}
       <BottomNav />
 
       {/* Widget de chat flotante: solo en pantallas grandes, donde no hay barra

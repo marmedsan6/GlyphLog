@@ -9,12 +9,15 @@ import { getApiErrorMessage, getSaveErrorMessage } from '@/utils/api-errors'
 import { describeClient } from '@/utils/describe-client'
 import { FEEDBACK_LABELS } from '@/utils/feedback'
 import { relativeDate } from '@/utils/relative-date'
-import { ReportRow } from './report-row'
+import { ForumReportRow, ReportRow } from './report-row'
 import { SuspendedAccounts } from './suspended-accounts'
 
 // Quien no administra recibe un 403 de la API y ve su mensaje: aquí no se decide nada.
 export function InboxPage() {
   const inbox = useInbox()
+  const pending = inbox.data
+    ? inbox.data.items.length + inbox.data.reports.length + inbox.data.forum_reports.length
+    : 0
 
   return (
     <>
@@ -36,16 +39,19 @@ export function InboxPage() {
           onRetry={() => void inbox.refetch()}
         />
       )}
-      {inbox.data && inbox.data.items.length + inbox.data.reports.length === 0 && (
+      {inbox.data && pending === 0 && (
         <p className="rounded-[4px] border-2 border-dashed border-border py-12 text-center text-sm text-muted-foreground">
           No hay mensajes pendientes.
         </p>
       )}
-      {inbox.data && inbox.data.items.length + inbox.data.reports.length > 0 && (
+      {inbox.data && pending > 0 && (
         <ul aria-label="Mensajes" className="divide-y divide-border border-y border-border">
           {/* Antes que los mensajes: lo denunciado sigue a la vista mientras no se decide. */}
           {inbox.data.reports.map((report) => (
             <ReportRow key={report.id} report={report} />
+          ))}
+          {inbox.data.forum_reports.map((report) => (
+            <ForumReportRow key={report.id} report={report} />
           ))}
           {inbox.data.items.map((item) => (
             <InboxRow key={item.id} item={item} />

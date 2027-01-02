@@ -1,4 +1,5 @@
 import type { ListingItem } from '@/services/ai.service'
+import type { ForumWork } from '@/services/forum.service'
 import type { EntryCreate, RelatedItem } from '@/types'
 import type { DiscoverAnimeItem, DiscoverGameItem, DiscoverMangaItem } from '@/types/discover'
 
@@ -84,5 +85,16 @@ export function listingToEntry(item: ListingItem): EntryCreate {
     ...(item.season ? { season: item.season } : {}),
     external_source: item.external_source,
     external_id: item.external_id,
+  }
+}
+
+export function forumWorkToEntry(work: ForumWork): EntryCreate {
+  return {
+    title: work.title,
+    type: work.type,
+    status: 'plan_to_watch',
+    ...optionalCover(work.cover_image),
+    external_source: work.external_source,
+    external_id: work.external_id,
   }
 }

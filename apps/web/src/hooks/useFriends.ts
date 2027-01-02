@@ -11,6 +11,7 @@ import {
 import { getSaveErrorMessage } from '@/utils/api-errors'
 import { toast } from './use-toast'
 import { COMMENTS_QUERY_KEY } from './useComments'
+import { FORUM_QUERY_KEY } from './useForum'
 
 const FRIENDS_QUERY_KEY = 'friends'
 const PUBLIC_PROFILE_QUERY_KEY = 'public-profile'
@@ -59,6 +60,9 @@ export const useAcceptFriend = () =>
   usePersonAction(acceptFriend, 'No se ha podido aceptar la solicitud')
 export const useRemoveFriend = () => usePersonAction(removeFriend, 'No se ha podido guardar')
 export const useBlockPerson = () =>
-  usePersonAction(blockPerson, 'No se ha podido bloquear', [COMMENTS_QUERY_KEY])
+  usePersonAction(blockPerson, 'No se ha podido bloquear', [COMMENTS_QUERY_KEY, FORUM_QUERY_KEY])
 export const useUnblockPerson = () =>
-  usePersonAction(unblockPerson, 'No se ha podido desbloquear', [COMMENTS_QUERY_KEY])
+  usePersonAction(unblockPerson, 'No se ha podido desbloquear', [
+    COMMENTS_QUERY_KEY,
+    FORUM_QUERY_KEY,
+  ])

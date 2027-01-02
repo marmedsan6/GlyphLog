@@ -1,10 +1,10 @@
 import { NavLink } from 'react-router-dom'
-import { Bot, House, Library, Plus, User } from 'lucide-react'
+import { Bot, House, Library, Plus, User, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 // Barra inferior de navegación para pantallas estrechas (RF-1 de
 // SPEC-app-movil.md). Hasta ahora, en el móvil, llegar a la biblioteca eran dos
-// toques: abrir el cajón y elegir. Con cinco destinos a un toque de pulgar, el
+// toques: abrir el cajón y elegir. Con seis destinos a un toque de pulgar, el
 // cajón queda para las opciones de la cuenta.
 //
 // Medidas: cada destino mide 44 px de alto como mínimo y el contenedor respeta
@@ -13,6 +13,7 @@ const ITEMS = [
   { to: '/', label: 'Inicio', icon: House, end: true },
   { to: '/collection', label: 'Colección', icon: Library, end: false },
   { to: '/entries/new', label: 'Añadir', icon: Plus, end: false },
+  { to: '/community', label: 'Comunidad', icon: Users, end: false },
   { to: '/chat', label: 'GlyphAI', icon: Bot, end: false },
   { to: '/profile', label: 'Perfil', icon: User, end: false },
 ]
@@ -31,7 +32,7 @@ export function BottomNav() {
               end={item.end}
               className={({ isActive }) =>
                 cn(
-                  'flex min-h-11 flex-col items-center justify-center gap-0.5 px-1 py-2 text-[10px] transition-colors',
+                  'flex min-h-11 flex-col items-center justify-center gap-0.5 px-0.5 py-2 text-[10px] transition-colors',
                   isActive ? 'text-foreground' : 'text-muted-foreground'
                 )
               }

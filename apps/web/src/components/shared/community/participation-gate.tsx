@@ -7,7 +7,7 @@ import { useRequestEmailConfirmation } from '@/hooks/useAccount'
 import { COMMENTS_QUERY_KEY } from '@/hooks/useComments'
 import { PROFILE_QUERY_KEY, useProfile, useUpdateProfile } from '@/hooks/useProfile'
 import { getSaveErrorMessage } from '@/utils/api-errors'
-import type { ParticipationBlocker } from '@/utils/participation'
+import { PARTICIPATION_MESSAGES, type ParticipationBlocker } from '@/utils/participation'
 
 const CARD = 'rounded-[4px] border border-border bg-card p-5'
 const USERNAME = /^[A-Za-z0-9_]{3,20}$/
@@ -21,10 +21,10 @@ export function ParticipationGate({ reason }: { reason: ParticipationBlocker }) 
 function SuspendedCard() {
   return (
     <div className={CARD}>
-      <p className="font-semibold">Tu cuenta está suspendida</p>
+      <p className="font-semibold">{PARTICIPATION_MESSAGES.suspended}</p>
       <p className="mt-1 text-sm text-muted-foreground">
-        No puedes comentar ni enviar solicitudes. Tu colección sigue siendo tuya. Si crees que es un
-        error,{' '}
+        No puedes publicar, responder, votar, comentar ni enviar solicitudes. Tu colección sigue
+        siendo tuya. Si crees que es un error,{' '}
         <Link to="/feedback" className="font-semibold text-primary underline underline-offset-4">
           escríbenos
         </Link>
@@ -51,7 +51,7 @@ function EmailCard() {
 
   return (
     <div className={CARD}>
-      <p className="font-semibold">Confirma tu correo para participar</p>
+      <p className="font-semibold">{PARTICIPATION_MESSAGES.email}</p>
       <p role="status" className="mb-3 mt-1 break-words text-sm text-muted-foreground">
         {request.isSuccess
           ? 'Enlace enviado. Mira también en spam.'
@@ -85,8 +85,7 @@ function UsernameCard() {
     update.mutate(
       { username: name },
       {
-        onSuccess: () =>
-          void queryClient.invalidateQueries({ queryKey: [COMMENTS_QUERY_KEY] }),
+        onSuccess: () => void queryClient.invalidateQueries({ queryKey: [COMMENTS_QUERY_KEY] }),
       }
     )
   }
