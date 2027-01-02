@@ -15,6 +15,7 @@ vi.mock('./simkl-card', () => ({ SimklCard: () => null }))
 vi.mock('./sessions-card', () => ({ SessionsCard: () => null }))
 vi.mock('./account-data-card', () => ({ AccountDataCard: () => null }))
 vi.mock('@/components/shared/device-manager', () => ({ DeviceManager: () => null }))
+vi.mock('@/components/shared/interest-switches', () => ({ InterestSwitches: () => null }))
 
 it.each(['', 'https://github.com/sponsors/glyphlog'])(
   'Perfil solo enlaza la página de apoyo si hay una vía configurada (%s)',

@@ -14,31 +14,29 @@ import { mockYoutubeDiscoveryEndpoint } from '../../fixtures/llm-mocks';
  */
 
 test.describe('YouTube Discovery en GlyphAI', () => {
-  test('debe abrir el diálogo desde el menú de funciones y mantenerlo estable al escribir la URL', async ({ page }) => {
-    // ARRANGE — autenticar y navegar al chat
+  test('debe guardar los canales y conservarlos al recargar', async ({ page }) => {
     await createTestUserAndLogin(page);
     const chatPage = new ChatPage(page);
     await chatPage.navigate();
 
-    // ACT — abrir el menú de funciones y seleccionar Descubrimiento YouTube
-    await chatPage.openYoutubeDialog();
-
-    // ASSERT — el dialog se abre y muestra el campo de URLs
-    await expect(chatPage.youtubeDialog).toBeVisible();
-    await expect(chatPage.youtubeUrlsInput).toBeVisible();
-
-    // ACT — escribir la URL del canal iLuTV
-    await chatPage.fillYoutubeUrls('https://www.youtube.com/@iLuTV');
-
-    // ASSERT — el dialog permanece abierto tras interactuar con el input
-    await expect(chatPage.youtubeDialog).toBeVisible();
-    await expect(chatPage.youtubeUrlsInput).toHaveValue('https://www.youtube.com/@iLuTV');
-
-    // ASSERT — el botón Analizar está habilitado con la URL
+    await chatPage.openYoutubePanel();
+    await expect(chatPage.youtubeAnalyzeButton).toBeDisabled();
+    await chatPage.addYoutubeChannel('https://www.youtube.com/@iLuTV');
+    await expect(chatPage.youtubePanel.getByText('youtube.com/@iLuTV')).toBeVisible();
     await expect(chatPage.youtubeAnalyzeButton).toBeEnabled();
+
+    await page.reload();
+    await chatPage.openYoutubePanel();
+    await expect(chatPage.youtubePanel.getByText('1 de 5 canales')).toBeVisible();
   });
 
-  test('debe enviar la URL de @iLuTV, cerrar el diálogo y renderizar las sugerencias en el chat', async ({ page }) => {
+  test('la antigua página de Descubrir lleva al chat', async ({ page }) => {
+    await createTestUserAndLogin(page);
+    await page.goto('/discover/youtube');
+    await expect(page).toHaveURL(/\/chat$/);
+  });
+
+  test('debe enviar la URL de @iLuTV, cerrar el panel y renderizar las sugerencias en el chat', async ({ page }) => {
     // ARRANGE — autenticar, mockear endpoint de descubrimiento y navegar al chat
     await createTestUserAndLogin(page);
     await mockYoutubeDiscoveryEndpoint(page);
@@ -46,15 +44,15 @@ test.describe('YouTube Discovery en GlyphAI', () => {
     const chatPage = new ChatPage(page);
     await chatPage.navigate();
 
-    // ACT — abrir el dialog y rellenar la URL de iLuTV
-    await chatPage.openYoutubeDialog();
-    await chatPage.fillYoutubeUrls('https://www.youtube.com/@iLuTV');
+    // ACT — abrir el panel y añadir la URL de iLuTV
+    await chatPage.openYoutubePanel();
+    await chatPage.addYoutubeChannel('https://www.youtube.com/@iLuTV');
 
     // ACT — enviar el formulario de análisis
     await chatPage.submitYoutubeAnalysis();
 
-    // ASSERT — el diálogo se cierra tras el envío
-    await expect(chatPage.youtubeDialog).not.toBeVisible();
+    // ASSERT — el panel se cierra tras el envío
+    await expect(chatPage.youtubePanel).not.toBeVisible();
 
     // ASSERT — el turno del usuario y las sugerencias del asistente son visibles
     await expect(page.getByText('https://www.youtube.com/@iLuTV')).toBeVisible();
@@ -121,9 +119,9 @@ test.describe('YouTube Discovery en GlyphAI', () => {
     const chatPage = new ChatPage(page);
     await chatPage.navigate();
 
-    // ACT — abrir dialog y enviar
-    await chatPage.openYoutubeDialog();
-    await chatPage.fillYoutubeUrls('https://www.youtube.com/@iLuTV');
+    // ACT — abrir el panel y enviar
+    await chatPage.openYoutubePanel();
+    await chatPage.addYoutubeChannel('https://www.youtube.com/@iLuTV');
     await chatPage.submitYoutubeAnalysis();
 
     // ASSERT — el display de carga es visible mientras analiza
@@ -157,13 +155,13 @@ test.describe('YouTube Discovery en GlyphAI', () => {
     const chatPage = new ChatPage(page);
     await chatPage.navigate();
 
-    // ACT — abrir dialog y enviar
-    await chatPage.openYoutubeDialog();
-    await chatPage.fillYoutubeUrls('https://www.youtube.com/@iLuTV');
+    // ACT — abrir el panel y enviar
+    await chatPage.openYoutubePanel();
+    await chatPage.addYoutubeChannel('https://www.youtube.com/@iLuTV');
     await chatPage.submitYoutubeAnalysis();
 
-    // ASSERT — el diálogo se cierra y se muestra el mensaje de error inline
-    await expect(chatPage.youtubeDialog).not.toBeVisible();
+    // ASSERT — el panel se cierra y se muestra el mensaje de error inline
+    await expect(chatPage.youtubePanel).not.toBeVisible();
     await expect(
       page.getByText(/YouTube discovery no está disponible en este momento/)
     ).toBeVisible();

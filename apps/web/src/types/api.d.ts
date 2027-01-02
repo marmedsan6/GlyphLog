@@ -408,6 +408,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discover/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["discover_releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discover/youtube/analyze": {
         parameters: {
             query?: never;
@@ -620,6 +636,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send_feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home/for-you": {
         parameters: {
             query?: never;
@@ -678,6 +710,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["import_parse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/{message_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inbox_done"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/{message_id}/screenshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inbox_screenshot"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1424,6 +1504,25 @@ export interface components {
          * @enum {string}
          */
         ExternalSource: "anilist" | "igdb" | "trakt";
+        FeedbackForm: {
+            app_version?: string;
+            /**
+             * @description Permiso para escribir al correo de la cuenta.
+             * @default false
+             */
+            contact_allowed?: boolean;
+            kind: components["schemas"]["FeedbackKind"];
+            message: string;
+            /** @description Ruta en la que estaba. Como la versión y la captura, solo se guarda con `bug`. */
+            page?: string;
+            /**
+             * Format: binary
+             * @description JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. Solo con `bug`.
+             */
+            screenshot?: string;
+        };
+        /** @enum {string} */
+        FeedbackKind: "missing" | "bug" | "other";
         ForYouItem: {
             anime: components["schemas"]["DiscoverAnimeItem"];
             reason: components["schemas"]["ForYouReason"];
@@ -1559,16 +1658,37 @@ export interface components {
         };
         /** @enum {string} */
         ImportSource: "mal" | "anilist" | "kitsu" | "steam" | "text";
+        Inbox: {
+            items: components["schemas"]["InboxItem"][];
+        };
+        InboxItem: {
+            app_version: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Solo si la persona dio permiso para escribirle. */
+            email: string | null;
+            has_screenshot: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["FeedbackKind"];
+            message: string;
+            page: string | null;
+            user_agent: string | null;
+            username: string | null;
+        };
         /** @description Ids externos guardados, por origen y tipo. */
         LibraryExternalIds: {
             anilist: components["schemas"]["AniListIds"];
             igdb: components["schemas"]["IgdbIds"];
+            trakt: components["schemas"]["TraktIds"];
         };
         /** @description Títulos de las entradas sin id externo, tal como están guardados, por tipo. */
         LibraryTitles: {
             anime: string[];
             game: string[];
             manga: string[];
+            movie: string[];
+            series: string[];
         };
         Link: {
             name: string;
@@ -1769,6 +1889,7 @@ export interface components {
             pairing_code: string;
         };
         ParsedEntryInput: {
+            anilist_id?: string | null;
             /** Format: double */
             confidence: number;
             current_progress?: null | components["schemas"]["DecimalInput"];
@@ -1783,6 +1904,8 @@ export interface components {
             year?: number | null;
         };
         ParsedEntryOutput: {
+            /** @description Id de AniList, si se sabe qué obra es. Solo en anime y manga. */
+            anilist_id?: string | null;
             /** Format: double */
             confidence: number;
             current_progress: string | null;
@@ -1957,6 +2080,14 @@ export interface components {
         Relation: "source" | "prequel" | "sequel" | "parent" | "side_story" | "spin_off" | "adaptation" | "alternative" | "summary" | "compilation" | "expansion" | "dlc" | "remake" | "remaster" | "series" | "similar" | "other";
         /** @enum {string} */
         ReleaseStatus: "finished" | "ongoing";
+        ReleasesResponse: {
+            /** Format: date-time */
+            fetched_at: string;
+            items: components["schemas"]["ListingItem"][];
+            stale: boolean;
+        };
+        /** @enum {string} */
+        ScreenType: "series" | "movie";
         /**
          * @description Temporada que pide `/discover/anime-season`.
          * @enum {string}
@@ -2084,6 +2215,10 @@ export interface components {
             access_token: string;
             token_type: string;
         };
+        TraktIds: {
+            movie: string[];
+            series: string[];
+        };
         UserCreate: {
             /** Format: email */
             email: string;
@@ -2096,12 +2231,18 @@ export interface components {
             /** @description Las cuentas de Google no tienen contraseña ni código de recuperación. */
             has_password: boolean;
             has_recovery_code: boolean;
+            /** @description Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias. */
+            hidden_types: components["schemas"]["EntryType"][];
             /** Format: uuid */
             id: string;
+            /** @description Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí. */
+            is_admin: boolean;
             username: string | null;
         };
         UserProfileUpdate: {
             bio?: string | null;
+            /** @description La lista entera de tipos apagados. Tiene que quedar al menos uno encendido. */
+            hidden_types?: components["schemas"]["EntryType"][] | null;
             username?: string | null;
         };
         UserResponse: {
@@ -3780,6 +3921,48 @@ export interface operations {
             };
         };
     };
+    discover_releases: {
+        parameters: {
+            query: {
+                type: components["schemas"]["ScreenType"];
+                /** @description Este mes o el que viene. */
+                period?: components["schemas"]["SeasonPeriod"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleasesResponse"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     analyze_youtube: {
         parameters: {
             query?: never;
@@ -4852,6 +5035,73 @@ export interface operations {
             };
         };
     };
+    send_feedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["FeedbackForm"];
+            };
+        };
+        responses: {
+            /** @description Mensaje recibido */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de mensajes alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     home_for_you: {
         parameters: {
             query?: never;
@@ -5098,6 +5348,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiUnavailable"];
+                };
+            };
+        };
+    };
+    inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mensajes sin atender, el último primero */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inbox"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La cuenta no administra GlyphLog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    inbox_done: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Atendido: deja de salir en el buzón */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La cuenta no administra GlyphLog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Ese mensaje no existe */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    inbox_screenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La cuenta no administra GlyphLog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No existe o no tiene captura */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };

@@ -70,7 +70,7 @@ describe('«En tu lista»', () => {
         }),
       ])
     routes['home/me'] = () =>
-      makeHomeMe({ library_titles: { anime: ['  KURAI   tsuki '], manga: [], game: [] } })
+      makeHomeMe({ library_titles: { anime: ['  KURAI   tsuki '], manga: [], game: [], series: [], movie: [] } })
     renderHome({ authenticated: true })
     const season = await seasonLoaded()
 
@@ -92,8 +92,8 @@ describe('«En tu lista»', () => {
     routes['anime-season?current'] = seasonWithRomaji
     routes['home/me'] = () =>
       makeHomeMe({
-        library_titles: { anime: ['Kurai Tsuki'], manga: [], game: [] },
-        library_external_ids: { anilist: { anime: ['1001'], manga: [] }, igdb: { game: [] } },
+        library_titles: { anime: ['Kurai Tsuki'], manga: [], game: [], series: [], movie: [] },
+        library_external_ids: { anilist: { anime: ['1001'], manga: [] }, igdb: { game: [] }, trakt: { series: [], movie: [] } },
       })
     renderHome()
     const season = await seasonLoaded()
@@ -108,7 +108,7 @@ describe('«En tu lista»', () => {
       makeHomeMe({
         library_external_ids: {
           anilist: { anime: ['1000', '1001'], manga: ['1002'] },
-          igdb: { game: ['3001'] },
+          igdb: { game: ['3001'] }, trakt: { series: [], movie: [] },
         },
       })
     renderHome({ authenticated: true })
@@ -146,7 +146,7 @@ describe('«En tu lista»', () => {
 
     routes['home/me'] = () =>
       makeHomeMe({
-        library_external_ids: { anilist: { anime: ['1001'], manga: [] }, igdb: { game: [] } },
+        library_external_ids: { anilist: { anime: ['1001'], manga: [] }, igdb: { game: [] }, trakt: { series: [], movie: [] } },
       })
     await user.click(within(item).getByRole('button', { name: 'Añadir: Otoño serie 2' }))
 
@@ -492,7 +492,7 @@ describe('Capa personal (RF-14)', () => {
           }),
         ],
         pace: { weeks: makeWeeks([{ episodes: 4 }, {}, {}, { episodes: 2, chapters: 5 }]) },
-        library_external_ids: { anilist: { anime: ['1001'], manga: [] }, igdb: { game: [] } },
+        library_external_ids: { anilist: { anime: ['1001'], manga: [] }, igdb: { game: [] }, trakt: { series: [], movie: [] } },
       })
     routes['games?month'] = () => makeGamesResponse('month')
     renderHome({ authenticated: true })

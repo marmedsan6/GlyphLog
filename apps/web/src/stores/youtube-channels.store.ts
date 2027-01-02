@@ -48,13 +48,8 @@ interface YoutubeChannelsState {
 /**
  * Store global de canales de YouTube guardados (zustand).
  *
- * ¿Por qué store y no estado local por hook?
- * La página /discover/youtube y el YoutubeChannelManager consumían antes
- * instancias separadas de useYoutubeChannels: cada una con su propio useState.
- * Al añadir un canal en el manager, el botón "Analizar mis canales" de la página
- * seguía deshabilitado hasta recargar (el estado de la página solo se rehidrataba
- * desde localStorage al montar). Con un store compartido, todas las instancias
- * ven el mismo estado al instante.
+ * Es un store y no estado del componente para que todo el que los use vea el mismo cambio
+ * al instante.
  *
  * Persistencia manual en localStorage (misma clave que antes) para ser
  * compatible con datos ya guardados y poder leerla fuera de React si hiciera falta.

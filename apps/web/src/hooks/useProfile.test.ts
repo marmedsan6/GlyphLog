@@ -21,6 +21,8 @@ function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserProfileR
     bio: 'Me gustan los JRPG',
     has_password: true,
     has_recovery_code: true,
+    hidden_types: [],
+    is_admin: false,
     ...overrides,
   }
 }

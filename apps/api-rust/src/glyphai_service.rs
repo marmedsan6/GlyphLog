@@ -25,7 +25,7 @@ use crate::{
     glyphai_tools,
     listing_service::{self, ListingItem, ListingQuery, ListingSource},
     llm::{JsonLlm, LlmError},
-    recommendation_service,
+    profile_repository, recommendation_service,
     youtube_client::YoutubeClient,
     youtube_service,
 };
@@ -64,7 +64,8 @@ pub(crate) async fn chat(
     let system = {
         let _turn = collection_turn::read().await?;
         let limit = glyphai_prompt::CONTEXT_ENTRIES;
-        glyphai_prompt::build(entry_repository::chat_entries(&db, user, limit).await?)
+        let entries = entry_repository::chat_entries(&db, user, limit).await?;
+        glyphai_prompt::build(entries, &profile_repository::hidden_types(&db, user).await?)
     };
     let history = request.history();
     // Antes de reservar: una configuración inválida no debe contar como gasto.

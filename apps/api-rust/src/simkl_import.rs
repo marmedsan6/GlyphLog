@@ -306,16 +306,11 @@ impl Simkl {
     async fn lookup(&self, ids: HashSet<i64>, mal: bool) -> HashMap<i64, SearchResult> {
         let mut results = HashMap::new();
         for batch in ids.into_iter().collect::<Vec<_>>().chunks(50) {
-            for (id_mal, item) in self.anilist.anime_batch(&self.http, batch, mal).await {
-                let id = if mal {
-                    id_mal
-                } else {
-                    item.external_id.as_ref().and_then(|s| s.parse().ok())
-                };
-                if let Some(id) = id {
-                    results.insert(id, item);
-                }
-            }
+            let found = self
+                .anilist
+                .batch(&self.http, EntryType::Anime, batch, mal)
+                .await;
+            results.extend(found.unwrap_or_default());
         }
         results
     }

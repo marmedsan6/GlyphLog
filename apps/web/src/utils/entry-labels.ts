@@ -8,6 +8,16 @@ export const TYPE_LABELS: Record<EntryType, string> = {
   movie: 'Película',
 }
 
+export const TYPE_PLURALS: Record<EntryType, string> = {
+  anime: 'Anime',
+  manga: 'Manga',
+  game: 'Juegos',
+  series: 'Series',
+  movie: 'Películas',
+}
+
+export const ENTRY_TYPES: readonly EntryType[] = ['anime', 'manga', 'game', 'series', 'movie']
+
 export const STATUS_LABELS: Record<Exclude<EntryType, 'movie'>, Record<EntryStatus, string>> & {
   movie: Partial<Record<EntryStatus, string>>
 } = {

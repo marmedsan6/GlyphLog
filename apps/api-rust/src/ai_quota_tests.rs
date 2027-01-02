@@ -224,7 +224,8 @@ async fn paused_routes_preserve_quota_and_history() {
         let response = client
             .post(format!("{url}/{path}"))
             .bearer_auth(&token)
-            .json(&json!({"messages":[{"role":"user","content":"Hola"}]}))
+            .json(&json!({"messages":[{"role":"user","content":"Hola"}],
+                           "source":"text","content":"Death Note - 9/10"}))
             .send()
             .await
             .unwrap();
@@ -403,7 +404,8 @@ async fn an_import_paused_halfway_returns_what_was_already_paid() {
         .await
         .unwrap_or_else(|error| panic!("{error:?}"));
 
-    assert_eq!(response.warnings.len(), 1);
+    // El segundo aviso es por lo que el modelo de prueba devuelve, que no son obras.
+    assert_eq!(response.warnings.len(), 2, "{:?}", response.warnings);
     assert!(response.warnings[0].contains("bloques 2 a 2"));
     sqlx::query("DELETE FROM ai_calls WHERE id=$1 OR user_id=$2")
         .bind(spend)

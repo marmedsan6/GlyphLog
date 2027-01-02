@@ -1,6 +1,7 @@
 import { airedCount, episodeLabel } from '@/utils/series-progress'
 import { Link } from 'react-router-dom'
 import { useHomeMe } from '@/hooks/useHome'
+import { cn } from '@/lib/utils'
 import type { ContinuingItem } from '@/types/home'
 import {
   getContinuingProgress,
@@ -14,17 +15,32 @@ const GRID_CLASS = 'mt-3.5 grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4'
 
 // «Sigues viendo»: las entradas en curso que devuelve /home/me, ya ordenadas por el
 // servidor (primero las que tienen un episodio nuevo sin marcar). Sin ninguna, la
-// sección no aparece.
-export function ContinuingSection() {
+// sección no aparece y solo queda el botón de su cabecera.
+export function ContinuingSection({ action }: { action: React.ReactNode }) {
   const query = useHomeMe({ enabled: true })
 
-  if (query.data && query.data.continuing.length === 0) return null
+  const isEmpty = query.data?.continuing.length === 0
 
   return (
-    <section aria-labelledby="home-continuing-heading" className="pt-[30px]">
-      <h2 id="home-continuing-heading" className="font-display text-[22px] font-extrabold">
-        Sigues viendo
-      </h2>
+    <section
+      aria-labelledby={isEmpty ? undefined : 'home-continuing-heading'}
+      className="pt-[30px]"
+    >
+      {/* El botón no cambia de sitio en el árbol: si al llegar los datos se montara otra vez,
+          se cerraría el diálogo que abre. */}
+      <div
+        className={cn(
+          'flex flex-wrap items-center gap-2',
+          isEmpty ? 'justify-end' : 'justify-between'
+        )}
+      >
+        {!isEmpty && (
+          <h2 id="home-continuing-heading" className="font-display text-[22px] font-extrabold">
+            Sigues viendo
+          </h2>
+        )}
+        {action}
+      </div>
       {query.isPending && (
         <SectionLoading label="Cargando tus series en curso">
           <div className={GRID_CLASS}>
@@ -39,7 +55,7 @@ export function ContinuingSection() {
           <SectionError what="tus series en curso" onRetry={() => void query.refetch()} />
         </div>
       )}
-      {query.data && (
+      {query.data && !isEmpty && (
         <ul aria-label="Series en curso" className={GRID_CLASS}>
           {query.data.continuing.map((item) => (
             <li key={item.entry_id}>

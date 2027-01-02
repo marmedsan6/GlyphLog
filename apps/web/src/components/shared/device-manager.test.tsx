@@ -115,4 +115,16 @@ describe('DeviceManager', () => {
     expect(screen.queryByText(/copia tu JWT/i)).not.toBeInTheDocument()
     expect(screen.getAllByText(/token de sesión/i).length).toBeGreaterThan(0)
   })
+
+  it('avisa de que Companion está en pruebas y enlaza el aviso de fallos', () => {
+    mockPing.mockResolvedValue(null)
+    renderManager()
+
+    expect(screen.getByText('Beta')).toBeInTheDocument()
+    expect(screen.getByText(/Está en pruebas: puede no detectar un capítulo/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Avisar de un fallo' })).toHaveAttribute(
+      'href',
+      '/feedback?tipo=fallo'
+    )
+  })
 })

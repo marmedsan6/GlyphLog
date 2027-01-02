@@ -5,6 +5,8 @@ import type {
   DiscoverMangaItem,
   GamesResponse,
   MangaResponse,
+  ReleasesResponse,
+  ReleaseType,
 } from '@/types/discover'
 
 // Datos inventados para los tests de la portada; ningún título es real a propósito.
@@ -154,4 +156,26 @@ function defaultGames(): DiscoverGameItem[] {
         })
     ),
   ]
+}
+
+export function makeReleases(type: ReleaseType, titles: string[]): ReleasesResponse {
+  return {
+    fetched_at: '2026-12-17T10:00:00Z',
+    stale: false,
+    items: titles.map((title, index) => ({
+      type,
+      title,
+      year: 2026,
+      cover_url: `/api/v1/external/images/shows/${index + 1}/ab/poster.webp`,
+      genres: ['Drama', 'Sci-Fi', 'War'],
+      score: 8.4,
+      rating: null,
+      external_source: 'trakt',
+      external_id: String(5001 + index),
+      season: null,
+      progress_total: null,
+      release_status: 'ongoing',
+      entry_id: null,
+    })),
+  }
 }

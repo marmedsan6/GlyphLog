@@ -16,6 +16,8 @@ const TYPE_OPTIONS: { value: EntryType | null; label: string }[] = [
 
 interface LibraryFiltersProps {
   type: EntryType | null
+  /** Tipos apagados de los que no hay ninguna obra: su filtro no serviría de nada. */
+  hiddenTypes?: readonly EntryType[]
   status: EntryStatus | null
   sortBy: SortField
   sortOrder: SortOrder
@@ -28,6 +30,7 @@ interface LibraryFiltersProps {
 
 export function LibraryFilters({
   type,
+  hiddenTypes = [],
   status,
   sortBy,
   sortOrder,
@@ -40,7 +43,9 @@ export function LibraryFilters({
   return (
     <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
       <div className="grid grid-cols-3 gap-1.5 sm:flex" role="group" aria-label="Filtrar por tipo">
-        {TYPE_OPTIONS.map((option) => (
+        {TYPE_OPTIONS.filter(
+          ({ value }) => value === null || value === type || !hiddenTypes.includes(value)
+        ).map((option) => (
           <button
             key={option.label}
             type="button"

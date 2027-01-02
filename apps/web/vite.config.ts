@@ -34,6 +34,11 @@ function serviceWorkerAssets(): Plugin {
 }
 
 export default defineConfig({
+  // Identifica lo que hay publicado en los avisos de fallo. El número de package.json no
+  // cambia y en la imagen de Docker no hay historial de Git.
+  define: {
+    __APP_VERSION__: JSON.stringify(new Date().toISOString().slice(0, 16)),
+  },
   plugins: [
     react(),
     tsconfigPaths(),

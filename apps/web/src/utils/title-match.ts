@@ -1,6 +1,7 @@
-type DiscoveryType = 'anime' | 'manga' | 'game'
 import type { DiscoverAnimeItem, DiscoverGameItem, DiscoverMangaItem } from '@/types/discover'
 import type { HomeMeResponse } from '@/types/home'
+import type { ListingItem } from '@/services/ai.service'
+import type { EntryType } from '@/types'
 
 // Espacios en blanco de Unicode (propiedad White_Space), los mismos que usa
 // `split_whitespace` en Rust. No vale `\s`: incluye U+FEFF y no incluye U+0085.
@@ -18,14 +19,14 @@ export function normalizeTitle(title: string): string {
 
 // Lo necesario de un elemento del catálogo para saber si ya está en la biblioteca.
 export interface LibraryRef {
-  type: DiscoveryType
-  id: number
+  type: EntryType
+  id: number | string | null
   titles: (string | null)[]
 }
 
 export interface LibraryIndex {
-  ids: Record<DiscoveryType, ReadonlySet<string>>
-  titles: Record<DiscoveryType, ReadonlySet<string>>
+  ids: Record<EntryType, ReadonlySet<string>>
+  titles: Record<EntryType, ReadonlySet<string>>
 }
 
 function normalizedSet(titles: string[]): ReadonlySet<string> {
@@ -34,18 +35,26 @@ function normalizedSet(titles: string[]): ReadonlySet<string> {
 
 export function buildLibraryIndex(me: HomeMeResponse): LibraryIndex {
   const { anilist, igdb } = me.library_external_ids
+  // La copia guardada en el dispositivo puede ser de antes de que Inicio tuviera series y
+  // películas: entonces estos campos faltan hasta que llega la respuesta nueva.
+  const trakt: Partial<typeof me.library_external_ids.trakt> = me.library_external_ids.trakt ?? {}
+  const titles: Partial<typeof me.library_titles> = me.library_titles
   return {
     // Cada tipo tiene un solo origen posible (anime y manga en AniList, juegos en
-    // IGDB), así que basta con agrupar los ids por tipo.
+    // IGDB, series y películas en Trakt), así que basta con agrupar los ids por tipo.
     ids: {
       anime: new Set(anilist.anime),
       manga: new Set(anilist.manga),
       game: new Set(igdb.game),
+      series: new Set(trakt.series),
+      movie: new Set(trakt.movie),
     },
     titles: {
       anime: normalizedSet(me.library_titles.anime),
       manga: normalizedSet(me.library_titles.manga),
       game: normalizedSet(me.library_titles.game),
+      series: normalizedSet(titles.series ?? []),
+      movie: normalizedSet(titles.movie ?? []),
     },
   }
 }
@@ -80,4 +89,8 @@ export function mangaLibraryRef(item: DiscoverMangaItem): LibraryRef {
 
 export function gameLibraryRef(item: DiscoverGameItem): LibraryRef {
   return { type: 'game', id: item.id, titles: [item.title] }
+}
+
+export function releaseLibraryRef(item: ListingItem, type: 'series' | 'movie'): LibraryRef {
+  return { type, id: item.external_id, titles: [item.title] }
 }

@@ -33,18 +33,18 @@ export class ChatPage extends AppLayout {
     return this.page.getByRole('menuitem', { name: 'Descubrimiento YouTube' });
   }
 
-  // --- Locator Getters: diálogo YouTube ---
+  // --- Locator Getters: canales de YouTube ---
 
-  get youtubeDialog() {
-    return this.page.getByRole('dialog', { name: 'Canales de YouTube' });
+  get youtubePanel() {
+    return this.page.getByRole('region', { name: 'Descubrimiento YouTube' });
   }
 
-  get youtubeUrlsInput() {
-    return this.page.getByLabel('URLs de canales de YouTube');
+  get youtubeUrlInput() {
+    return this.youtubePanel.getByLabel('Dirección del canal');
   }
 
   get youtubeAnalyzeButton() {
-    return this.getByRoleInDialog('button', { name: 'Analizar' });
+    return this.youtubePanel.getByRole('button', { name: 'Analizar' });
   }
 
   // --- Locator Getters: sidebar de conversaciones ---
@@ -124,7 +124,7 @@ export class ChatPage extends AppLayout {
     await this.input.press('Enter');
   }
 
-  async openYoutubeDialog() {
+  async openYoutubePanel() {
     await this.functionsButton.click();
     await this.youtubeMenuItem.click();
   }
@@ -136,17 +136,12 @@ export class ChatPage extends AppLayout {
     await this.page.getByRole('menuitem', { name: typeLabel, exact: true }).click();
   }
 
-  async fillYoutubeUrls(urls: string) {
-    await this.youtubeUrlsInput.fill(urls);
+  async addYoutubeChannel(url: string) {
+    await this.youtubeUrlInput.fill(url);
+    await this.youtubePanel.getByRole('button', { name: 'Añadir', exact: true }).click();
   }
 
   async submitYoutubeAnalysis() {
     await this.youtubeAnalyzeButton.click();
-  }
-
-  // --- Helpers ---
-
-  private getByRoleInDialog(role: string, options: { name: string }) {
-    return this.youtubeDialog.getByRole(role as 'button', options);
   }
 }

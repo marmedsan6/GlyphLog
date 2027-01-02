@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactElement } from 'react'
-import { RouterProvider, createBrowserRouter } from 'react-router-dom'
+import { Navigate, RouterProvider, createBrowserRouter } from 'react-router-dom'
 import { ThemeProvider } from '@/components/shared/theme-provider'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { ReactQueryDevtools } from '@tanstack/react-query-devtools'
@@ -80,12 +80,14 @@ const GlyphAIConnectPage = lazy(() =>
     default: module.GlyphAIConnectPage,
   }))
 )
-const YoutubeDiscoveryPage = lazy(() =>
-  import('@/pages/discover/youtube').then((module) => ({ default: module.YoutubeDiscoveryPage }))
+const FeedbackPage = lazy(() =>
+  import('@/pages/feedback/feedback.page').then((module) => ({ default: module.FeedbackPage }))
+)
+const InboxPage = lazy(() =>
+  import('@/pages/inbox/inbox.page').then((module) => ({ default: module.InboxPage }))
 )
 
-// Chat, importación, recomendaciones y descubrir YouTube llaman a un modelo
-// en el servidor. Sin él (VITE_ENABLE_GLYPHAI=false), esas rutas explican cómo
+// Chat, importación y recomendaciones llaman a un modelo en el servidor. Sin él (VITE_ENABLE_GLYPHAI=false), esas rutas explican cómo
 // usar GlyphAI con la suscripción propia del usuario vía MCP.
 function withGlyphAI(page: ReactElement): ReactElement {
   return env.glyphaiEnabled ? page : <GlyphAIConnectPage />
@@ -135,7 +137,10 @@ const router = createBrowserRouter([
           { path: '/recommendations', element: withGlyphAI(<RecommendationsPage />) },
           { path: '/chat', element: withGlyphAI(<ChatPage />) },
           { path: '/glyphai/connect', element: <GlyphAIConnectPage /> },
-          { path: '/discover/youtube', element: withGlyphAI(<YoutubeDiscoveryPage />) },
+          // La página se quitó en la 1.2.1: analizar canales está en el «+» del chat.
+          { path: '/discover/youtube', element: <Navigate to="/chat" replace /> },
+          { path: '/feedback', element: <FeedbackPage /> },
+          { path: '/inbox', element: <InboxPage /> },
           { path: '/profile', element: <ProfilePage /> },
           // Simkl devuelve aquí a la persona: la ruta está registrada en su panel.
           { path: '/profile/simkl', element: <SimklPage /> },

@@ -153,36 +153,31 @@ impl AniListClient {
         parse_anilist(&self.request(http, request).await?, kind)
     }
 
-    pub(crate) async fn anime_batch(
+    /// Hasta 50 obras por su id de AniList o de MyAnimeList, con el id pedido. `None` si
+    /// AniList no contesta.
+    pub(crate) async fn batch(
         &self,
         http: &Client,
+        kind: EntryType,
         ids: &[i64],
         mal: bool,
-    ) -> Vec<(Option<i64>, SearchResult)> {
+    ) -> Option<Vec<(i64, SearchResult)>> {
         let filter = if mal { "idMal_in" } else { "id_in" };
         let query = format!(
-            "query ($ids: [Int]) {{ Page(perPage: 50) {{ media(type: ANIME, {filter}: $ids) {{ id idMal status title {{ english romaji }} season seasonYear episodes genres coverImage {{ large }} }} }} }}"
+            "query ($ids: [Int], $type: MediaType) {{ Page(perPage: 50) {{ media(type: $type, {filter}: $ids) {{ id idMal status title {{ english romaji }} season seasonYear startDate {{ year }} episodes chapters genres coverImage {{ large }} }} }} }}"
         );
-        let Some(body) = self
-            .request(http, json!({"query":query,"variables":{"ids":ids}}))
-            .await
-        else {
-            return vec![];
-        };
-        let Some(media) = body["data"]["Page"]["media"].as_array() else {
-            return vec![];
-        };
-        media
-            .iter()
-            .filter_map(|row| {
-                let item = parse_anilist(
-                    &json!({"data":{"Page":{"media":[row]}}}),
-                    Some(EntryType::Anime),
-                )?
-                .pop()?;
-                Some((row["idMal"].as_i64(), item))
-            })
-            .collect()
+        let variables = json!({"ids": ids, "type": kind.as_str().to_ascii_uppercase()});
+        let body = self
+            .request(http, json!({"query": query, "variables": variables}))
+            .await?;
+        let media = body["data"]["Page"]["media"].as_array()?;
+        let id = if mal { "idMal" } else { "id" };
+        let works = media.iter().filter_map(|row| {
+            let item =
+                parse_anilist(&json!({"data":{"Page":{"media":[row]}}}), Some(kind))?.pop()?;
+            Some((row[id].as_i64()?, item))
+        });
+        Some(works.collect())
     }
     async fn request(&self, http: &Client, request: Value) -> Option<Value> {
         // Insistir durante la pausa puede acabar en un bloqueo de la IP.

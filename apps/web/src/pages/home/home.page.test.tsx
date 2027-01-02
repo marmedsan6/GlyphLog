@@ -198,6 +198,40 @@ describe('HomePage sin sesión', () => {
     expect(await games.findByText('Velvet Requiem', { selector: 'p' })).toBeInTheDocument()
   })
 
+  it('enseña los estrenos de series y películas después de la temporada, y cambia de mes', async () => {
+    const user = userEvent.setup()
+    renderHome()
+    await seasonLoaded()
+    const titles = screen.getAllByRole('heading', { level: 2 }).map((title) => title.textContent)
+    expect(titles.slice(0, 4)).toEqual([
+      'Estrenos de series',
+      'Estrenos de películas',
+      'Lo que más se lee',
+      'Los juegos más esperados',
+    ])
+    expect(screen.queryByRole('button', { name: 'Elegir qué me interesa' })).not.toBeInTheDocument()
+
+    const series = region('Estrenos de series')
+    expect(await series.findByText('Salt Lighthouse', { selector: 'p' })).toBeInTheDocument()
+    expect(series.getByText('Drama, Ciencia ficción')).toBeInTheDocument()
+    expect(series.getByRole('list').querySelector('img')).toHaveAttribute(
+      'src',
+      '/api/v1/external/images/shows/1/ab/poster.webp'
+    )
+    await user.click(series.getByRole('button', { name: 'Mes que viene' }))
+    expect(await series.findByText('Glass Harbour', { selector: 'p' })).toBeInTheDocument()
+    expect(callsTo('/discover/releases')).toContainEqual({ type: 'series', period: 'next' })
+
+    const movies = region('Estrenos de películas')
+    await user.click(movies.getByRole('button', { name: 'Mes que viene' }))
+    expect(
+      await movies.findByText('No hay estrenos de películas para el mes que viene.')
+    ).toBeInTheDocument()
+
+    await user.click(series.getByRole('button', { name: 'Quiero verla: Glass Harbour' }))
+    expect(await screen.findByText('Para guardarlo necesitas una cuenta.')).toBeInTheDocument()
+  })
+
   it('CA-26: every add button asks for an account and saves nothing', async () => {
     const user = userEvent.setup()
     renderHome()

@@ -153,8 +153,8 @@ async fn adoption_preserves_rows_and_alembic_revision() {
         )
         .await
         .unwrap();
-        // La columna que añade la 0006 no cuenta: lo que se comprueba es lo que ya había.
-        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash')::text, xmin::text FROM users u";
+        // Las columnas que añaden la 0006 y la 0011 no cuentan: lo que se comprueba es lo que ya había.
+        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash' - 'hidden_types')::text, xmin::text FROM users u";
         let before: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
         success(command(url, "--migrate").output().unwrap());
         let after: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
@@ -301,7 +301,7 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,12]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12]);
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
         revert_to(db, url, 6).await;
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);

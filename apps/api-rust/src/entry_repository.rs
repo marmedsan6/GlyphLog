@@ -69,6 +69,14 @@ pub(crate) struct ReleaseLookup {
 }
 
 impl EntryType {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Anime,
+        Self::Manga,
+        Self::Game,
+        Self::Series,
+        Self::Movie,
+    ];
+
     pub(crate) fn parse(text: &str) -> Option<Self> {
         match text {
             "anime" => Some(Self::Anime),
@@ -654,36 +662,42 @@ pub(crate) async fn insert_entry_with_id(
     Ok(())
 }
 
+/// Título, tipo, año e id del catálogo de una entrada.
+type OwnTitle = (String, EntryType, Option<i32>, Option<String>);
+
 /// Fila a fila: la colección entera no llega a estar en memoria.
-pub(crate) fn import_titles(
-    pool: &PgPool,
-    user_id: Uuid,
-) -> BoxStream<'_, sqlx::Result<(String, EntryType, Option<i32>)>> {
-    sqlx::query_as("SELECT title, type, year FROM entries WHERE user_id = $1")
+pub(crate) fn import_titles(pool: &PgPool, user_id: Uuid) -> BoxStream<'_, sqlx::Result<OwnTitle>> {
+    sqlx::query_as("SELECT title, type, year, external_id FROM entries WHERE user_id = $1")
         .bind(user_id)
         .fetch(pool)
 }
 
-/// Lo importado no trae la obra del catálogo: es la misma si coinciden título, tipo y año, y
-/// un año que falta cuenta como el mismo.
+/// Como `has_duplicate`, pero sin distinguir mayúsculas: con dos obras del catálogo decide su
+/// id; si a alguna le falta, el título y el año, y un año que falta cuenta como el mismo.
 pub(crate) async fn import_exists(
     db: &mut PgConnection,
     user_id: Uuid,
     normalized_title: &str,
     kind: EntryType,
     year: Option<i32>,
+    external: Option<&ExternalRef>,
 ) -> Result<bool, sqlx::Error> {
     lock_duplicates(db, user_id).await?;
     sqlx::query_scalar(
         "SELECT EXISTS (
-            SELECT 1 FROM entries WHERE user_id = $1 AND lower(title) = $2 AND type = $3
-            AND (year IS NULL OR $4 IS NULL OR year = $4)
+            SELECT 1 FROM entries WHERE user_id = $1 AND type = $3 AND (
+                (external_source = $5 AND external_id = $6)
+                OR (lower(title) = $2 AND (external_id IS NULL OR $6 IS NULL)
+                    AND (year IS NULL OR $4 IS NULL OR year = $4))
+            )
          )",
     )
     .bind(user_id)
     .bind(normalized_title)
     .bind(kind)
     .bind(year)
+    .bind(external.map(|external| external.source.as_str()))
+    .bind(external.map(|external| external.id.as_str()))
     .fetch_one(db)
     .await
 }
@@ -1132,7 +1146,7 @@ mod tests {
         // esperaba a duplicados con la entrada y la cascada necesitaba esa entrada.
         tokio::join!(
             async {
-                import_exists(&mut import, user, "otra", EntryType::Anime, None)
+                import_exists(&mut import, user, "otra", EntryType::Anime, None, None)
                     .await
                     .unwrap();
                 insert_entry(&mut import, user, anime("Otra"))

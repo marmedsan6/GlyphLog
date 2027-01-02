@@ -164,7 +164,7 @@ describe('useYoutubeChannels', () => {
 
   it('synchronizes all hook instances through the shared store (regression: page + manager)', () => {
     // Bug corregido: antes cada instancia del hook tenía su propio useState,
-    // así que la página /discover/youtube no veía los canales añadidos en el
+    // así que otra pantalla no veía los canales añadidos en el
     // YoutubeChannelManager hasta recargar.
     const page = renderHook(() => useYoutubeChannels())
     const manager = renderHook(() => useYoutubeChannels())

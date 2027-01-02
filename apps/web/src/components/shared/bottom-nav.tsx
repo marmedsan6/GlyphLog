@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 // Barra inferior de navegación para pantallas estrechas (RF-1 de
 // SPEC-app-movil.md). Hasta ahora, en el móvil, llegar a la biblioteca eran dos
 // toques: abrir el cajón y elegir. Con cinco destinos a un toque de pulgar, el
-// cajón queda para lo de siempre: Descubrir y las opciones de la cuenta.
+// cajón queda para las opciones de la cuenta.
 //
 // Medidas: cada destino mide 44 px de alto como mínimo y el contenedor respeta
 // el área segura del iPhone con `env(safe-area-inset-bottom)`.
