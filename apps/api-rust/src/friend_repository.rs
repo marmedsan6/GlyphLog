@@ -67,11 +67,16 @@ pub(crate) async fn contact(
 }
 
 pub(crate) async fn request(db: &mut PgConnection, user: Uuid, other: Uuid) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO friendships(requester_id, addressee_id) VALUES ($1, $2)")
-        .bind(user)
-        .bind(other)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO friendships(requester_id, addressee_id, common_works)
+         SELECT $1, $2, count(*) FROM entries a
+         JOIN entries b USING(type, external_source, external_id)
+         WHERE a.user_id = $1 AND b.user_id = $2 AND a.external_id IS NOT NULL",
+    )
+    .bind(user)
+    .bind(other)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
@@ -139,7 +144,7 @@ pub(crate) struct OverviewRow {
     pub incoming: bool,
     pub friends: bool,
     pub blocked: bool,
-    pub common_works: i64,
+    pub common_works: i32,
     pub title: Option<String>,
     pub kind: Option<EntryType>,
 }
@@ -149,16 +154,11 @@ pub(crate) async fn overview(db: &mut PgConnection, user: Uuid) -> sqlx::Result<
         "WITH contacts AS (
             SELECT CASE WHEN f.requester_id = $1 THEN f.addressee_id ELSE f.requester_id END AS id,
                 f.addressee_id = $1 AND f.accepted_at IS NULL AS incoming,
-                f.accepted_at IS NOT NULL AS friends, false AS blocked
+                f.accepted_at IS NOT NULL AS friends, false AS blocked, f.common_works
             FROM friendships f WHERE f.requester_id = $1 OR f.addressee_id = $1
-            UNION ALL SELECT blocked_id, false, false, true FROM blocks WHERE blocker_id = $1
+            UNION ALL SELECT blocked_id, false, false, true, 0 FROM blocks WHERE blocker_id = $1
          )
-         SELECT c.*, u.username, u.avatar_filename, w.title, w.type AS kind,
-            CASE WHEN c.incoming THEN (
-                SELECT count(*) FROM entries a
-                JOIN entries b USING(type, external_source, external_id)
-                WHERE a.user_id = $1 AND b.user_id = c.id AND a.external_id IS NOT NULL
-            ) ELSE 0 END AS common_works
+         SELECT c.*, u.username, u.avatar_filename, w.title, w.type AS kind
          FROM contacts c JOIN users u ON u.id = c.id
          LEFT JOIN LATERAL (
             SELECT title, type FROM entries WHERE user_id = c.id AND status = 'watching'

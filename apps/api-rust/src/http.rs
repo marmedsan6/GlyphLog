@@ -1985,7 +1985,7 @@ async fn resolve_report(
     let id = parse_id(&id).map_err(ApiError::Invalid)?;
 
     let input: ReportResolution = community_input(&headers, &body.body)?;
-    moderation_service::resolve(&state.pool, user, id, input.action).await?;
+    moderation_service::resolve(&state.pool, user, id, input).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

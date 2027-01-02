@@ -83,6 +83,7 @@ describe('CommentsTab', () => {
     expect(item).not.toHaveTextContent('muere Ace')
     await user.click(within(item).getByRole('button', { name: /Spoiler/ }))
     expect(item).toHaveTextContent('Al final muere Ace.')
+    expect(screen.getByText('muere Ace')).toHaveFocus()
   })
 
   it('tapa el trozo seleccionado y lo publica', async () => {

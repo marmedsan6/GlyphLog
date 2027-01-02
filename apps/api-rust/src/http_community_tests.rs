@@ -87,6 +87,20 @@ impl Api {
         )
         .await
     }
+    /// Resuelve hasta la última denuncia que enseña ahora el buzón.
+    async fn settle(&self, admin: &Session, c: &Value, action: &str) -> StatusCode {
+        let seen = self
+            .pending(admin, c)
+            .await
+            .map_or(json!("2000-01-01T00:00:00Z"), |r| r["created_at"].clone());
+        self.post(
+            &resolve(c),
+            &admin.token,
+            json!({"action":action,"seen_until":seen}),
+        )
+        .await
+        .0
+    }
     async fn pending(&self, admin: &Session, c: &Value) -> Option<Value> {
         let (status, body) = self.get(INBOX, &admin.token).await;
         assert_eq!(status, 200, "{body}");
@@ -171,7 +185,9 @@ async fn minimos_exactos_y_edicion_sin_repetir_el_minimo() {
         assert_eq!(edit["id"], c["id"]);
         assert_eq!(edit["created_at"], c["created_at"]);
         assert!(edit["edited_at"].is_string());
-        assert_eq!(edit["progress"], 0.0);
+        // Editar no enseña el progreso de hoy.
+        assert_eq!(edit["progress"], c["progress"]);
+        assert_eq!(edit["progress_unit"], c["progress_unit"]);
     }
 }
 
@@ -253,6 +269,14 @@ async fn participacion_texto_entrada_ajena_y_vinculo_nuevo() {
         .unwrap();
     assert_eq!(api.get(&comments(id), &a.token).await.0, 404);
     assert_eq!(api.put(&path(id), &a.token, write("otra")).await.0, 404);
+    // Desvinculada la obra, el comentario no se ve, pero su autor lo puede borrar.
+    api.publish(&b, other, "me desvinculo").await;
+    sqlx::query("UPDATE entries SET external_id = NULL, external_source = NULL WHERE id = $1")
+        .bind(other)
+        .execute(&api.db)
+        .await
+        .unwrap();
+    assert_eq!(api.delete(&path(other), &b.token).await.0, 204);
 }
 
 fn private_fields_absent(value: &Value, other: &Session) {
@@ -300,6 +324,17 @@ async fn privacidad_desde_perfil_amistades_y_comentarios() {
     );
     let incoming = api.get(FRIENDS, &b.token).await.1;
     assert_eq!(incoming["incoming"][0]["common_works"], 1, "{incoming}");
+    // El número no cambia con lo que se añada después: no sirve para sondear otra colección.
+    let probe = work();
+    api.linked(&a, &probe).await;
+    let probed = api.linked(&b, &probe).await;
+    assert_eq!(api.get(FRIENDS, &b.token).await.1, incoming);
+    sqlx::query("DELETE FROM entries WHERE external_id = $1")
+        .bind(&probe)
+        .execute(&api.db)
+        .await
+        .unwrap();
+    assert_eq!(api.get(&comments(probed), &b.token).await.0, 404);
     assert_eq!(
         api.get(FRIENDS, &a.token).await.1["outgoing"][0]["username"],
         b.name()
@@ -487,7 +522,8 @@ async fn agrupar_reabrir_y_resolver_incluso_si_se_borra_el_comentario() {
     assert_eq!(pending["comment_exists"], true);
     assert_eq!(pending["work_type"], "anime");
     assert_eq!(pending["author"]["username"], a.name());
-    let dismiss = json!({"action":"dismiss"});
+    assert_eq!(pending["texts"], json!(["primero"]));
+    let dismiss = json!({"action":"dismiss","seen_until":pending["created_at"]});
     let restore = format!("{INBOX}/suspended/{}", a.id);
     assert_eq!(api.get(INBOX, &a.token).await.0, 403);
     assert_eq!(
@@ -495,27 +531,36 @@ async fn agrupar_reabrir_y_resolver_incluso_si_se_borra_el_comentario() {
         403
     );
     assert_eq!(api.delete(&restore, &a.token).await.0, 403);
-    assert_eq!(api.post(&resolve(&c), &admin.token, dismiss).await.0, 204);
+    assert_eq!(api.settle(&admin, &c, "dismiss").await, 204);
     assert_eq!(api.post(&report(&c), &b.token, spam.clone()).await.0, 204);
     assert!(api.pending(&admin, &c).await.is_none());
     api.publish(&a, id, "segundo").await;
     assert_eq!(api.post(&report(&c), &b.token, spam.clone()).await.0, 204);
+    // Editarlo no esconde lo que ya se denunció, aunque lo vuelvan a denunciar.
+    let seen = api.pending(&admin, &c).await.unwrap()["created_at"].clone();
+    api.publish(&a, id, "inocente").await;
+    for reporter in [&b, &d] {
+        assert_eq!(
+            api.post(&report(&c), &reporter.token, spam.clone()).await.0,
+            204
+        );
+    }
+    let pending = api.pending(&admin, &c).await.unwrap();
+    assert_eq!(pending["texts"], json!(["inocente", "segundo"]));
+    assert_eq!(pending["reporters"], 2);
+    // Lo que llegó después de abrir el buzón sigue pendiente.
+    let old = json!({"action":"dismiss","seen_until":seen});
+    assert_eq!(api.post(&resolve(&c), &admin.token, old).await.0, 204);
+    assert_eq!(
+        api.pending(&admin, &c).await.unwrap()["texts"],
+        json!(["inocente"])
+    );
     assert_eq!(api.delete(&path(id), &a.token).await.0, 204);
     let pending = api.pending(&admin, &c).await.unwrap();
     assert_eq!(pending["comment_exists"], false);
-    assert_eq!(pending["reporters"], 1);
-    assert_eq!(pending["text"], "segundo");
+    assert_eq!(pending["texts"], json!(["inocente"]));
     let new = api.publish(&a, id, "tercero").await;
-    assert_eq!(
-        api.post(
-            &resolve(&c),
-            &admin.token,
-            json!({"action":"delete_comment"})
-        )
-        .await
-        .0,
-        204
-    );
+    assert_eq!(api.settle(&admin, &c, "delete_comment").await, 204);
     assert!(api.pending(&admin, &c).await.is_none());
     assert_eq!(api.get(&comments(id), &a.token).await.1["own"], new);
 
@@ -529,15 +574,11 @@ async fn agrupar_reabrir_y_resolver_incluso_si_se_borra_el_comentario() {
             204
         );
     }
-    let suspend = json!({"action":"suspend"});
     assert_eq!(api.invite(&b, &a).await.0, 200);
-    assert_eq!(
-        api.post(&resolve(&new), &admin.token, suspend.clone())
-            .await
-            .0,
-        204
-    );
-    assert!(api.pending(&admin, &visible).await.is_none());
+    assert_eq!(api.settle(&admin, &new, "suspend").await, 204);
+    // Suspender decide sobre ese comentario, no sobre los demás denunciados.
+    assert!(api.pending(&admin, &new).await.is_none());
+    assert!(api.pending(&admin, &visible).await.is_some());
     let inbox = api.get(INBOX, &admin.token).await.1;
     assert!(
         inbox["suspended"]
@@ -572,12 +613,7 @@ async fn agrupar_reabrir_y_resolver_incluso_si_se_borra_el_comentario() {
     );
     let protected = api.publish(&admin, admin_entry, "admin").await;
     assert_eq!(api.post(&report(&protected), &b.token, spam).await.0, 204);
-    assert_eq!(
-        api.post(&resolve(&protected), &admin.token, suspend)
-            .await
-            .0,
-        403
-    );
+    assert_eq!(api.settle(&admin, &protected, "suspend").await, 403);
     assert_eq!(api.get(ME, &admin.token).await.1["suspended"], false);
 }
 

@@ -23,6 +23,9 @@ CREATE INDEX comments_user ON comments (user_id);
 CREATE TABLE friendships (
     requester_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     addressee_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    -- Foto al enviarla. Contarlas al abrir la solicitud dejaría averiguar qué obras tiene quien la
+    -- envió: bastaría con añadir una a la colección propia y mirar si el número sube.
+    common_works integer NOT NULL DEFAULT 0,
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     accepted_at timestamptz,
     CHECK (requester_id <> addressee_id)
@@ -55,9 +58,11 @@ CREATE TABLE comment_reports (
     reason text NOT NULL CHECK (reason IN ('insults', 'spoiler', 'spam', 'other')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     resolved_at timestamptz,
-    UNIQUE (target_id, reporter_id),
     CHECK (reporter_id <> author_id)
 );
+-- Una copia por cada versión denunciada: editar el comentario no cambia la prueba anterior.
+CREATE UNIQUE INDEX comment_reports_version
+    ON comment_reports (target_id, reporter_id, md5(text));
 CREATE INDEX comment_reports_author ON comment_reports (author_id);
 CREATE INDEX comment_reports_reporter ON comment_reports (reporter_id);
 CREATE INDEX comment_reports_pending ON comment_reports (target_id, created_at DESC)

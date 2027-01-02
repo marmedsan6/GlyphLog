@@ -13,7 +13,7 @@ struct Report {
     author_id: Uuid,
     username: String,
     avatar_filename: Option<String>,
-    text: String,
+    texts: Vec<String>,
     reasons: Vec<ReportReason>,
     reporters: i64,
     work_title: String,
@@ -24,17 +24,21 @@ struct Report {
 }
 
 pub(crate) async fn reports(db: &mut PgConnection, admin: Uuid) -> sqlx::Result<Vec<InboxReport>> {
-    // Una misma denuncia puede corresponder a distintas ediciones. Se enseña la última
-    // copia denunciada incluso cuando ya se ha borrado el comentario o la entrada.
+    // Salen todas las versiones denunciadas, también cuando ya se ha borrado el comentario o la
+    // entrada: si solo saliera la última, bastaría con editarlo para esconder lo anterior.
     let rows = sqlx::query_as::<_, Report>(
         "WITH pending AS (
-            SELECT target_id, count(*) AS reporters,
-                array_agg(DISTINCT reason ORDER BY reason) AS reasons
+            SELECT target_id, count(DISTINCT reporter_id) AS reporters,
+                array_agg(DISTINCT reason ORDER BY reason) AS reasons,
+                max(created_at) AS created_at
             FROM comment_reports WHERE resolved_at IS NULL GROUP BY target_id
          )
-         SELECT p.target_id AS id, r.author_id, u.username, u.avatar_filename, r.text,
+         SELECT p.target_id AS id, r.author_id, u.username, u.avatar_filename,
+             (SELECT array_agg(v.text ORDER BY v.last DESC) FROM (
+                SELECT text, max(created_at) AS last FROM comment_reports
+                WHERE target_id = p.target_id AND resolved_at IS NULL GROUP BY text) v) AS texts,
              p.reasons, p.reporters, r.entry_title AS work_title, r.type AS work_type,
-             e.id AS entry_id, c.id IS NOT NULL AS comment_exists, r.created_at
+             e.id AS entry_id, c.id IS NOT NULL AS comment_exists, p.created_at
          FROM pending p JOIN LATERAL (
             SELECT * FROM comment_reports WHERE target_id = p.target_id AND resolved_at IS NULL
             ORDER BY created_at DESC, id DESC LIMIT 1
@@ -43,7 +47,7 @@ pub(crate) async fn reports(db: &mut PgConnection, admin: Uuid) -> sqlx::Result<
          LEFT JOIN entries e ON e.user_id = $1
              AND (e.type, e.external_source, e.external_id) = (r.type, r.external_source, r.external_id)
          LEFT JOIN comments c ON c.id = p.target_id
-         ORDER BY r.created_at DESC, p.target_id",
+         ORDER BY p.created_at DESC, p.target_id",
     )
     .bind(admin)
     .fetch_all(db)
@@ -53,7 +57,7 @@ pub(crate) async fn reports(db: &mut PgConnection, admin: Uuid) -> sqlx::Result<
         .map(|r| InboxReport {
             id: r.id,
             author: Person::new(r.author_id, r.username, r.avatar_filename.as_deref()),
-            text: r.text,
+            texts: r.texts,
             reasons: r.reasons,
             reporters: r.reporters,
             work_title: r.work_title,
@@ -93,12 +97,17 @@ pub(crate) async fn lock_author(db: &mut PgConnection, target: Uuid) -> sqlx::Re
     .await
 }
 
-pub(crate) async fn resolve(db: &mut PgConnection, target: Uuid) -> sqlx::Result<bool> {
+pub(crate) async fn resolve(
+    db: &mut PgConnection,
+    target: Uuid,
+    seen_until: DateTime<Utc>,
+) -> sqlx::Result<bool> {
     Ok(sqlx::query(
         "UPDATE comment_reports SET resolved_at = clock_timestamp()
-         WHERE target_id = $1 AND resolved_at IS NULL",
+         WHERE target_id = $1 AND resolved_at IS NULL AND created_at <= $2",
     )
     .bind(target)
+    .bind(seen_until)
     .execute(db)
     .await?
     .rows_affected()
@@ -116,15 +125,8 @@ pub(crate) async fn delete_comment(db: &mut PgConnection, target: Uuid) -> sqlx:
 pub(crate) async fn suspend(db: &mut PgConnection, author: Uuid) -> sqlx::Result<()> {
     sqlx::query("UPDATE users SET suspended_at = clock_timestamp() WHERE id = $1")
         .bind(author)
-        .execute(&mut *db)
+        .execute(db)
         .await?;
-    sqlx::query(
-        "UPDATE comment_reports SET resolved_at = clock_timestamp() WHERE author_id = $1
-                AND resolved_at IS NULL",
-    )
-    .bind(author)
-    .execute(db)
-    .await?;
     Ok(())
 }
 

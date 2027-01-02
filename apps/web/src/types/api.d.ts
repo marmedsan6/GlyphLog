@@ -1972,12 +1972,13 @@ export interface components {
             reasons: components["schemas"]["ReportReason"][];
             /** Format: int64 */
             reporters: number;
-            text: string;
+            /** @description Cada versión denunciada, lo último primero: el autor pudo editarlo entre medias. */
+            texts: string[];
             work_title: string;
             work_type: components["schemas"]["EntryType"];
         };
         IncomingRequest: components["schemas"]["Person"] & {
-            /** Format: int64 */
+            /** Format: int32 */
             common_works: number;
         };
         /** @description Ids externos guardados, por origen y tipo. */
@@ -2403,6 +2404,11 @@ export interface components {
         ReportReason: "insults" | "spoiler" | "spam" | "other";
         ReportResolution: {
             action: components["schemas"]["ResolutionAction"];
+            /**
+             * Format: date-time
+             * @description El `created_at` de la denuncia que se ha leído. Lo que haya llegado después sigue pendiente.
+             */
+            seen_until: string;
         };
         /** @enum {string} */
         RequestStatus: "requested" | "friends";

@@ -51,7 +51,7 @@ const EMPTY = { items: [], reports: [], suspended: [] }
 const REPORT: InboxReport = {
   id: 'r1',
   author: { username: 'pepe_99', avatar_url: '' },
-  text: 'Sois todos unos ||inútiles||',
+  texts: ['Ya está corregido', 'Sois todos unos ||inútiles||'],
   reasons: ['insults', 'spoiler'],
   reporters: 2,
   work_title: 'Hunter x Hunter',
@@ -133,7 +133,7 @@ describe('InboxPage', () => {
     const row = await screen.findByRole('listitem')
     expect(row).toHaveTextContent('Denuncia, 2 personas, ahora')
     expect(row).toHaveTextContent('Insultos o acoso y Destripa la historia sin avisar')
-    expect(row).toHaveTextContent('||inútiles||')
+    expect(row).toHaveTextContent('Antes de editarlo: Sois todos unos ||inútiles||')
     expect(within(row).getByRole('link', { name: 'Hunter x Hunter' })).toHaveAttribute(
       'href',
       '/entries/e1?tab=comentarios'
@@ -141,7 +141,7 @@ describe('InboxPage', () => {
     await user.click(within(row).getByRole('button', { name: 'Suspender cuenta' }))
     expect(resolveReport).not.toHaveBeenCalled()
     await user.click(within(row).getByRole('button', { name: 'Suspender' }))
-    expect(resolveReport).toHaveBeenCalledWith('r1', 'suspend')
+    expect(resolveReport).toHaveBeenCalledWith(REPORT, 'suspend')
 
     await user.click(
       await screen.findByRole('button', { name: 'Quitar la suspensión a pepe_99' })

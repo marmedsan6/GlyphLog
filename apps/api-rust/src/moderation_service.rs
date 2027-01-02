@@ -1,4 +1,8 @@
-use crate::{community::ResolutionAction, error::ApiError, moderation_repository as repo};
+use crate::{
+    community::{ReportResolution, ResolutionAction},
+    error::ApiError,
+    moderation_repository as repo,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -6,7 +10,7 @@ pub(crate) async fn resolve(
     pool: &PgPool,
     admin: Uuid,
     target: Uuid,
-    action: ResolutionAction,
+    ReportResolution { action, seen_until }: ReportResolution,
 ) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
     let missing = || ApiError::Missing("No hay denuncias pendientes sobre ese comentario.");
@@ -18,7 +22,7 @@ pub(crate) async fn resolve(
             "No puedes suspender la cuenta de administración.",
         ));
     }
-    if !repo::resolve(&mut tx, target).await? {
+    if !repo::resolve(&mut tx, target, seen_until).await? {
         return Err(missing());
     }
     if !matches!(action, ResolutionAction::Dismiss) {

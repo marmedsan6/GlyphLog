@@ -2231,10 +2231,17 @@ enseña la actividad y una manera de quitar lo que molesta sin borrar cuentas en
   para que no se pueda deducir el bloqueo.
 - **La actividad la decide el servidor.** Las favoritas y lo que estás viendo, con título y portada, las
   ven los amigos por defecto; se puede cambiar a cualquiera con cuenta o a nadie. El correo y las notas
-  personales no se enseñan nunca, y la puntuación tampoco.
+  personales no se enseñan nunca, y la puntuación tampoco. En un perfil ajeno solo salen portadas subidas
+  a GlyphLog o de los catálogos: otra dirección le daría a su dueño la IP de quien mira.
+- **Las obras en común se cuentan al enviar la solicitud** y se guarda el número. Contarlas al abrirla
+  dejaría averiguar qué tiene la otra persona añadiendo obras a la colección propia.
+- **Los nombres de las fotos de perfil ya no llevan el identificador de la cuenta.** Las subidas antes se
+  ven en la comunidad como un avatar generado hasta renombrarlas.
 - **Una denuncia es una fila de `comment_reports`, con copia del texto.** No lleva clave foránea al
   comentario, así la prueba queda aunque el autor lo borre. Llega al buzón de la ADR-044 agrupada por
-  comentario, y se puede borrar el comentario, suspender la cuenta o descartar.
+  comentario, y se puede borrar el comentario, suspender la cuenta o descartar. Hay una copia por cada
+  versión denunciada: editar el comentario no cambia la prueba. Resolver afecta solo a lo que el buzón
+  enseñaba; lo que llega después sigue pendiente.
 - **Suspender borra ese comentario, esconde los demás e impide comentar y enviar solicitudes.** La
   cuenta conserva su colección y la suspensión se puede quitar. Lo decidió Mario.
 - **20 comentarios, 20 solicitudes y 20 denuncias por hora y cuenta**, contados en memoria: se reinician

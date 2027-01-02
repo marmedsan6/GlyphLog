@@ -247,6 +247,11 @@ información y deja sin efecto los enlaces emitidos. Se mantienen los accesos po
 
 ## Rollback
 
+Para volver a la versión anterior a la 1.2.4, cambia solo las imágenes de `api` y `web` y deja la base de
+datos en la migración 0015: la API anterior funciona con ella. No lances la imagen anterior con
+`--migrate`, que falla con `VersionMissing(15)`, ni uses `--migrate-revert`, que borra comentarios,
+amigos, bloqueos y denuncias.
+
 Si la VPS de Oracle revive: `docker compose -f docker-compose.prod.yml up -d`
 allí y se re-apunta el túnel de Cloudflare al túnel antiguo. El volumen
 `postgres_data` de pod02 se conserva mientras no se haga `down -v`.

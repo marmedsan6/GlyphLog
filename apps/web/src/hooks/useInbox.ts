@@ -5,6 +5,7 @@ import {
   liftSuspension,
   markInboxDone,
   resolveReport,
+  type InboxReport,
   type ReportAction,
 } from '@/services/feedback.service'
 import { COMMENTS_QUERY_KEY } from './useComments'
@@ -45,6 +46,6 @@ function useModeration<T>(mutationFn: (input: T) => Promise<void>) {
   })
 }
 
-export const useResolveReport = (id: string) =>
-  useModeration((action: ReportAction) => resolveReport(id, action))
+export const useResolveReport = (report: InboxReport) =>
+  useModeration((action: ReportAction) => resolveReport(report, action))
 export const useLiftSuspension = () => useModeration(liftSuspension)

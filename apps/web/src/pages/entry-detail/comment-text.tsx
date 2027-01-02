@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { splitSpoilers } from '@/utils/spoiler-text'
 
 // Lo tapado no llega a la página hasta que se pide: así tampoco lo lee un lector de pantalla ni
@@ -15,7 +15,20 @@ export function CommentText({ text }: { text: string }) {
 
 function Spoiler({ text }: { text: string }) {
   const [shown, setShown] = useState(false)
-  if (shown) return <span className="rounded-[3px] bg-muted px-1">{text}</span>
+  const textRef = useRef<HTMLSpanElement>(null)
+
+  // El botón desaparece al pulsarlo: sin esto, el teclado volvería al principio de la página.
+  useEffect(() => {
+    if (shown) textRef.current?.focus()
+  }, [shown])
+
+  if (shown) {
+    return (
+      <span ref={textRef} tabIndex={-1} className="rounded-[3px] bg-muted px-1 outline-none">
+        {text}
+      </span>
+    )
+  }
   return (
     <button
       type="button"

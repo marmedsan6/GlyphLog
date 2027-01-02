@@ -157,7 +157,10 @@ pub(crate) async fn write(
 
 pub(crate) async fn delete(pool: &PgPool, user: Uuid, id: Uuid) -> Result<(), ApiError> {
     let mut tx = pool.begin().await?;
-    linked(entry_repository::lock_owned(&mut tx, id, user).await?)?;
+    // Sin exigir el vínculo: lo propio se puede borrar aunque la obra se haya desvinculado.
+    entry_repository::lock_owned(&mut tx, id, user)
+        .await?
+        .ok_or(ApiError::NotFound)?;
     if !repo::delete(&mut tx, user, id).await? {
         return Err(MISSING);
     }

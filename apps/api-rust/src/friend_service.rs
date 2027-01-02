@@ -83,6 +83,14 @@ pub(crate) async fn profile(
             })
             .collect();
         watching = repo::watching(&mut tx, other.id).await?;
+        if other.id != user {
+            for work in favorites.iter_mut().chain(&mut watching) {
+                work.cover_image = work
+                    .cover_image
+                    .take()
+                    .filter(|cover| is_shared_cover(cover));
+            }
+        }
     }
     tx.commit().await?;
     Ok(PublicProfile {
@@ -92,6 +100,22 @@ pub(crate) async fn profile(
         activity_visible,
         favorites,
         watching,
+    })
+}
+
+/// Una portada puede ser cualquier dirección. Enseñar a otros una de un servidor propio le
+/// daría a su dueño la IP de quien mira el perfil: solo salen las nuestras y las de los catálogos.
+fn is_shared_cover(cover: &str) -> bool {
+    if cover.starts_with("/uploads/covers/") || cover.starts_with("/api/v1/external/images/") {
+        return true;
+    }
+    reqwest::Url::parse(cover).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.host_str().is_some_and(|host| {
+                ["anilist.co", "igdb.com"]
+                    .iter()
+                    .any(|known| host == *known || host.ends_with(&format!(".{known}")))
+            })
     })
 }
 
@@ -199,4 +223,32 @@ pub(crate) async fn change(
     }
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_shared_cover;
+
+    #[test]
+    fn solo_se_comparten_portadas_propias_o_de_catalogos() {
+        for cover in [
+            "/uploads/covers/a.webp",
+            "/api/v1/external/images/trakt/a",
+            "https://s4.anilist.co/f.jpg",
+            "https://images.igdb.com/a.jpg",
+        ] {
+            assert!(is_shared_cover(cover), "{cover}");
+        }
+        for cover in [
+            "https://espia.example/a.png",
+            "https://anilist.co.espia.example/a.png",
+            "https://falsoanilist.co/a.png",
+            "https://s4.anilist.co@espia.example/a.png",
+            "http://s4.anilist.co/f.jpg",
+            "//espia.example/uploads/covers/a.webp",
+            "",
+        ] {
+            assert!(!is_shared_cover(cover), "{cover}");
+        }
+    }
 }

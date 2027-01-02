@@ -10379,7 +10379,7 @@
         "required": [
           "id",
           "author",
-          "text",
+          "texts",
           "reasons",
           "reporters",
           "work_title",
@@ -10420,8 +10420,12 @@
             "type": "integer",
             "format": "int64"
           },
-          "text": {
-            "type": "string"
+          "texts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Cada versión denunciada, lo último primero: el autor pudo editarlo entre medias."
           },
           "work_title": {
             "type": "string"
@@ -10444,7 +10448,7 @@
             "properties": {
               "common_works": {
                 "type": "integer",
-                "format": "int64"
+                "format": "int32"
               }
             }
           }
@@ -12235,11 +12239,17 @@
       "ReportResolution": {
         "type": "object",
         "required": [
-          "action"
+          "action",
+          "seen_until"
         ],
         "properties": {
           "action": {
             "$ref": "#/components/schemas/ResolutionAction"
+          },
+          "seen_until": {
+            "type": "string",
+            "format": "date-time",
+            "description": "El `created_at` de la denuncia que se ha leído. Lo que haya llegado después sigue pendiente."
           }
         }
       },

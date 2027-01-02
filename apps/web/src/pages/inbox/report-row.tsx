@@ -16,7 +16,7 @@ const DONE: Record<ReportAction, string> = {
 
 export function ReportRow({ report }: { report: InboxReport }) {
   const [isSuspending, setIsSuspending] = useState(false)
-  const resolve = useResolveReport(report.id)
+  const resolve = useResolveReport(report)
   const author = report.author.username
   const reasons = report.reasons.map((reason) => REPORT_REASONS[reason]).join(' y ')
 
@@ -92,7 +92,12 @@ export function ReportRow({ report }: { report: InboxReport }) {
       {/* Aquí se lee entero, spoilers incluidos: hace falta para decidir. */}
       <div className="mt-3 rounded-[3px] bg-muted p-3 text-sm">
         <p className="font-semibold">{author}</p>
-        <p className="whitespace-pre-wrap break-words">{report.text}</p>
+        {report.texts.map((text, index) => (
+          <p key={index} className="whitespace-pre-wrap break-words">
+            {index > 0 && <span className="text-muted-foreground">Antes de editarlo: </span>}
+            {text}
+          </p>
+        ))}
         {!report.comment_exists && (
           <p className="mt-1 text-[13px] text-muted-foreground">Ya no está publicado.</p>
         )}

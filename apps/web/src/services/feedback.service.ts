@@ -47,8 +47,12 @@ export async function markInboxDone(id: string): Promise<void> {
   await apiClient.post(`/inbox/${id}/done`)
 }
 
-export async function resolveReport(id: string, action: ReportAction): Promise<void> {
-  await apiClient.post(`/inbox/reports/${id}/resolve`, { action })
+/** Resuelve lo que se ha leído: una denuncia que llegue después sigue en el buzón. */
+export async function resolveReport(report: InboxReport, action: ReportAction): Promise<void> {
+  await apiClient.post(`/inbox/reports/${report.id}/resolve`, {
+    action,
+    seen_until: report.created_at,
+  })
 }
 
 export async function liftSuspension(userId: string): Promise<void> {

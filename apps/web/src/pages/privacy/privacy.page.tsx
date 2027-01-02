@@ -72,7 +72,8 @@ export function PrivacyPage() {
           colección, ven tu nombre de usuario, tu foto y tu comentario. Quien busque tu nombre de
           usuario ve también tu foto. Tus favoritas y lo que estás viendo, con el título y la
           portada, los ven solo tus amigos. En tu perfil puedes dejar que los vea cualquiera con
-          cuenta, o nadie.
+          cuenta, o nadie. Si envías una solicitud de amistad, la otra persona ve cuántas obras
+          tenéis en común en ese momento, pero no cuáles.
         </p>
         <p>
           El correo es obligatorio para tener cuenta, y también una contraseña o una cuenta de
@@ -193,7 +194,8 @@ export function PrivacyPage() {
           </li>
           <li>
             El avatar que ves si no has subido una foto, que genera DiceBear. Recibe el identificador
-            interno de tu cuenta, un código que no contiene tu nombre ni tu correo.
+            interno de tu cuenta, un código que no contiene tu nombre ni tu correo. En los avatares
+            de otras personas recibe un código derivado del suyo.
           </li>
         </ul>
         <p>Las imágenes de Trakt las sirve GlyphLog, así que Trakt no recibe tu dirección IP.</p>

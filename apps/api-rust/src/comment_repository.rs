@@ -104,17 +104,15 @@ pub(crate) async fn save(
     editing: bool,
 ) -> sqlx::Result<()> {
     if editing {
+        // El progreso se queda como estaba al publicar: el de hoy no se enseña.
         sqlx::query(
-            "UPDATE comments SET recommended = $3, text = $4, progress = $5,
-                progress_unit = $6, edited_at = clock_timestamp()
+            "UPDATE comments SET recommended = $3, text = $4, edited_at = clock_timestamp()
              WHERE user_id = $1 AND entry_id = $2",
         )
         .bind(user)
         .bind(entry.id)
         .bind(input.recommended)
         .bind(input.text)
-        .bind(entry.current_progress)
-        .bind(entry.progress_unit)
         .execute(db)
         .await?;
     } else {
@@ -174,10 +172,7 @@ pub(crate) async fn report(
             INSERT INTO comment_reports(target_id, reporter_id, author_id, text,
                 entry_title, type, external_source, external_id, reason)
             SELECT id, $1, user_id, text, title, type, external_source, external_id, $3 FROM target
-            ON CONFLICT(target_id, reporter_id) DO UPDATE SET
-                text = excluded.text, entry_title = excluded.entry_title, reason = excluded.reason,
-                created_at = clock_timestamp(), resolved_at = NULL
-            WHERE comment_reports.text <> excluded.text
+            ON CONFLICT (target_id, reporter_id, md5(text)) DO NOTHING
          ) SELECT EXISTS(SELECT 1 FROM target)"
     ))
     .bind(user)

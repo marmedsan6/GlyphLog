@@ -102,7 +102,7 @@ pub(crate) struct FriendsOverview {
 pub(crate) struct IncomingRequest {
     #[serde(flatten)]
     pub person: Person,
-    pub common_works: i64,
+    pub common_works: i32,
 }
 
 #[derive(ToSchema, Serialize)]
@@ -170,7 +170,8 @@ pub(crate) struct PublicWork {
 pub(crate) struct InboxReport {
     pub id: Uuid,
     pub author: Person,
-    pub text: String,
+    /// Cada versión denunciada, lo último primero: el autor pudo editarlo entre medias.
+    pub texts: Vec<String>,
     pub reasons: Vec<ReportReason>,
     pub reporters: i64,
     pub work_title: String,
@@ -201,6 +202,8 @@ pub(crate) enum ResolutionAction {
 #[derive(ToSchema, Deserialize)]
 pub(crate) struct ReportResolution {
     pub action: ResolutionAction,
+    /// El `created_at` de la denuncia que se ha leído. Lo que haya llegado después sigue pendiente.
+    pub seen_until: DateTime<Utc>,
 }
 
 impl Person {
