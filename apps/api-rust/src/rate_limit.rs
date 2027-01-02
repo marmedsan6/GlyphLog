@@ -33,6 +33,10 @@ pub(crate) enum Route {
     Comment,
     Report,
     FriendRequest,
+    ForumPost,
+    ForumReply,
+    ForumEdit,
+    ForumVote,
 }
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
@@ -108,7 +112,12 @@ impl RateLimiter {
             | Route::Comment
             | Route::Report
             | Route::FriendRequest
-            | Route::Feedback => &self.register,
+            | Route::Feedback
+            // Cada uno tiene su propio limitador con una sola regla, como los comentarios.
+            | Route::ForumPost
+            | Route::ForumReply
+            | Route::ForumEdit
+            | Route::ForumVote => &self.register,
             Route::Login
             | Route::Mail
             | Route::Redeem
