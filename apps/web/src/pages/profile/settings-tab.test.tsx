@@ -1,12 +1,12 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, it, vi } from 'vitest'
-import { ProfilePage } from './profile.page'
+import { makeProfile } from '@/test/fixtures/profile'
+import { SettingsTab } from './settings-tab'
 
 const config = vi.hoisted(() => ({ supportGithubUrl: '' }))
 vi.mock('@/lib/env', () => ({ env: config }))
 vi.mock('@/hooks/useProfile', () => ({
-  useProfile: () => ({ data: { email: 'perfil@example.com' } }),
   useUpdateProfile: () => ({}),
   useUploadAvatar: () => ({}),
   useDeleteAvatar: () => ({}),
@@ -18,15 +18,15 @@ vi.mock('@/components/shared/device-manager', () => ({ DeviceManager: () => null
 vi.mock('@/components/shared/interest-switches', () => ({ InterestSwitches: () => null }))
 
 it.each(['', 'https://github.com/sponsors/glyphlog'])(
-  'Perfil solo enlaza la página de apoyo si hay una vía configurada (%s)',
+  'Ajustes solo enlaza la página de apoyo si hay una vía configurada (%s)',
   (url) => {
     config.supportGithubUrl = url
     render(
       <MemoryRouter>
-        <ProfilePage />
+        <SettingsTab profile={makeProfile({ has_password: false })} />
       </MemoryRouter>
     )
-    expect(screen.getByRole('heading', { name: 'Mi perfil' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Cuenta' })).toBeInTheDocument()
     const link = screen.queryByRole('link', { name: 'Apoyar GlyphLog' })
     if (url) expect(link).toHaveAttribute('href', '/support')
     else expect(link).not.toBeInTheDocument()

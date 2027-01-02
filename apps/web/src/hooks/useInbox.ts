@@ -1,5 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { getInbox, getInboxScreenshot, markInboxDone } from '@/services/feedback.service'
+import {
+  getInbox,
+  getInboxScreenshot,
+  liftSuspension,
+  markInboxDone,
+  resolveReport,
+  type ReportAction,
+} from '@/services/feedback.service'
+import { COMMENTS_QUERY_KEY } from './useComments'
 
 const INBOX_QUERY_KEY = 'inbox'
 
@@ -23,3 +31,20 @@ export function useMarkInboxDone() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [INBOX_QUERY_KEY], exact: true }),
   })
 }
+
+// Moderar cambia también los comentarios que se ven en las fichas.
+function useModeration<T>(mutationFn: (input: T) => Promise<void>) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn,
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: [INBOX_QUERY_KEY], exact: true }),
+        queryClient.invalidateQueries({ queryKey: [COMMENTS_QUERY_KEY] }),
+      ]),
+  })
+}
+
+export const useResolveReport = (id: string) =>
+  useModeration((action: ReportAction) => resolveReport(id, action))
+export const useLiftSuspension = () => useModeration(liftSuspension)

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ExternalLink, Loader2 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { PROFILE_SETTINGS_PATH } from '@/utils/profile-path'
 import { ErrorState } from '@/components/shared/error-state'
 import {
   AlertDialog,
@@ -62,7 +63,7 @@ export function SimklPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <Button asChild variant="outline">
-        <Link to="/profile">
+        <Link to={PROFILE_SETTINGS_PATH}>
           <ArrowLeft className="mr-2 h-4 w-4" />
           Volver al perfil
         </Link>

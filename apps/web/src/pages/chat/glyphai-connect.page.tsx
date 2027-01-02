@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { PROFILE_SETTINGS_PATH } from '@/utils/profile-path'
 import { Bot, Check, Copy, KeyRound } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -109,7 +110,7 @@ export function GlyphAIConnectPage() {
                 Token «{createToken.data.device_name}» creado.{' '}
                 <strong>Solo se muestra ahora</strong>: cópialo en tu asistente. Dura 90 días y se
                 renueva cada vez que lo usas. Puedes revocarlo cuando quieras en{' '}
-                <Link to="/profile" className="underline">
+                <Link to={PROFILE_SETTINGS_PATH} className="underline">
                   tu perfil
                 </Link>
                 .

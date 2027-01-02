@@ -6,8 +6,11 @@ import { MemoryRouter } from 'react-router-dom'
 import {
   getInbox,
   getInboxScreenshot,
+  liftSuspension,
   markInboxDone,
+  resolveReport,
   type InboxItem,
+  type InboxReport,
 } from '@/services/feedback.service'
 import { httpError } from '@/test/home-page-harness'
 import { createTestQueryClient } from '@/test/create-test-query-client'
@@ -44,6 +47,20 @@ const IDEA: InboxItem = {
   has_screenshot: false,
 }
 
+const EMPTY = { items: [], reports: [], suspended: [] }
+const REPORT: InboxReport = {
+  id: 'r1',
+  author: { username: 'pepe_99', avatar_url: '' },
+  text: 'Sois todos unos ||inútiles||',
+  reasons: ['insults', 'spoiler'],
+  reporters: 2,
+  work_title: 'Hunter x Hunter',
+  work_type: 'anime',
+  entry_id: 'e1',
+  comment_exists: true,
+  created_at: new Date().toISOString(),
+}
+
 function renderPage() {
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -60,7 +77,7 @@ describe('InboxPage', () => {
   it('enseña los mensajes, su captura y los quita al marcarlos como hechos', async () => {
     const user = userEvent.setup()
     let items = [BUG, IDEA]
-    vi.mocked(getInbox).mockImplementation(async () => items)
+    vi.mocked(getInbox).mockImplementation(async () => ({ ...EMPTY, items }))
     vi.mocked(markInboxDone).mockImplementation(async (id) => {
       items = items.filter((item) => item.id !== id)
     })
@@ -93,9 +110,53 @@ describe('InboxPage', () => {
 
   it('un correo no puede añadir destinatarios al borrador', async () => {
     const email = 'a?bcc=otro@example.com&body=x@example.com'
-    vi.mocked(getInbox).mockResolvedValue([{ ...BUG, email }])
+    vi.mocked(getInbox).mockResolvedValue({ ...EMPTY, items: [{ ...BUG, email }] })
     renderPage()
     const link = await screen.findByRole('link', { name: email })
     expect(new URL(link.getAttribute('href') ?? '').search).toBe('')
+  })
+
+  it('suspende desde una denuncia solo tras confirmarlo, y deja quitar la suspensión', async () => {
+    const user = userEvent.setup()
+    const suspended = [
+      {
+        user_id: 'u1',
+        username: 'pepe_99',
+        avatar_url: '',
+        suspended_at: new Date().toISOString(),
+      },
+    ]
+    vi.mocked(getInbox).mockResolvedValueOnce({ ...EMPTY, reports: [REPORT] })
+    vi.mocked(getInbox).mockResolvedValue({ ...EMPTY, suspended })
+    renderPage()
+
+    const row = await screen.findByRole('listitem')
+    expect(row).toHaveTextContent('Denuncia, 2 personas, ahora')
+    expect(row).toHaveTextContent('Insultos o acoso y Destripa la historia sin avisar')
+    expect(row).toHaveTextContent('||inútiles||')
+    expect(within(row).getByRole('link', { name: 'Hunter x Hunter' })).toHaveAttribute(
+      'href',
+      '/entries/e1?tab=comentarios'
+    )
+    await user.click(within(row).getByRole('button', { name: 'Suspender cuenta' }))
+    expect(resolveReport).not.toHaveBeenCalled()
+    await user.click(within(row).getByRole('button', { name: 'Suspender' }))
+    expect(resolveReport).toHaveBeenCalledWith('r1', 'suspend')
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Quitar la suspensión a pepe_99' })
+    )
+    expect(vi.mocked(liftSuspension).mock.calls[0][0]).toBe('u1')
+  })
+
+  it('no ofrece borrar un comentario que su autor ya quitó', async () => {
+    vi.mocked(getInbox).mockResolvedValue({
+      ...EMPTY,
+      reports: [{ ...REPORT, comment_exists: false, entry_id: null }],
+    })
+    renderPage()
+    expect(await screen.findByText('Ya no está publicado.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Borrar comentario' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Suspender cuenta' })).toBeInTheDocument()
   })
 })

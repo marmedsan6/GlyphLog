@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { PROFILE_SETTINGS_PATH } from '@/utils/profile-path'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -58,7 +59,7 @@ export function LoginPage() {
       } catch (err) {
         toast({ title: 'No se pudo vincular Google', description: getSaveErrorMessage(err), variant: 'destructive' })
       } finally {
-        navigate('/profile', { replace: true })
+        navigate(PROFILE_SETTINGS_PATH, { replace: true })
       }
     }
 

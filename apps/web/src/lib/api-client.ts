@@ -83,7 +83,7 @@ apiClient.interceptors.response.use(
       clearSession()
       // La vuelta de Google ocurre en /login, pero la vinculación empezó en el perfil.
       rememberReturnTo(
-        requestUrl === '/users/me/google' ? { pathname: '/profile', search: '' } : window.location
+        requestUrl === '/users/me/google' ? { pathname: '/profile', search: '?tab=ajustes' } : window.location
       )
       // El aviso de sesión caducada lo pinta LoginPage a partir del query param.
       window.location.href = '/login?sessionExpired=1'

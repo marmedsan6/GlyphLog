@@ -103,7 +103,7 @@ test.describe('Profile — Simkl', () => {
   test('should connect, review the list, import it and disconnect', async ({ page }) => {
     const sent = await mockSimkl(page, 'code=abc&state=xyz&iss=https%3A%2F%2Fsimkl.com');
 
-    await page.goto('/profile');
+    await page.goto('/profile?tab=ajustes');
     await page.getByRole('link', { name: 'Conectar con Simkl' }).click();
     await page.getByRole('button', { name: 'Conectar con Simkl' }).click();
     await page.getByRole('link', { name: 'Volver a GlyphLog' }).click();

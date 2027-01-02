@@ -87,7 +87,7 @@ describe('apiClient 401 response interceptor', () => {
     await expect(responseErrorHandler(error)).rejects.toEqual(error)
     expect(window.location.href).toBe('/login?sessionExpired=1')
     const { takeReturnTo } = await import('@/lib/return-to')
-    expect(takeReturnTo()).toBe('/profile')
+    expect(takeReturnTo()).toBe('/profile?tab=ajustes')
   })
 
   it('does not redirect more than once for concurrent 401 errors', async () => {

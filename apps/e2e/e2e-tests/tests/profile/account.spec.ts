@@ -37,7 +37,7 @@ test.describe('Cuenta', () => {
     // ASSERT — desaparece de la lista y el otro navegador se queda fuera
     await expect(profilePage.sessions).toHaveCount(1);
     await expect(profilePage.sessions).toContainText('Esta sesión');
-    await otherPage.goto('/profile');
+    await otherPage.goto('/profile?tab=ajustes');
     await expect(otherPage).toHaveURL('/login');
     await other.close();
   });

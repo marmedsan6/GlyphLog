@@ -9,6 +9,8 @@ import { getApiErrorMessage, getSaveErrorMessage } from '@/utils/api-errors'
 import { describeClient } from '@/utils/describe-client'
 import { FEEDBACK_LABELS } from '@/utils/feedback'
 import { relativeDate } from '@/utils/relative-date'
+import { ReportRow } from './report-row'
+import { SuspendedAccounts } from './suspended-accounts'
 
 // Quien no administra recibe un 403 de la API y ve su mensaje: aquí no se decide nada.
 export function InboxPage() {
@@ -34,17 +36,24 @@ export function InboxPage() {
           onRetry={() => void inbox.refetch()}
         />
       )}
-      {inbox.data?.length === 0 && (
+      {inbox.data && inbox.data.items.length + inbox.data.reports.length === 0 && (
         <p className="rounded-[4px] border-2 border-dashed border-border py-12 text-center text-sm text-muted-foreground">
           No hay mensajes pendientes.
         </p>
       )}
-      {inbox.data && inbox.data.length > 0 && (
+      {inbox.data && inbox.data.items.length + inbox.data.reports.length > 0 && (
         <ul aria-label="Mensajes" className="divide-y divide-border border-y border-border">
-          {inbox.data.map((item) => (
+          {/* Antes que los mensajes: lo denunciado sigue a la vista mientras no se decide. */}
+          {inbox.data.reports.map((report) => (
+            <ReportRow key={report.id} report={report} />
+          ))}
+          {inbox.data.items.map((item) => (
             <InboxRow key={item.id} item={item} />
           ))}
         </ul>
+      )}
+      {inbox.data && inbox.data.suspended.length > 0 && (
+        <SuspendedAccounts accounts={inbox.data.suspended} />
       )}
     </>
   )

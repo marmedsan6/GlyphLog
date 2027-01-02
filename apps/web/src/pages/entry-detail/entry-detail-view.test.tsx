@@ -11,6 +11,8 @@ import { EntryDetailPage } from './entry-detail.page'
 
 vi.mock('@/services/entry.service')
 vi.mock('@/services/external-search.service')
+// Los comentarios tienen sus propios tests: aquí no llegan a cargarse.
+vi.mock('@/services/community.service', () => ({ getComments: () => new Promise(() => {}) }))
 vi.mock('@/lib/env', () => ({
   env: { apiUrl: 'http://localhost:8000/api/v1', apiBaseUrl: 'http://localhost:8000' },
 }))
@@ -124,7 +126,7 @@ describe('ficha completa', () => {
   it('keeps the open tab in the address and moves with the keyboard', async () => {
     await open(airing, { url: '?tab=datos' })
 
-    expect(tabNames()).toEqual(['Resumen', 'Episodios', 'Datos'])
+    expect(tabNames()).toEqual(['Resumen', 'Episodios', 'Datos', 'Comentarios'])
     const data = screen.getByRole('tab', { name: 'Datos' })
     expect(data).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByText('MADHOUSE')).toBeInTheDocument()
@@ -135,7 +137,7 @@ describe('ficha completa', () => {
     fireEvent.keyDown(document.activeElement!, { key: 'Home' })
     expect(screen.getByTestId('location')).toBeEmptyDOMElement()
     fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
-    expect(screen.getByRole('tab', { name: 'Datos' })).toHaveFocus()
+    expect(screen.getByRole('tab', { name: 'Comentarios' })).toHaveFocus()
   })
 
   it('usa las temporadas recientes, bloquea los no emitidos y suma los episodios anteriores', async () => {
@@ -342,7 +344,7 @@ describe('ficha completa', () => {
     }))
     await open(airing, { url: '#nota' })
 
-    expect(tabNames()).toEqual(['Resumen', 'Seguimiento', 'Episodios', 'Datos'])
+    expect(tabNames()).toEqual(['Resumen', 'Seguimiento', 'Episodios', 'Datos', 'Comentarios'])
     expect(screen.getByRole('tab', { name: 'Seguimiento' })).toHaveAttribute(
       'aria-selected',
       'true'

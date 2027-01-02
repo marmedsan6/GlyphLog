@@ -103,7 +103,7 @@ export class ProfilePage extends AppLayout {
   // --- Actions ---
 
   async navigate() {
-    await this.goto('/profile');
+    await this.goto('/profile?tab=ajustes');
     await this.page.waitForLoadState('domcontentloaded');
   }
 
