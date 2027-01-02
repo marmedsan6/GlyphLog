@@ -37,7 +37,7 @@ export function ImportPage() {
     { value: 'text', label: 'Texto libre', description: 'Pega tu lista en cualquier formato' },
     { value: 'mal', label: 'MyAnimeList', description: 'Export XML o HTML copiado de la web' },
     { value: 'anilist', label: 'AniList', description: 'Export JSON desde configuración' },
-    { value: 'kitsu', label: 'Kitsu', description: 'Export JSON' },
+    { value: 'kitsu', label: 'Kitsu', description: 'Export XML' },
     { value: 'steam', label: 'Steam', description: 'Lista de juegos copiada de la biblioteca' },
   ]
 
@@ -194,7 +194,7 @@ export function ImportPage() {
           <CardHeader>
             <CardTitle>Paso 2: Pega tu lista</CardTitle>
             <CardDescription>
-              Claude analizará el contenido y extraerá las entradas automáticamente
+              Las exportaciones oficiales se leen tal cual; cualquier otra lista la analiza Claude
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -236,7 +236,7 @@ export function ImportPage() {
                 className="font-mono text-sm"
               />
               <p className="text-xs text-muted-foreground">
-                💡 Esto usa Claude/Bedrock y consume aproximadamente 5-15k tokens por cada 100 entradas
+                💡 Solo el texto libre, Steam y las listas copiadas de una web gastan IA
               </p>
             </div>
             <div className="flex gap-2">
