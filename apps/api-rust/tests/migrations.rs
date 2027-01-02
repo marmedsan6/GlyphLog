@@ -153,8 +153,8 @@ async fn adoption_preserves_rows_and_alembic_revision() {
         )
         .await
         .unwrap();
-        // Las columnas que añaden la 0006, la 0011 y la 0014 no cuentan: lo que se comprueba es lo que ya había.
-        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash' - 'hidden_types' - 'email_verified')::text, xmin::text FROM users u";
+        // Las columnas que añaden la 0006, la 0011, la 0014 y la 0015 no cuentan: lo que se comprueba es lo que ya había.
+        let row = "SELECT (to_jsonb(u) - 'recovery_code_hash' - 'hidden_types' - 'email_verified' - 'activity_visibility' - 'suspended_at')::text, xmin::text FROM users u";
         let before: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
         success(command(url, "--migrate").output().unwrap());
         let after: (String, String) = sqlx::query_as(row).fetch_one(&mut *db).await.unwrap();
@@ -301,7 +301,7 @@ async fn adopted_baseline_upgrades_and_reverts_without_truncating_hours() {
         legacy(db).await;
         success(command(url, "--migrate").output().unwrap());
         let versions = "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version";
-        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12,13,14]);
+        assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]);
         // Sin series ni películas, las cuatro de la etapa 5 se bajan sin condiciones.
         revert_to(db, url, 6).await;
         assert_eq!(sqlx::query_scalar::<_, i64>(versions).fetch_all(&mut *db).await.unwrap(), [1,2,3,4,5,6]);
@@ -571,5 +571,67 @@ async fn mail_migration_verifies_only_google_and_cascades() {
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM account_mail_tokens").fetch_one(&mut *db).await.unwrap(),0);
         revert_to(db,url,13).await;
         assert!(sqlx::query_scalar::<_,bool>("SELECT to_regclass('account_mail_tokens') IS NULL AND to_regclass('account_mail_sends') IS NULL").fetch_one(db).await.unwrap());
+    }).await;
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con permiso CREATEDB"]
+async fn community_keeps_existing_accounts_and_works_on_upgrade_and_revert() {
+    with_database(async |db, url| {
+        success(command(url, "--migrate").output().unwrap());
+        revert_to(db, url, 14).await;
+        db.execute(
+            "INSERT INTO users (id, email, username) VALUES
+                (gen_random_uuid(), 'a@example.com', 'ana'),
+                (gen_random_uuid(), 'b@example.com', 'bea');
+             INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
+             SELECT gen_random_uuid(), id, 'Serie', 'anime', 'completed', 'anilist', '12'
+             FROM users WHERE username = 'ana'",
+        ).await.unwrap();
+        success(command(url, "--migrate").output().unwrap());
+        let defaults: bool = sqlx::query_scalar(
+            "SELECT bool_and(activity_visibility = 'friends' AND suspended_at IS NULL) FROM users",
+        ).fetch_one(&mut *db).await.unwrap();
+        assert!(defaults);
+
+        db.execute(
+            "INSERT INTO comments (user_id, entry_id, type, external_source, external_id,
+                recommended, text)
+             SELECT user_id, id, type, external_source, external_id, true, 'Mi comentario'
+             FROM entries;
+             INSERT INTO friendships (requester_id, addressee_id)
+             SELECT a.id, b.id FROM users a, users b WHERE a.username = 'ana' AND b.username = 'bea';
+             INSERT INTO blocks (blocker_id, blocked_id)
+             SELECT requester_id, addressee_id FROM friendships;
+             INSERT INTO comment_reports (target_id, reporter_id, author_id, text, entry_title,
+                type, external_source, external_id, reason)
+             SELECT c.id, u.id, c.user_id, c.text, 'Serie', c.type, c.external_source,
+                c.external_id, 'other'
+             FROM comments c, users u WHERE u.username = 'bea'",
+        ).await.unwrap();
+        for invalid in [
+            "INSERT INTO friendships (requester_id, addressee_id)
+             SELECT addressee_id, requester_id FROM friendships",
+            "INSERT INTO friendships (requester_id, addressee_id) SELECT id, id FROM users",
+            "UPDATE users SET activity_visibility = 'public'",
+            "UPDATE comment_reports SET reason = 'unknown'",
+        ] {
+            assert!(db.execute(invalid).await.is_err(), "{invalid}");
+        }
+        success(command(url, "--purge-source").arg("anilist").output().unwrap());
+        let text: String = sqlx::query_scalar("SELECT text FROM comments")
+            .fetch_one(&mut *db).await.unwrap();
+        assert_eq!(text, "Mi comentario");
+
+        revert_to(db, url, 14).await;
+        let restored: bool = sqlx::query_scalar(
+            "SELECT to_regclass('comments') IS NULL AND to_regclass('friendships') IS NULL
+                AND to_regclass('blocks') IS NULL AND to_regclass('comment_reports') IS NULL
+                AND (SELECT count(*) FROM users) = 2 AND (SELECT title FROM entries) = 'Serie'
+                AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'users'
+                    AND column_name IN ('suspended_at', 'activity_visibility'))",
+        ).fetch_one(&mut *db).await.unwrap();
+        assert!(restored);
+        success(command(url, "--migrate").output().unwrap());
     }).await;
 }

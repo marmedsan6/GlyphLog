@@ -75,7 +75,7 @@ pub(crate) struct CommentWrite {
     pub text: String,
 }
 
-#[derive(ToSchema, Deserialize, sqlx::Type)]
+#[derive(ToSchema, Deserialize, Serialize, sqlx::Type)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(type_name = "text", rename_all = "lowercase")]
 pub(crate) enum ReportReason {
@@ -171,7 +171,7 @@ pub(crate) struct InboxReport {
     pub id: Uuid,
     pub author: Person,
     pub text: String,
-    pub reasons: Vec<String>,
+    pub reasons: Vec<ReportReason>,
     pub reporters: i64,
     pub work_title: String,
     pub work_type: EntryType,
@@ -201,4 +201,24 @@ pub(crate) enum ResolutionAction {
 #[derive(ToSchema, Deserialize)]
 pub(crate) struct ReportResolution {
     pub action: ResolutionAction,
+}
+
+impl Person {
+    pub(crate) fn new(id: Uuid, username: String, filename: Option<&str>) -> Self {
+        Self {
+            username,
+            avatar_url: crate::avatar::public_url(id, filename),
+        }
+    }
+}
+
+impl BlockerReason {
+    pub(crate) fn forbidden(self) -> crate::error::ApiError {
+        crate::error::ApiError::Forbidden(match self {
+            Self::Suspended => "Tu cuenta está suspendida.",
+            Self::Progress => "Aún no has alcanzado el progreso mínimo para comentar esta obra.",
+            Self::Email => "Confirma tu correo para participar.",
+            Self::Username => "Elige un nombre de usuario para participar.",
+        })
+    }
 }
