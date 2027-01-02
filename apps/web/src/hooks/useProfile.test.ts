@@ -24,6 +24,8 @@ function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserProfileR
     email_verified: false,
     hidden_types: [],
     is_admin: false,
+    activity_visibility: 'friends',
+    suspended: false,
     ...overrides,
   }
 }

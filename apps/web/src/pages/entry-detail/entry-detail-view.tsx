@@ -5,6 +5,7 @@ import { FavoriteButton } from '@/components/shared/library/favorite-button'
 import { TypeTag } from '@/components/shared/library/type-tag'
 import { ProgressTimeline } from '@/components/shared/progress-timeline'
 import { Tabs } from '@/components/shared/tabs'
+import { useComments } from '@/hooks/useComments'
 import { useEntryDetails } from '@/hooks/useEntryDetails'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { EntrySaver } from '@/lib/entry-saver'
@@ -12,6 +13,7 @@ import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
 import type { EntryResponse } from '@/types'
 import { AddToList } from './add-to-list'
 import { CatalogNotice } from './catalog-notice'
+import { CommentsTab } from './comments-tab'
 import { DataTab } from './data-tab'
 import { DEFAULT_TAB, getEntryTabs, type EntryTab } from './entry-tabs'
 import { EpisodesTab } from './episodes-tab'
@@ -34,6 +36,7 @@ export function EntryDetailView({ entry: original, saver }: EntryDetailViewProps
   const wide = useMediaQuery('(min-width: 768px)')
   const query = useEntryDetails(original.id)
   const { data: details, isLoading } = query
+  const comments = useComments(original)
 
   const episodes = details?.episodes
   const entry =
@@ -48,7 +51,14 @@ export function EntryDetailView({ entry: original, saver }: EntryDetailViewProps
   // El aviso de «¿Qué nota le pones?» trae aquí; en el móvil la nota está en su pestaña.
   const toRating = !wide && location.hash === '#nota'
   const requested = toRating ? 'seguimiento' : params.get('tab')
-  const { tabs, active } = getEntryTabs({ entry, details, loading: isLoading, wide, requested })
+  const { tabs, active } = getEntryTabs({
+    entry,
+    details,
+    loading: isLoading,
+    wide,
+    requested,
+    commentCount: comments.data?.pages[0].total,
+  })
 
   // El aviso puede pulsarse más tarde: conserva la pestaña que esté abierta entonces.
   const searchRef = useRef(location.search)
@@ -88,6 +98,7 @@ export function EntryDetailView({ entry: original, saver }: EntryDetailViewProps
     historial: () => (
       <ProgressTimeline seasons={entry.seasons} entryId={entry.id} hasHistory={entry.has_history} />
     ),
+    comentarios: () => <CommentsTab entry={entry} query={comments} />,
   }
 
   return (

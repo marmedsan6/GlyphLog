@@ -39,6 +39,8 @@ pub(crate) struct ProfileResponse {
     hidden_types: Vec<EntryType>,
     /// Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí.
     is_admin: bool,
+    activity_visibility: crate::community::ActivityVisibility,
+    suspended: bool,
 }
 
 impl ProfileResponse {
@@ -64,6 +66,7 @@ pub(crate) struct Changes {
     /// La lista entera de tipos apagados. Tiene que quedar al menos uno encendido.
     #[schema(max_items = 4)]
     hidden_types: Option<Vec<EntryType>>,
+    activity_visibility: Option<crate::community::ActivityVisibility>,
 }
 
 impl Changes {
@@ -102,6 +105,16 @@ impl Changes {
                 username,
                 bio,
                 hidden_types,
+                activity_visibility: fields
+                    .get("activity_visibility")
+                    .map(|value| serde_json::from_value(value.clone()))
+                    .transpose()
+                    .map_err(|_| {
+                        ApiError::Invalid(
+                            "La visibilidad debe ser friends, members o nobody.".into(),
+                        )
+                    })?
+                    .flatten(),
             }),
             (username, bio, hidden_types) => Err(ApiError::Invalid(
                 [username.err(), bio.err(), hidden_types.err()]
@@ -171,6 +184,8 @@ impl Profile {
             email_verified: self.email_verified,
             hidden_types: self.hidden_types,
             is_admin: false,
+            activity_visibility: self.activity_visibility,
+            suspended: self.suspended,
         }
     }
 }
@@ -217,12 +232,18 @@ pub(crate) async fn update(
         .hidden_types
         .as_ref()
         .unwrap_or(&current.hidden_types);
-    let result =
-        if username.is_some() || bio != current.bio.as_deref() || *hidden != current.hidden_types {
-            profile_repository::update(&mut tx, id, username, bio, hidden).await?
-        } else {
-            current
-        };
+    let visibility = changes
+        .activity_visibility
+        .unwrap_or(current.activity_visibility);
+    let result = if username.is_some()
+        || bio != current.bio.as_deref()
+        || *hidden != current.hidden_types
+        || visibility != current.activity_visibility
+    {
+        profile_repository::update(&mut tx, id, username, bio, hidden, visibility).await?
+    } else {
+        current
+    };
     tx.commit().await?;
     Ok(result.response())
 }

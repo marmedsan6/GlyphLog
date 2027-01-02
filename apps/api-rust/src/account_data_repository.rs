@@ -36,7 +36,7 @@ pub(crate) async fn export_header(
             json_build_object(
                 'id', u.id, 'email', u.email, 'provider', u.provider, 'google_linked', u.provider_id IS NOT NULL, 'email_verified', u.email_verified, 'username', u.username,
                 'bio', u.bio, 'avatar_url', '/uploads/avatars/' || NULLIF(u.avatar_filename, ''),
-                'hidden_types', u.hidden_types, 'created_at', u.created_at)::text AS account,
+                'hidden_types', u.hidden_types, 'activity_visibility', u.activity_visibility, 'suspended_at', u.suspended_at, 'created_at', u.created_at)::text AS account,
             COALESCE((
                 SELECT json_build_object(
                     'connected_at', k.connected_at, 'can_write', k.can_write,
@@ -207,4 +207,50 @@ pub(crate) async fn covers_in_use(
         .bind(covers)
         .fetch_all(db)
         .await
+}
+
+pub(crate) fn export_comments(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('id', id, 'entry_id', entry_id, 'type', type,
+         'external_source', external_source, 'external_id', external_id,
+         'recommended', recommended, 'text', text, 'progress', progress,
+         'progress_unit', progress_unit, 'created_at', created_at, 'edited_at', edited_at)::text
+         FROM comments WHERE user_id = $1 ORDER BY created_at, id",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+pub(crate) fn export_friends(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('username', u.username,
+         'status', CASE WHEN f.accepted_at IS NOT NULL THEN 'friends'
+             WHEN f.requester_id = $1 THEN 'outgoing' ELSE 'incoming' END,
+         'created_at', f.created_at, 'accepted_at', f.accepted_at)::text
+         FROM friendships f JOIN users u ON u.id = CASE WHEN f.requester_id = $1 THEN
+             f.addressee_id ELSE f.requester_id END
+         WHERE f.requester_id = $1 OR f.addressee_id = $1 ORDER BY f.created_at, u.username",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+pub(crate) fn export_blocks(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('username', u.username)::text FROM blocks b
+         JOIN users u ON u.id = b.blocked_id WHERE b.blocker_id = $1 ORDER BY u.username",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+pub(crate) fn export_reports(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('target_id', target_id, 'reason', reason, 'type', type,
+         'external_source', external_source, 'external_id', external_id,
+         'created_at', created_at, 'resolved_at', resolved_at)::text
+         FROM comment_reports WHERE reporter_id = $1 ORDER BY created_at, id",
+    )
+    .bind(user)
+    .fetch(db)
 }

@@ -20,10 +20,10 @@
 | 7. Resistencia y seguridad | Aguantar abuso, no filtrar datos y no gastar cuota ajena | Cerrado y desplegado el 1/1/2027 |
 | 8. Donaciones y monetización | Que quien quiera pueda aportar dinero, sin estropear la experiencia | Cerrado y en producción el 1/1/2027 (PR 110), solo con Ko-fi |
 | Versión 1.1. Ampliar el chat de GlyphAI | Listados del catálogo con tarjetas, búsqueda por descripción y notas de voz | Hecha y en producción el 1/1/2027 (PR 106, 107 y 108) |
-| 1.2.1. Retoques, feedback e importaciones | YouTube en el chat, series y películas en Inicio, Companion beta, feedback e importaciones comprobadas | Definido; falta aprobar la maqueta |
-| 1.2.2. Listas | Favoritas y listas propias, a mano o con filtros | Definido; falta aprobar la maqueta |
-| 1.2.3. Cuenta | Recuperar la contraseña por correo, vincular Google y captcha | Definido; falta aprobar la maqueta |
-| 1.2.4. Comentarios y amigos | Comentarios en cada ficha con un mínimo, amigos y moderación | Definido; falta aprobar la maqueta |
+| 1.2.1. Retoques, feedback e importaciones | YouTube en el chat, series y películas en Inicio, Companion beta, feedback e importaciones comprobadas | En producción desde el 2/1/2027 (PR 113) |
+| 1.2.2. Listas | Favoritas y listas propias, a mano o con filtros | En producción desde el 2/1/2027 (PR 114) |
+| 1.2.3. Cuenta | Recuperar la contraseña por correo, vincular Google y captcha | En producción desde el 2/1/2027 (PR 112) |
+| 1.2.4. Comentarios y amigos | Comentarios en cada ficha con un mínimo, amigos y moderación | En desarrollo; maqueta aprobada |
 | 1.2.5. Foro | Pestaña Comunidad con publicaciones, respuestas y votos | Definido; falta aprobar la maqueta |
 
 Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.

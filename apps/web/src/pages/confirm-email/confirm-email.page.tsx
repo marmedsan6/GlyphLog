@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { PROFILE_SETTINGS_PATH } from '@/utils/profile-path'
 import { AuthShell } from '@/components/shared/auth-shell'
 import { Button } from '@/components/ui/button'
 import { PROFILE_QUERY_KEY } from '@/hooks/useProfile'
@@ -81,7 +82,7 @@ export function ConfirmEmailPage() {
         Este enlace para confirmar el correo ya no vale. Entra en tu perfil y pide otro.
       </p>
       <Button asChild className="h-11 w-full">
-        <Link to="/profile">Ir a mi perfil</Link>
+        <Link to={PROFILE_SETTINGS_PATH}>Ir a mi perfil</Link>
       </Button>
     </AuthShell>
   )

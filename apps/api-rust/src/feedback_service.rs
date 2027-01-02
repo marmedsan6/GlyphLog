@@ -126,6 +126,8 @@ pub(crate) struct InboxItem {
 #[derive(utoipa::ToSchema, Serialize)]
 pub(crate) struct Inbox {
     items: Vec<InboxItem>,
+    reports: Vec<crate::community::InboxReport>,
+    suspended: Vec<crate::community::SuspendedAccount>,
 }
 
 pub(crate) async fn send(
@@ -188,15 +190,15 @@ impl Admin {
         self.0 == Some(user)
     }
 
-    async fn authenticate(
+    pub(crate) async fn authenticate(
         self,
         db: &mut PgConnection,
         jwt: &JwtVerifier,
         token: &str,
-    ) -> Result<(), ApiError> {
+    ) -> Result<Uuid, ApiError> {
         let user = auth::authenticate_jwt(db, jwt, token).await?;
         if self.is(user) {
-            Ok(())
+            Ok(user)
         } else {
             Err(ApiError::Forbidden(
                 "El buzón solo lo puede ver quien administra GlyphLog",
@@ -212,9 +214,13 @@ pub(crate) async fn inbox(
     token: &str,
 ) -> Result<Inbox, ApiError> {
     let mut db = pool.acquire().await?;
-    admin.authenticate(&mut db, jwt, token).await?;
+    let user = admin.authenticate(&mut db, jwt, token).await?;
     let items = feedback_repository::pending(&mut db, INBOX_SIZE).await?;
-    Ok(Inbox { items })
+    Ok(Inbox {
+        items,
+        reports: crate::moderation_repository::reports(&mut db, user).await?,
+        suspended: crate::moderation_repository::suspended(&mut db).await?,
+    })
 }
 
 pub(crate) async fn screenshot(

@@ -4,7 +4,10 @@ import type { components } from '@/types/api'
 
 export type FeedbackKind = components['schemas']['FeedbackKind']
 export type InboxItem = components['schemas']['InboxItem']
-type Inbox = components['schemas']['Inbox']
+export type Inbox = components['schemas']['Inbox']
+export type InboxReport = components['schemas']['InboxReport']
+export type SuspendedAccount = components['schemas']['SuspendedAccount']
+export type ReportAction = components['schemas']['ReportResolution']['action']
 
 export interface FeedbackMessage {
   kind: FeedbackKind
@@ -29,9 +32,9 @@ export async function sendFeedback(feedback: FeedbackMessage): Promise<void> {
   await apiClient.post('/feedback', form, { headers: { 'Content-Type': undefined } })
 }
 
-export async function getInbox(): Promise<InboxItem[]> {
+export async function getInbox(): Promise<Inbox> {
   const response = await apiClient.get<Inbox>('/inbox')
-  return response.data.items
+  return response.data
 }
 
 /** Va con la sesión, así que no se puede poner su dirección en un `<img>`. */
@@ -42,4 +45,16 @@ export async function getInboxScreenshot(id: string): Promise<Blob> {
 
 export async function markInboxDone(id: string): Promise<void> {
   await apiClient.post(`/inbox/${id}/done`)
+}
+
+/** Resuelve lo que se ha leído: una denuncia que llegue después sigue en el buzón. */
+export async function resolveReport(report: InboxReport, action: ReportAction): Promise<void> {
+  await apiClient.post(`/inbox/reports/${report.id}/resolve`, {
+    action,
+    seen_until: report.created_at,
+  })
+}
+
+export async function liftSuspension(userId: string): Promise<void> {
+  await apiClient.delete(`/inbox/suspended/${userId}`)
 }

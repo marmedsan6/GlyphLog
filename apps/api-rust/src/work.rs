@@ -88,6 +88,7 @@ pub(crate) enum Airing {
 }
 
 #[derive(utoipa::ToSchema, Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[schema(as = CatalogPerson)]
 pub(crate) struct Person {
     pub(crate) name: String,
     /// Personaje al que pone voz o papel en la obra, como lo escribe el catálogo.

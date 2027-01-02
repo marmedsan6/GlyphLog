@@ -24,7 +24,7 @@ test.describe('Biblioteca sin conexión', () => {
   test('enseña la copia guardada y vuelve a la página pedida con la red', async ({ page }) => {
     // ACT — el servidor deja de contestar
     await page.route('**/api/v1/**', (route) => route.abort());
-    await page.goto('/profile');
+    await page.goto('/profile?tab=ajustes');
 
     // ASSERT
     await expect(page.getByRole('heading', { name: 'Tu biblioteca, sin conexión' })).toBeVisible();
@@ -35,7 +35,7 @@ test.describe('Biblioteca sin conexión', () => {
     await page.getByRole('button', { name: 'Reintentar' }).click();
 
     // ASSERT
-    await expect(page).toHaveURL('/profile');
+    await expect(page).toHaveURL('/profile?tab=ajustes');
     await expect(page.getByText('Mi perfil', { exact: true })).toBeVisible();
   });
 

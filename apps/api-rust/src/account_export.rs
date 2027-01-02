@@ -112,6 +112,14 @@ async fn write(
     list(account_data_repository::export_ai_usage(db, user), out).await?;
     out.push("],\"feedback\":[").await?;
     list(account_data_repository::export_feedback(db, user), out).await?;
+    out.push("],\"comments\":[").await?;
+    list(account_data_repository::export_comments(db, user), out).await?;
+    out.push("],\"friends\":[").await?;
+    list(account_data_repository::export_friends(db, user), out).await?;
+    out.push("],\"blocks\":[").await?;
+    list(account_data_repository::export_blocks(db, user), out).await?;
+    out.push("],\"reports\":[").await?;
+    list(account_data_repository::export_reports(db, user), out).await?;
     out.push("],\"simkl\":").await?;
     out.push(&header.simkl).await?;
     // Lo último del archivo: la web lo busca para saber que ha llegado entero.

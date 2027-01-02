@@ -12,6 +12,8 @@ export function makeProfile(overrides: Partial<UserProfileResponse> = {}): UserP
     has_password: true,
     hidden_types: [],
     is_admin: false,
+    activity_visibility: 'friends',
+    suspended: false,
     ...overrides,
   }
 }

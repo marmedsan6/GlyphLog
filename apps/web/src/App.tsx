@@ -86,6 +86,9 @@ const GlyphAIConnectPage = lazy(() =>
 const FeedbackPage = lazy(() =>
   import('@/pages/feedback/feedback.page').then((module) => ({ default: module.FeedbackPage }))
 )
+const UserPage = lazy(() =>
+  import('@/pages/user/user.page').then((module) => ({ default: module.UserPage }))
+)
 const InboxPage = lazy(() =>
   import('@/pages/inbox/inbox.page').then((module) => ({ default: module.InboxPage }))
 )
@@ -146,6 +149,7 @@ const router = createBrowserRouter([
           { path: '/feedback', element: <FeedbackPage /> },
           { path: '/inbox', element: <InboxPage /> },
           { path: '/profile', element: <ProfilePage /> },
+          { path: '/users/:username', element: <UserPage /> },
           // Simkl devuelve aquí a la persona: la ruta está registrada en su panel.
           { path: '/profile/simkl', element: <SimklPage /> },
         ],
