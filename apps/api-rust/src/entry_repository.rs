@@ -356,7 +356,7 @@ pub(crate) struct EntryListItem {
     #[schema(required)]
     pub(crate) year: Option<i32>,
     #[schema(required)]
-    cover_image: Option<String>,
+    pub(crate) cover_image: Option<String>,
     #[schema(required, value_type = Option<Vec<String>>)]
     genres: Option<Json<Vec<String>>>,
     #[schema(required)]

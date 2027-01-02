@@ -202,3 +202,23 @@ pub(crate) enum ResolutionAction {
 pub(crate) struct ReportResolution {
     pub action: ResolutionAction,
 }
+
+impl Person {
+    pub(crate) fn new(id: Uuid, username: String, filename: Option<&str>) -> Self {
+        Self {
+            username,
+            avatar_url: crate::avatar::public_url(id, filename),
+        }
+    }
+}
+
+impl BlockerReason {
+    pub(crate) fn forbidden(self) -> crate::error::ApiError {
+        crate::error::ApiError::Forbidden(match self {
+            Self::Suspended => "Tu cuenta está suspendida.",
+            Self::Progress => "Aún no has alcanzado el progreso mínimo para comentar esta obra.",
+            Self::Email => "Confirma tu correo para participar.",
+            Self::Username => "Elige un nombre de usuario para participar.",
+        })
+    }
+}

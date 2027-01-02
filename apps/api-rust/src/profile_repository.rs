@@ -16,19 +16,26 @@ pub(crate) struct Profile {
     pub(crate) google_linked: bool,
     pub(crate) email_verified: bool,
     pub(crate) hidden_types: Vec<EntryType>,
+    pub(crate) activity_visibility: crate::community::ActivityVisibility,
+    pub(crate) suspended: bool,
 }
+
+const COLUMNS: &str = "id, email, username, avatar_filename, bio,
+    hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked,
+    email_verified, hidden_types, activity_visibility, suspended_at IS NOT NULL AS suspended";
 
 pub(crate) async fn find(
     db: &mut PgConnection,
     id: Uuid,
     lock: bool,
 ) -> Result<Option<Profile>, sqlx::Error> {
-    let sql = if lock {
-        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked, email_verified, hidden_types FROM users WHERE id = $1 FOR UPDATE"
-    } else {
-        "SELECT id, email, username, avatar_filename, bio, hashed_password IS NOT NULL AS has_password, provider_id IS NOT NULL AS google_linked, email_verified, hidden_types FROM users WHERE id = $1"
-    };
-    sqlx::query_as(sql).bind(id).fetch_optional(db).await
+    let suffix = if lock { " FOR UPDATE" } else { "" };
+    sqlx::query_as(&format!(
+        "SELECT {COLUMNS} FROM users WHERE id = $1{suffix}"
+    ))
+    .bind(id)
+    .fetch_optional(db)
+    .await
 }
 
 /// Los tipos que la persona ha apagado en «¿Qué te interesa?».
@@ -58,19 +65,19 @@ pub(crate) async fn update(
     username: Option<&str>,
     bio: Option<&str>,
     hidden_types: &[EntryType],
+    visibility: crate::community::ActivityVisibility,
 ) -> Result<Profile, sqlx::Error> {
-    sqlx::query_as(
+    sqlx::query_as(&format!(
         "UPDATE users SET username = COALESCE($2, username), bio = $3,
-                          hidden_types = $4,
+                          hidden_types = $4, activity_visibility = $5,
                           updated_at = now()
-         WHERE id = $1 RETURNING id, email, username, avatar_filename, bio,
-                   hashed_password IS NOT NULL AS has_password,
-                   provider_id IS NOT NULL AS google_linked, email_verified, hidden_types",
-    )
+         WHERE id = $1 RETURNING {COLUMNS}"
+    ))
     .bind(id)
     .bind(username)
     .bind(bio)
     .bind(hidden_types)
+    .bind(visibility)
     .fetch_one(db)
     .await
 }
@@ -80,12 +87,10 @@ pub(crate) async fn update_avatar(
     id: Uuid,
     filename: Option<&str>,
 ) -> Result<Profile, sqlx::Error> {
-    sqlx::query_as(
+    sqlx::query_as(&format!(
         "UPDATE users SET avatar_filename = $2, updated_at = now()
-         WHERE id = $1 RETURNING id, email, username, avatar_filename, bio,
-                   hashed_password IS NOT NULL AS has_password,
-                   provider_id IS NOT NULL AS google_linked, email_verified, hidden_types",
-    )
+         WHERE id = $1 RETURNING {COLUMNS}"
+    ))
     .bind(id)
     .bind(filename)
     .fetch_one(db)

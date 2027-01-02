@@ -214,12 +214,12 @@ pub(crate) async fn inbox(
     token: &str,
 ) -> Result<Inbox, ApiError> {
     let mut db = pool.acquire().await?;
-    admin.authenticate(&mut db, jwt, token).await?;
+    let user = admin.authenticate(&mut db, jwt, token).await?;
     let items = feedback_repository::pending(&mut db, INBOX_SIZE).await?;
     Ok(Inbox {
         items,
-        reports: vec![],
-        suspended: vec![],
+        reports: crate::moderation_repository::reports(&mut db, user).await?,
+        suspended: crate::moderation_repository::suspended(&mut db).await?,
     })
 }
 

@@ -41,6 +41,9 @@ mod ai;
 #[path = "http_feedback_tests.rs"]
 mod feedback;
 
+#[path = "http_community_tests.rs"]
+mod community;
+
 #[path = "http_session_tests.rs"]
 mod sessions;
 
@@ -274,6 +277,43 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::DELETE, "/api/v1/users/me/avatar", Web),
         route(Method::POST, "/api/v1/feedback", Web),
         route(Method::GET, "/api/v1/inbox", Web),
+        route(
+            Method::GET,
+            &format!("/api/v1/entries/{SOME_ID}/comments"),
+            Web,
+        ),
+        route(
+            Method::PUT,
+            &format!("/api/v1/entries/{SOME_ID}/comment"),
+            Web,
+        ),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/entries/{SOME_ID}/comment"),
+            Web,
+        ),
+        route(
+            Method::POST,
+            &format!("/api/v1/comments/{SOME_ID}/report"),
+            Web,
+        ),
+        route(Method::GET, "/api/v1/friends", Web),
+        route(Method::POST, "/api/v1/friends/requests", Web),
+        route(Method::PUT, "/api/v1/friends/persona", Web),
+        route(Method::DELETE, "/api/v1/friends/persona", Web),
+        route(Method::PUT, "/api/v1/blocks/persona", Web),
+        route(Method::DELETE, "/api/v1/blocks/persona", Web),
+        route(Method::GET, "/api/v1/users/persona", Web),
+        route(
+            Method::POST,
+            &format!("/api/v1/inbox/reports/{SOME_ID}/resolve"),
+            Web,
+        ),
+        route(
+            Method::DELETE,
+            &format!("/api/v1/inbox/suspended/{SOME_ID}"),
+            Web,
+        ),
         route(
             Method::GET,
             &format!("/api/v1/inbox/{SOME_ID}/screenshot"),
