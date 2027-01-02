@@ -105,7 +105,7 @@ function PersonView({ person }: { person: PublicProfile }) {
           <p className="text-sm font-semibold">¿Bloquear a {person.username}?</p>
           <p className="mb-3 mt-1 text-sm text-muted-foreground">
             {person.relation === 'friends' && 'Dejáis de ser amigos. '}
-            Ninguno verá los comentarios ni el perfil del otro. No se le avisa.
+            Ninguno verá lo que escribe el otro ni su perfil. No se le avisa.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" className="h-11" disabled={block.isPending} onClick={handleBlock}>

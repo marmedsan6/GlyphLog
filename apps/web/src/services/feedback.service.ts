@@ -6,6 +6,8 @@ export type FeedbackKind = components['schemas']['FeedbackKind']
 export type InboxItem = components['schemas']['InboxItem']
 export type Inbox = components['schemas']['Inbox']
 export type InboxReport = components['schemas']['InboxReport']
+export type ForumInboxReport = components['schemas']['ForumInboxReport']
+export type ForumReportAction = components['schemas']['ForumReportResolution']['action']
 export type SuspendedAccount = components['schemas']['SuspendedAccount']
 export type ReportAction = components['schemas']['ReportResolution']['action']
 
@@ -50,6 +52,16 @@ export async function markInboxDone(id: string): Promise<void> {
 /** Resuelve lo que se ha leído: una denuncia que llegue después sigue en el buzón. */
 export async function resolveReport(report: InboxReport, action: ReportAction): Promise<void> {
   await apiClient.post(`/inbox/reports/${report.id}/resolve`, {
+    action,
+    seen_until: report.created_at,
+  })
+}
+
+export async function resolveForumReport(
+  report: ForumInboxReport,
+  action: ForumReportAction
+): Promise<void> {
+  await apiClient.post(`/inbox/forum-reports/${report.id}/resolve`, {
     action,
     seen_until: report.created_at,
   })

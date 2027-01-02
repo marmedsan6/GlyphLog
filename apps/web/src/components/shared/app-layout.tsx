@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Plus,
   User,
+  Users,
 } from 'lucide-react'
 import { BottomNav } from '@/components/shared/bottom-nav'
 import { ChatWidget } from '@/components/shared/chat/chat-widget'
@@ -42,6 +43,7 @@ const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: House },
   { to: '/collection', label: 'Colección', icon: Library },
   { to: '/lists', label: 'Mis listas', icon: List },
+  { to: '/community', label: 'Comunidad', icon: Users },
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 
@@ -243,7 +245,7 @@ export function AppLayout() {
         </DialogContent>
       </Dialog>
 
-      {/* Barra inferior en móvil: los cinco destinos de uso diario a un toque. */}
+      {/* Barra inferior en móvil: los seis destinos de uso diario a un toque. */}
       <BottomNav />
 
       {/* Widget de chat flotante: solo en pantallas grandes, donde no hay barra

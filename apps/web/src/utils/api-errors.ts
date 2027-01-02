@@ -58,6 +58,10 @@ export function isConflictError(err: unknown): boolean {
   return isAxiosError(err) && err.response?.status === 409
 }
 
+export function isRateLimitError(err: unknown): boolean {
+  return isAxiosError(err) && err.response?.status === 429
+}
+
 /** La API identifica con un código los errores que la web trata aparte. */
 export function hasErrorCode(error: unknown, code: string): boolean {
   const data: unknown = isAxiosError(error) ? error.response?.data : error

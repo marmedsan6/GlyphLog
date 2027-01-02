@@ -50,15 +50,25 @@ export function TermsPage() {
         </p>
       </LegalSection>
 
-      <LegalSection title="Comentarios y amigos">
+      <LegalSection title="Comunidad">
         <p>
-          Los comentarios y las solicitudes de amistad sirven para compartir lo que ves. No se
-          permite insultar, acosar, hacer publicidad ni destripar la historia sin taparla.
+          La comunidad sirve para compartir lo que ves: comentarios en las fichas, publicaciones en
+          el foro, respuestas, votos y solicitudes de amistad. No se permite insultar, acosar, hacer
+          publicidad ni destripar la historia sin taparla.
         </p>
         <p>
-          Podemos borrar un comentario y suspender la participación de una cuenta. Una cuenta
-          suspendida conserva su colección. Si crees que nos hemos equivocado, escríbenos desde el
-          correo de tu cuenta.
+          Las{' '}
+          <Link to="/community/rules" className={LINK}>
+            normas de la comunidad
+          </Link>{' '}
+          forman parte de estas condiciones. Al usar la comunidad, las aceptas igual que el resto de
+          esta página.
+        </p>
+        <p>
+          Podemos borrar un comentario o una publicación y suspender la participación de una cuenta.
+          Una cuenta suspendida deja de publicar, responder, votar, comentar y enviar solicitudes, y
+          lo que escribió deja de verse. Conserva su colección. Si crees que nos hemos equivocado,
+          escríbenos desde el correo de tu cuenta.
         </p>
       </LegalSection>
 
@@ -71,6 +81,14 @@ export function TermsPage() {
         <p>
           Los comentarios se ven de otra forma: cualquiera con cuenta que tenga esa obra en su
           colección lee el comentario con tu nombre de usuario y tu foto.
+        </p>
+        <p>
+          Una publicación del foro la ve cualquiera con cuenta. Aparece con tu nombre de usuario, tu
+          foto y la obra que enlaces, si enlazas alguna. Sus respuestas se ven en la misma página.
+        </p>
+        <p>
+          Puedes borrar lo que escribes cuando quieras, también si tu cuenta está suspendida. Borrar
+          una publicación borra también sus respuestas. Borrar tu cuenta borra lo que escribiste.
         </p>
       </LegalSection>
 

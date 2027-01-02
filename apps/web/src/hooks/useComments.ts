@@ -7,10 +7,8 @@ import {
 import {
   deleteComment,
   getComments,
-  reportComment,
   saveComment,
   type CommentWrite,
-  type ReportReason,
 } from '@/services/community.service'
 import type { EntryResponse } from '@/types'
 
@@ -46,8 +44,4 @@ export function useDeleteComment(entryId: string) {
     mutationFn: () => deleteComment(entryId),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [COMMENTS_QUERY_KEY, entryId] }),
   })
-}
-
-export function useReportComment(commentId: string) {
-  return useMutation({ mutationFn: (reason: ReportReason) => reportComment(commentId, reason) })
 }

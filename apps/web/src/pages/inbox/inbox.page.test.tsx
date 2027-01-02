@@ -8,7 +8,9 @@ import {
   getInboxScreenshot,
   liftSuspension,
   markInboxDone,
+  resolveForumReport,
   resolveReport,
+  type ForumInboxReport,
   type InboxItem,
   type InboxReport,
 } from '@/services/feedback.service'
@@ -47,7 +49,7 @@ const IDEA: InboxItem = {
   has_screenshot: false,
 }
 
-const EMPTY = { items: [], reports: [], suspended: [] }
+const EMPTY = { items: [], reports: [], forum_reports: [], suspended: [] }
 const REPORT: InboxReport = {
   id: 'r1',
   author: { username: 'pepe_99', avatar_url: '' },
@@ -102,7 +104,9 @@ describe('InboxPage', () => {
   })
 
   it('a otra cuenta le dice por qué no puede verlo', async () => {
-    vi.mocked(getInbox).mockRejectedValue(httpError(403, 'El buzón solo lo puede ver quien administra'))
+    vi.mocked(getInbox).mockRejectedValue(
+      httpError(403, 'El buzón solo lo puede ver quien administra')
+    )
     renderPage()
     expect(await screen.findByText(/solo lo puede ver quien administra/)).toBeInTheDocument()
     expect(screen.queryByRole('list', { name: 'Mensajes' })).not.toBeInTheDocument()
@@ -143,9 +147,7 @@ describe('InboxPage', () => {
     await user.click(within(row).getByRole('button', { name: 'Suspender' }))
     expect(resolveReport).toHaveBeenCalledWith(REPORT, 'suspend')
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Quitar la suspensión a pepe_99' })
-    )
+    await user.click(await screen.findByRole('button', { name: 'Quitar la suspensión a pepe_99' }))
     expect(vi.mocked(liftSuspension).mock.calls[0][0]).toBe('u1')
   })
 
@@ -158,5 +160,31 @@ describe('InboxPage', () => {
     expect(await screen.findByText('Ya no está publicado.')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Borrar comentario' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Suspender cuenta' })).toBeInTheDocument()
+  })
+
+  it('borra una publicación denunciada y avisa de sus respuestas', async () => {
+    const user = userEvent.setup()
+    const report: ForumInboxReport = {
+      id: 'p1',
+      kind: 'post',
+      author: { username: 'cine_gratis', avatar_url: '' },
+      texts: ['Estrenos GRATIS'],
+      reasons: ['spam'],
+      reporters: 3,
+      post_id: 'p1',
+      post_title: 'Estrenos GRATIS',
+      post_exists: true,
+      exists: true,
+      replies: 2,
+      created_at: new Date().toISOString(),
+    }
+    vi.mocked(getInbox).mockResolvedValue({ ...EMPTY, forum_reports: [report] })
+    renderPage()
+    const row = await screen.findByRole('listitem')
+    expect(row).toHaveTextContent('Publicidad o spam, en la publicación Estrenos GRATIS')
+    expect(row).toHaveTextContent('Tiene 2 respuestas. Al borrarla se borran también.')
+    expect(within(row).getByRole('link')).toHaveAttribute('href', '/community/p1')
+    await user.click(within(row).getByRole('button', { name: 'Borrar publicación' }))
+    expect(resolveForumReport).toHaveBeenCalledWith(report, 'delete')
   })
 })

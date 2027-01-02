@@ -127,6 +127,7 @@ pub(crate) struct InboxItem {
 pub(crate) struct Inbox {
     items: Vec<InboxItem>,
     reports: Vec<crate::community::InboxReport>,
+    forum_reports: Vec<crate::forum::ForumInboxReport>,
     suspended: Vec<crate::community::SuspendedAccount>,
 }
 
@@ -219,6 +220,7 @@ pub(crate) async fn inbox(
     Ok(Inbox {
         items,
         reports: crate::moderation_repository::reports(&mut db, user).await?,
+        forum_reports: crate::moderation_repository::forum_reports(&mut db).await?,
         suspended: crate::moderation_repository::suspended(&mut db).await?,
     })
 }

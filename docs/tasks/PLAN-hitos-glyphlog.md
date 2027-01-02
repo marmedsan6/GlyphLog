@@ -23,8 +23,8 @@
 | 1.2.1. Retoques, feedback e importaciones | YouTube en el chat, series y películas en Inicio, Companion beta, feedback e importaciones comprobadas | En producción desde el 2/1/2027 (PR 113) |
 | 1.2.2. Listas | Favoritas y listas propias, a mano o con filtros | En producción desde el 2/1/2027 (PR 114) |
 | 1.2.3. Cuenta | Recuperar la contraseña por correo, vincular Google y captcha | En producción desde el 2/1/2027 (PR 112) |
-| 1.2.4. Comentarios y amigos | Comentarios en cada ficha con un mínimo, amigos y moderación | En desarrollo; maqueta aprobada |
-| 1.2.5. Foro | Pestaña Comunidad con publicaciones, respuestas y votos | Definido; falta aprobar la maqueta |
+| 1.2.4. Comentarios y amigos | Comentarios en cada ficha con un mínimo, amigos y moderación | En producción desde el 2/1/2027 (PR 115) |
+| 1.2.5. Foro | Sección Comunidad con publicaciones, respuestas y votos | En desarrollo; maqueta aprobada |
 
 Fuera de los hitos: el permiso de AniList (solicitado, sin respuesta) y pasar GlyphAI de AWS a Mistral cuando Haiku deje de estar disponible.
 
@@ -156,7 +156,7 @@ Son cinco hitos independientes: cada uno se aprueba, se desarrolla y se desplieg
 - **Hito 1.2.2. Listas:** Favoritas para todo el mundo y listas propias, a mano o con filtros.
 - **Hito 1.2.3. Cuenta:** recuperar la contraseña con un enlace por correo sin coste, vincular Google y captcha.
 - **Hito 1.2.4. Comentarios y amigos:** comentarios en cada ficha con un mínimo visto, leído o jugado, amigos en el perfil y moderación.
-- **Hito 1.2.5. Foro:** pestaña Comunidad con publicaciones, respuestas y votos.
+- **Hito 1.2.5. Foro:** sección Comunidad con publicaciones, respuestas y votos.
 
 ---
 
