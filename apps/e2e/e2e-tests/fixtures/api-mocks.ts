@@ -11,7 +11,7 @@
  * llama directo a la URL absoluta de la API (VITE_API_URL), no al proxy Vite.
  */
 import type { Page } from '@playwright/test';
-import { mockRecommendations, mockYoutubeDiscovery } from './llm-mocks';
+import { mockRecommendations } from './llm-mocks';
 
 /** Entrada creada mockeada (eco del body que envía el frontend). */
 export interface MockCreatedEntry {
@@ -202,25 +202,6 @@ export async function mockChatRecommendations(page: Page): Promise<void> {
         recommendations: mockRecommendations.recommendations,
         metadata: mockRecommendations.metadata,
       }),
-    });
-  });
-}
-
-/**
- * Mockea POST /api/v1/discover/youtube/analyze (página /discover/youtube).
- * Devuelve las sugerencias de `mockYoutubeDiscovery` (sin conversation_id).
- */
-export async function mockAnalyzeChannels(page: Page): Promise<void> {
-  await page.route('**/api/v1/discover/youtube/analyze', async (route) => {
-    if (route.request().method() !== 'POST') {
-      await route.fallback();
-      return;
-    }
-    const { conversation_id: _omit, ...payload } = mockYoutubeDiscovery;
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(payload),
     });
   });
 }

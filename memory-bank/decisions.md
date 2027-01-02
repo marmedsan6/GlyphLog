@@ -42,6 +42,9 @@
 | [ADR-034](#adr-034) | Recuperar la cuenta sin correo y cerrar sesiones al momento | Aceptada | diciembre 2026 |
 | [ADR-035](#adr-035) | Abrir la biblioteca sin conexión | Aceptada | diciembre 2026 |
 | [ADR-043](#adr-043) | Donaciones: enlaces a Ko-fi y GitHub Sponsors, sin cobros propios | Aceptada | enero 2027 |
+| [ADR-044](#adr-044) | Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta | Aceptada | enero 2027 |
+| [ADR-045](#adr-045) | Favoritas como fecha en la entrada y listas con filtros sin copias | Aceptada | enero 2027 |
+| [ADR-047](#adr-047) | Las exportaciones oficiales se leen con código, no con IA | Aceptada | enero 2027 |
 
 ---
 
@@ -2021,6 +2024,81 @@ web.
 https://liberapay.com/about/faq), Buy Me a Coffee (cobra 5 %, según el plan de hitos) y cobro propio con
 Stripe (obliga a llevar reembolsos y datos de pago).
 
+## ADR-044
+
+### Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** «¿Echas algo en falta?» guarda textos y capturas de pantalla de otras personas, que pueden
+enseñar cualquier cosa. Solo los debe leer Mario, y no hay roles de usuario.
+
+**Decisión.**
+
+- **Las capturas van en la tabla `feedback`, en una columna `bytea`.** `uploads/` se sirve sin sesión, así
+  que no es sitio para ellas. En la base de datos entran en la copia de `pg_dump`, se borran con la cuenta
+  por `ON DELETE CASCADE` y no quedan archivos sueltos. Antes se recodifican a WebP de 1600 px como mucho
+  (`image_upload.rs`): nunca se guarda el archivo recibido. Solo salen por `/inbox/{id}/screenshot`, con
+  sesión y `no-store`.
+- **Quien administra es una variable, `GLYPHLOG_ADMIN_USER_ID`**, y no una columna. Ningún fallo de la API
+  puede dar ese permiso escribiendo en la base de datos. Se comprueba en cada ruta del buzón; `is_admin` en
+  el perfil solo sirve para enseñar el enlace.
+- **Límite de 10 mensajes por persona en 24 horas**, contado en la tabla y con la cuenta bloqueada: ni
+  reiniciar la API ni enviar varios a la vez lo esquivan.
+- **Los tipos apagados se guardan en `users.hidden_types`** como lista de lo que no se quiere ver. Un tipo
+  nuevo saldría encendido. Un `CHECK` impide apagarlos todos.
+
+**Flujo.** `http.rs` lee el formulario → `feedback_service.rs` valida, mira el límite y recodifica la
+captura → `feedback_repository.rs` la guarda.
+
+**Contrapartida.** Las capturas engordan la base de datos y sus copias: a unos 200 kB cada una (estimación),
+mil son unos 200 MB. «Hecho» no las borra, porque forman parte de la descarga de la cuenta de quien las
+mandó. Cambiar de administrador obliga a reiniciar la API.
+
+**Alternativas.** Una carpeta privada (hay que copiarla y limpiarla aparte), una tabla de roles (para una
+sola cuenta sobra) y abrir una incidencia en GitHub (el repositorio es público).
+
+Las denuncias del hito 1.2.4 pueden llegar al mismo buzón: cada mensaje lleva su `kind`.
+
+## ADR-045
+
+### Favoritas como fecha en la entrada y listas con filtros sin copias
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** Favoritas la tienen todas las cuentas, las que ya existen y las nuevas, y no se puede borrar
+ni renombrar. Además hay que pintar su corazón en cada portada de una colección de hasta 5.000 obras. Las
+listas propias son de dos clases, y la que se llena con filtros tiene que cambiar sola.
+
+**Decisión.**
+
+- **Favoritas es `entries.favorited_at`**, no una fila de `lists`. Ninguna cuenta necesita que se la creen y
+  no hay nada que borrar. El corazón llega con la propia entrada (`is_favorite`), sin una consulta por obra.
+  Marcarlo no toca `updated_at`: no es actividad y no debe reordenar la biblioteca ni invalidar una edición.
+- **Las listas `auto` guardan solo los filtros.** Qué obras entran se calcula al consultarlas, así que no hay
+  copias que se queden viejas.
+- **Para la API y la web, las tres son listas.** Favoritas tiene el id fijo `favorites`, y el corazón es
+  añadir o quitar una entrada de ella. Una sola consulta (`MEMBERS`, en `list_repository.rs`) dice qué obras
+  tiene cualquier lista; de ahí salen el total, las portadas, las páginas y la descarga de la cuenta. Para
+  leer las favoritas de una persona basta con `List::favorites(user_id)`.
+- **La pertenencia se comprueba en el servidor** en la misma transacción que escribe. La lista o la entrada
+  de otra cuenta responden 404, igual que si no existieran.
+- **Al editar cambian el nombre y los filtros, no la clase.** Pasar de una lista hecha a mano a una con
+  filtros obligaría a tirar sus obras, y al revés, a copiar las que entraban ese día. Crear y editar
+  comparten validaciones en el servidor y formulario en la web.
+- **En la web, el cambio pendiente se pinta encima** de los datos del servidor, como ya hace el guardado del
+  seguimiento: si falla, basta con olvidarlo.
+
+Límites: 50 listas por cuenta y 60 caracteres de nombre. Las rutas son solo para la sesión web.
+
+**Contrapartida.** «Mis listas» recorre la colección una vez por cada lista con filtros. En local, con 5.000
+obras y 50 listas filtradas por género, responde en medio segundo; por eso hay un tope de listas.
+
+**Alternativas.** Una fila de Favoritas por cuenta (obliga a crearla en cada alta y en las cuentas antiguas,
+y a impedir que se borre), una tabla aparte de favoritas (añade un cruce a cada listado sin ganar nada) y
+guardar las obras de las listas con filtros (hay que recalcularlas en cada cambio de nota, estado o
+catálogo, y se desincronizan).
+
 ## ADR-046
 
 ### Vincular Google desde el perfil y verificar el registro con Turnstile
@@ -2065,3 +2143,29 @@ quedan fuera de esta entrega.
 [Validación en el servidor](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/),
 [claves de prueba](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) y
 [CSP](https://developers.cloudflare.com/turnstile/reference/content-security-policy/).
+
+## ADR-047
+
+### Las exportaciones oficiales se leen con código, no con IA
+
+**Fecha:** 2027-01-02 · **Estado:** aceptada
+
+**Problema.** Toda importación pasaba por el modelo. Con ficheros reales, Kitsu no importaba nada y AniList
+entraba con títulos inventados, porque sus exportaciones solo traen el id de cada obra. En los mangas de
+MyAnimeList confundía tomos con capítulos. Además costaba dinero, tenía un tope de 600 obras y tardaba.
+
+**Decisión.** `import_file.rs` reconoce el XML de MyAnimeList y Kitsu y el JSON de AniList por su contenido.
+Lo que falta se pide a AniList por id, con el mismo lote que ya usaba Simkl. El modelo queda para lo que no
+tiene formato fijo: texto libre, Steam y listas copiadas de una web.
+
+**Flujo.** El navegador descomprime el fichero y, si es de AniList, le quita todo menos la lista → `http.rs` →
+`import_file::read` → `ListFile::resolve` (AniList) → vista previa → la web guarda en tandas de 500.
+
+**Contrapartida.** Hay que mantener dos formatos ajenos. Una lista larga puede agotar durante un minuto el
+límite de AniList, que es de toda la aplicación. Si AniList está caído no se puede importar ninguna obra con
+id, tampoco las de MyAnimeList, aunque traigan título: entrarían con otro nombre y se duplicarían después.
+
+**Alternativas.** Mejorar el prompt (el modelo no puede saber el título de un id) y leer los ficheros en el
+navegador (habría que repetir allí la validación y el acceso a AniList).
+
+Resultados: [TEST-importaciones-1.2.1](../docs/tasks/TEST-importaciones-1.2.1.md).

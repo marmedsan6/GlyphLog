@@ -26,6 +26,9 @@ mod details;
 #[path = "http_screen_tests.rs"]
 mod screen;
 
+#[path = "http_lists_tests.rs"]
+mod lists;
+
 #[path = "http_account_tests.rs"]
 mod account;
 
@@ -34,6 +37,9 @@ mod credentials;
 
 #[path = "http_ai_tests.rs"]
 mod ai;
+
+#[path = "http_feedback_tests.rs"]
+mod feedback;
 
 #[path = "http_session_tests.rs"]
 mod sessions;
@@ -219,6 +225,7 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
     use Scope::{AnyDevice, Assistant, Web};
     let entry = format!("/api/v1/entries/{SOME_ID}");
     let conversation = format!("/api/v1/ai/conversations/{SOME_ID}");
+    let favorite = format!("/api/v1/lists/favorites/entries/{SOME_ID}");
     let route = |method, path: &str, scope| (method, path.to_owned(), scope);
     vec![
         route(Method::GET, "/api/v1/entries/", AnyDevice),
@@ -239,6 +246,16 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         route(Method::POST, &format!("{entry}/progress"), AnyDevice),
         route(Method::POST, &format!("{entry}/progress/reset"), Web),
         route(Method::GET, &format!("{entry}/progress/history"), Web),
+        route(Method::GET, &format!("{entry}/lists"), Web),
+        route(Method::GET, "/api/v1/lists", Web),
+        route(Method::POST, "/api/v1/lists", Web),
+        route(Method::GET, "/api/v1/lists/preview", Web),
+        route(Method::GET, "/api/v1/lists/genres", Web),
+        route(Method::GET, "/api/v1/lists/favorites", Web),
+        route(Method::PUT, &format!("/api/v1/lists/{SOME_ID}"), Web),
+        route(Method::DELETE, &format!("/api/v1/lists/{SOME_ID}"), Web),
+        route(Method::PUT, &favorite, Web),
+        route(Method::DELETE, &favorite, Web),
         route(Method::GET, "/api/v1/users/me", Assistant),
         route(Method::PATCH, "/api/v1/users/me", Web),
         route(Method::DELETE, "/api/v1/users/me", Web),
@@ -254,6 +271,14 @@ fn protected_routes() -> Vec<(Method, String, Scope)> {
         ),
         route(Method::POST, "/api/v1/users/me/avatar", Web),
         route(Method::DELETE, "/api/v1/users/me/avatar", Web),
+        route(Method::POST, "/api/v1/feedback", Web),
+        route(Method::GET, "/api/v1/inbox", Web),
+        route(
+            Method::GET,
+            &format!("/api/v1/inbox/{SOME_ID}/screenshot"),
+            Web,
+        ),
+        route(Method::POST, &format!("/api/v1/inbox/{SOME_ID}/done"), Web),
         route(Method::GET, "/api/v1/stats/overview", AnyDevice),
         route(Method::GET, "/api/v1/external/search?q=ab", AnyDevice),
         route(
@@ -866,7 +891,7 @@ async fn routes_that_call_the_catalogs_are_limited_per_user() {
             Method::POST,
             "/api/v1/import/execute",
             Some(json!({"entries": []})),
-            5,
+            10,
         ),
     ] {
         let call = |token: &str| {
@@ -982,7 +1007,7 @@ async fn json_routes_check_the_session_before_the_body_and_cap_its_size() {
         )
     };
     let routes = [
-        ("/api/v1/import/parse", 2),
+        ("/api/v1/import/parse", 4),
         ("/api/v1/import/execute", 4),
         ("/api/v1/recommendations/generate", 2),
         ("/api/v1/discover/youtube/analyze", 2),
@@ -1018,4 +1043,39 @@ async fn json_routes_check_the_session_before_the_body_and_cap_its_size() {
     )
     .await;
     assert_ne!(body["detail"], "El JSON tiene demasiados elementos");
+}
+
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn an_official_export_is_read_without_spending_ai_quota() {
+    let api = Api::start().await;
+    let user = api.session().await;
+    let xml = "<myanimelist><anime><series_title>Akira</series_title><my_score>9</my_score>\
+               <my_status>Completed</my_status></anime></myanimelist>";
+    let body = json!({"source": "text", "content": xml});
+
+    let response = api
+        .request(Method::POST, "/api/v1/import/parse", &user.token)
+        .json(&body)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(response.status(), StatusCode::OK);
+    let parsed: Value = response.json().await.unwrap();
+    assert_eq!(parsed["entries"][0]["title"], "Akira");
+    assert_eq!(parsed["entries"][0]["rating"], 9);
+    let used: i64 = sqlx::query_scalar("SELECT count(*) FROM ai_usage WHERE user_id = $1")
+        .bind(user.id)
+        .fetch_one(&api.db)
+        .await
+        .unwrap();
+    assert_eq!(used, 0);
+    // Sin cupo de IA lo frena su propio límite: cada fichero consulta a AniList.
+    let mut last = StatusCode::OK;
+    for _ in 0..5 {
+        let request = api.request(Method::POST, "/api/v1/import/parse", &user.token);
+        last = request.json(&body).send().await.unwrap().status();
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }

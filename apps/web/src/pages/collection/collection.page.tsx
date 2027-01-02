@@ -14,9 +14,12 @@ import { SkeletonScreen } from '@/components/shared/skeleton'
 import { useBulkActions, type BulkFailure, type SelectedEntry } from '@/hooks/useBulkActions'
 import { useCollapsedSections } from '@/hooks/useCollapsedSections'
 import { useSectionEntries } from '@/hooks/useEntries'
+import { useFreshEntries } from '@/hooks/useEntry'
 import { useEntrySaver } from '@/hooks/useEntrySaver'
+import { useInterests } from '@/hooks/useInterests'
 import { useLibraryParams } from '@/hooks/useLibraryParams'
 import { useStableOrder } from '@/hooks/useStableOrder'
+import { useStats } from '@/hooks/useStats'
 import { toast } from '@/hooks/use-toast'
 import { ENTRY_STATUSES, sectionLabel } from '@/utils/library-params'
 import { getNextStep } from '@/utils/tracking'
@@ -54,6 +57,9 @@ export function CollectionPage() {
   const { type, status, search, sortBy, sortOrder, hasExplicitSort } = params
   const filterKey = [type, status, search, sortBy, sortOrder].join('|')
 
+  const { hidden: hiddenTypes } = useInterests()
+  const stats = useStats({ enabled: hiddenTypes.length > 0 })
+
   const saver = useEntrySaver()
   const bulk = useBulkActions()
   const { isCollapsed, toggle } = useCollapsedSections()
@@ -90,6 +96,7 @@ export function CollectionPage() {
         : CONTINUE_PREVIEW,
   })
   const stable = useStableOrder(base.entries, filterKey)
+  const shown = useFreshEntries(stable.items, base.entries)
 
   const counts = base.counts
   const total = counts ? ENTRY_STATUSES.reduce((sum, item) => sum + counts[item], 0) : 0
@@ -187,7 +194,7 @@ export function CollectionPage() {
     }
   }
 
-  const continueEntries = stable.items.map((entry) => saver.view(entry))
+  const continueEntries = shown.map((entry) => saver.view(entry))
   const hidden = base.total - continueEntries.length
 
   const continueSection = (
@@ -362,6 +369,8 @@ export function CollectionPage() {
 
       <LibraryFilters
         type={type}
+        // Hasta saber que no hay ninguna obra de un tipo, su filtro se queda.
+        hiddenTypes={stats.data ? hiddenTypes.filter((item) => !stats.data.by_type[item]) : []}
         status={status}
         sortBy={sortBy}
         sortOrder={sortOrder}

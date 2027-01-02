@@ -97,6 +97,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .map_or(Ok(defaults.refresh_reuse_grace_seconds), |value| {
                 value.trim().parse()
             })?,
+        // Vacía o sin poner, nadie ve el buzón. Mal escrita, se avisa al arrancar.
+        admin_user_id: match env::var("GLYPHLOG_ADMIN_USER_ID") {
+            Ok(id) if !id.trim().is_empty() => Some(id.trim().parse().map_err(|_| {
+                config_error("GLYPHLOG_ADMIN_USER_ID debe ser el identificador de una cuenta")
+            })?),
+            _ => None,
+        },
     };
     let mut pool_options = PgPoolOptions::new().max_connections(15);
     if let Ok(zone) = env::var("PGTZ") {

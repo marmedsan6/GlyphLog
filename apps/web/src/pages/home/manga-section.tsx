@@ -5,6 +5,7 @@ import { mangaToEntry } from '@/utils/discover-entry'
 import { getGenreLabel } from '@/utils/genre-labels'
 import { mangaLibraryRef } from '@/utils/title-match'
 import { DiscoverItem } from './discover-item'
+import { ROW_CLASS } from './row-class'
 import { SectionHeader } from './section-header'
 import { ExternalLink, SectionError, SectionLoading, SkeletonBlock } from './section-states'
 import { SectionSwitch, type SwitchOption } from './section-switch'
@@ -13,9 +14,6 @@ const LIST_OPTIONS: SwitchOption<MangaList>[] = [
   { value: 'trending', label: 'En tendencia' },
   { value: 'new', label: 'Recién empezados' },
 ]
-
-const ROW_CLASS =
-  'grid auto-cols-[150px] grid-flow-col gap-[18px] overflow-x-auto pb-2.5 [scrollbar-width:thin]'
 
 export function MangaSection() {
   const [list, setList] = useState<MangaList>('trending')

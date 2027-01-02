@@ -89,6 +89,8 @@ pub(crate) struct LibraryTitles {
     anime: Vec<String>,
     manga: Vec<String>,
     game: Vec<String>,
+    series: Vec<String>,
+    movie: Vec<String>,
 }
 
 /// Ids externos guardados, por origen y tipo.
@@ -96,6 +98,7 @@ pub(crate) struct LibraryTitles {
 pub(crate) struct LibraryExternalIds {
     anilist: AniListIds,
     igdb: IgdbIds,
+    trakt: TraktIds,
 }
 
 #[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
@@ -107,6 +110,12 @@ struct AniListIds {
 #[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
 struct IgdbIds {
     game: Vec<String>,
+}
+
+#[derive(utoipa::ToSchema, Debug, Default, PartialEq, Serialize)]
+struct TraktIds {
+    series: Vec<String>,
+    movie: Vec<String>,
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -387,8 +396,8 @@ pub(crate) fn library_titles(library: &[LibraryEntry]) -> LibraryTitles {
             EntryType::Anime => &mut titles.anime,
             EntryType::Manga => &mut titles.manga,
             EntryType::Game => &mut titles.game,
-            // La portada no propone series ni películas: no hay nada con qué cruzarlas.
-            EntryType::Series | EntryType::Movie => continue,
+            EntryType::Series => &mut titles.series,
+            EntryType::Movie => &mut titles.movie,
         };
         group.push(entry.title.clone());
     }
@@ -403,7 +412,8 @@ pub(crate) fn library_external_ids(library: &[LibraryEntry]) -> LibraryExternalI
                 EntryType::Anime => &mut ids.anilist.anime,
                 EntryType::Manga => &mut ids.anilist.manga,
                 EntryType::Game => &mut ids.igdb.game,
-                EntryType::Series | EntryType::Movie => continue,
+                EntryType::Series => &mut ids.trakt.series,
+                EntryType::Movie => &mut ids.trakt.movie,
             };
             group.push(id.to_owned());
         }
@@ -758,16 +768,21 @@ mod tests {
             LibraryEntry::sample("Celeste", EntryType::Game),
             // Origen que no corresponde al tipo: cuenta como entrada sin id.
             LibraryEntry::sample("Raro", EntryType::Game).with_external("anilist", "1"),
+            LibraryEntry::sample("Dark", EntryType::Series).with_external("trakt", "1"),
+            LibraryEntry::sample("Her", EntryType::Movie).with_external("trakt", "1"),
+            LibraryEntry::sample("Ran", EntryType::Movie),
         ];
         assert_eq!(
             serde_json::to_value(library_titles(&library)).unwrap(),
-            json!({"anime": ["Monster"], "manga": ["Monster"], "game": ["Celeste", "Raro"]})
+            json!({"anime": ["Monster"], "manga": ["Monster"], "game": ["Celeste", "Raro"],
+                   "series": [], "movie": ["Ran"]})
         );
         assert_eq!(
             serde_json::to_value(library_external_ids(&library)).unwrap(),
             json!({
                 "anilist": {"anime": ["154587"], "manga": ["30002"]},
-                "igdb": {"game": ["113112"]}
+                "igdb": {"game": ["113112"]},
+                "trakt": {"series": ["1"], "movie": ["1"]}
             })
         );
     }
@@ -824,7 +839,7 @@ mod tests {
         assert_eq!(body["continuing"], json!([]));
         assert_eq!(
             body["library_titles"],
-            json!({"anime": [], "manga": [], "game": []})
+            json!({"anime": [], "manga": [], "game": [], "series": [], "movie": []})
         );
         let weeks = body["pace"]["weeks"].as_array().unwrap();
         assert!(weeks.iter().all(|week| week["episodes"] == 0.0

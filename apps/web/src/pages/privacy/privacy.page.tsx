@@ -31,15 +31,22 @@ export function PrivacyPage() {
             tu correo y el identificador de tu cuenta de Google, no tu nombre ni tu foto.
           </li>
           <li>
-            <strong>Perfil:</strong> el nombre de usuario, la biografía y la foto, si los añades.
+            <strong>Perfil:</strong> el nombre de usuario, la biografía y la foto, si los añades, y
+            los tipos de obra que has apagado.
           </li>
           <li>
             <strong>Biblioteca:</strong> las obras que registras, con su estado, nota, progreso,
-            apuntes y portada, y el historial de avances.
+            apuntes y portada, el historial de avances, tus favoritas y tus listas.
           </li>
           <li>
             <strong>GlyphAI:</strong> tus conversaciones, qué función usas y cuándo, y el gasto de
             cada llamada al modelo.
+          </li>
+          <li>
+            <strong>Mensajes que nos mandas desde «¿Echas algo en falta?»:</strong> el texto y si nos
+            dejas escribirte. Si avisas de un fallo, también la página en la que estabas, el
+            navegador, la versión de la web y la captura, si la añades. Solo los lee quien mantiene
+            GlyphLog.
           </li>
           <li>
             <strong>Sesiones y dispositivos:</strong> las fechas de uso, el navegador de cada sesión
@@ -62,7 +69,8 @@ export function PrivacyPage() {
         </p>
         <p>
           Las fotos de perfil y las portadas que subes se pueden ver sin iniciar sesión si alguien
-          tiene su dirección. Al guardarlas se eliminan sus metadatos, como la ubicación de la foto.
+          tiene su dirección. Las capturas de un fallo, no. Al guardar cualquiera de ellas se eliminan
+          sus metadatos, como la ubicación de la foto.
         </p>
       </LegalSection>
 
@@ -113,7 +121,7 @@ export function PrivacyPage() {
                 resumen de tus gustos.
               </li>
               <li>Importación: el texto de la lista que quieres importar.</li>
-              <li>Descubrir en YouTube: el texto de los vídeos de los canales que indicas.</li>
+              <li>Descubrimiento YouTube: el texto de los vídeos de los canales que indicas.</li>
             </ul>
             No enviamos tu correo ni tu contraseña, salvo que los escribas tú en esos textos.
           </li>
@@ -147,7 +155,7 @@ export function PrivacyPage() {
         <h3>Catálogos que consulta nuestro servidor</h3>
         <p>
           Para buscar obras y completar sus fichas preguntamos a AniList, IGDB (de Twitch), Trakt,
-          Simkl y Steam. Para Descubrir en YouTube, preguntamos a YouTube por los canales que
+          Simkl y Steam. Para Descubrimiento YouTube, preguntamos a YouTube por los canales que
           indicas. Reciben el título, la obra o el canal, pero no tu dirección IP ni quién eres en
           GlyphLog.
         </p>
@@ -271,7 +279,7 @@ export function PrivacyPage() {
         <ul>
           <li>
             <strong>Cuenta, perfil, biblioteca, conversaciones y dispositivos:</strong> hasta que los
-            borres o borres la cuenta. Un dispositivo revocado deja de tener acceso, pero su registro
+            borres o borres la cuenta. Los mensajes que nos mandas, hasta que la borres. Un dispositivo revocado deja de tener acceso, pero su registro
             se conserva hasta que borras la cuenta.
           </li>
           <li>
@@ -300,7 +308,8 @@ export function PrivacyPage() {
         <p>
           <strong>Descargar mis datos</strong> te da un archivo JSON con tu cuenta y perfil, la
           biblioteca y su historial, las conversaciones, los dispositivos, las sesiones, el uso de
-          GlyphAI y el estado de la conexión con Simkl. No incluye los archivos de imagen, las
+          GlyphAI, los mensajes que nos has mandado con sus capturas y el estado de la conexión con
+          Simkl. No incluye las portadas ni la foto de perfil, las
           contraseñas y tokens, los registros técnicos, el gasto de la IA ni lo que solo está en tu
           navegador. Puedes pedirnos por correo lo que falte.
         </p>

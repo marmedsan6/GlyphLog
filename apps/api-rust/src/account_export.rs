@@ -17,6 +17,7 @@ use crate::{
     auth::{self, JwtVerifier},
     collection_turn::Turn,
     error::ApiError,
+    list_repository,
 };
 
 const CHUNK: usize = 64 * 1024;
@@ -94,6 +95,8 @@ async fn write(
         let rows = account_data_repository::export_entries(db, ids);
         nested(rows, "history", page == 0, out).await?;
     }
+    out.push("],\"lists\":[").await?;
+    nested(list_repository::export(db, user), "entries", true, out).await?;
     out.push("],\"conversations\":[").await?;
     let conversations = account_data_repository::export_conversation_ids(db, user).await?;
     // De una en una: cada conversación puede ocupar decenas de MB.
@@ -107,6 +110,8 @@ async fn write(
     list(account_data_repository::export_sessions(db, user), out).await?;
     out.push("],\"ai_usage\":[").await?;
     list(account_data_repository::export_ai_usage(db, user), out).await?;
+    out.push("],\"feedback\":[").await?;
+    list(account_data_repository::export_feedback(db, user), out).await?;
     out.push("],\"simkl\":").await?;
     out.push(&header.simkl).await?;
     // Lo último del archivo: la web lo busca para saber que ha llegado entero.

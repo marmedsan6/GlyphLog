@@ -112,6 +112,16 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/entries/{entry_id}/progress/history` | Historial de progreso | JWT |
 | `GET` | `/entries/{entry_id}/details` | Ficha de la obra según los catálogos (ADR-030) | JWT |
 | `PUT` | `/entries/{entry_id}/catalog-link` | Vincular la entrada a una obra del catálogo | JWT |
+| `GET` | `/entries/{entry_id}/lists` | Las listas que llena la persona y si la entrada está en cada una (ADR-045) | JWT |
+| `GET` | `/lists` | Favoritas y las listas propias, con su total y sus primeras portadas (ADR-045) | JWT |
+| `POST` | `/lists` | Crear una lista: `manual`, o `auto` con filtros. Máximo, 50 por cuenta | JWT |
+| `GET` | `/lists/preview` | Lo que entraría ahora en una lista con esos filtros | JWT |
+| `GET` | `/lists/genres` | Géneros que hay en la colección | JWT |
+| `GET` | `/lists/{list_id}` | Una lista y una página de sus obras; `favorites` es la de Favoritas | JWT |
+| `PUT` | `/lists/{list_id}` | Cambiar el nombre y, si es `auto`, los filtros (sustituyen a los anteriores); `favorites` responde 409 | JWT |
+| `DELETE` | `/lists/{list_id}` | Borrar una lista sin borrar sus obras; `favorites` responde 409 | JWT |
+| `PUT` | `/lists/{list_id}/entries/{entry_id}` | Añadir una entrada a Favoritas o a una lista `manual` | JWT |
+| `DELETE` | `/lists/{list_id}/entries/{entry_id}` | Quitarla; sigue en la colección | JWT |
 | `GET` | `/users/me` | Perfil del usuario | JWT o asistente |
 | `PATCH` | `/users/me` | Actualizar perfil | JWT |
 | `POST` | `/users/me/avatar` | Subir avatar | JWT |
@@ -129,8 +139,9 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `GET` | `/discover/anime-season` | Anime de la temporada | No |
 | `GET` | `/discover/manga` | Manga en tendencia o nuevo | No |
 | `GET` | `/discover/games` | Juegos esperados | No |
+| `GET` | `/discover/releases` | Estrenos de series o películas de este mes o el que viene (Trakt) | No |
 | `POST` | `/discover/youtube/analyze` | Análisis de canales de YouTube | JWT |
-| `POST` | `/import/parse` | Parsear listas externas (MAL/AniList/texto) | JWT |
+| `POST` | `/import/parse` | Leer listas externas (MyAnimeList, AniList, Kitsu, Steam o texto) | JWT |
 | `POST` | `/import/execute` | Ejecutar importación | JWT |
 | `GET` | `/integrations/simkl` | Estado de la conexión con Simkl (ADR-031) | JWT |
 | `PATCH` | `/integrations/simkl` | Activar o desactivar el envío de cambios a Simkl | JWT |
@@ -149,6 +160,10 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `POST` | `/ai/conversations/{conversation_id}/proposals/{proposal_id}/discard` | Descartar una propuesta de GlyphAI | JWT |
 | `POST` | `/ai/recommendations` | Recomendaciones de GlyphAI | JWT |
 | `POST` | `/ai/youtube` | Análisis de YouTube en GlyphAI | JWT |
+| `POST` | `/feedback` | Mensaje de «¿Echas algo en falta?», con captura si es un fallo. 10 al día por persona | JWT |
+| `GET` | `/inbox` | Mensajes pendientes | JWT de `GLYPHLOG_ADMIN_USER_ID` |
+| `GET` | `/inbox/{id}/screenshot` | Captura de un mensaje | JWT de `GLYPHLOG_ADMIN_USER_ID` |
+| `POST` | `/inbox/{id}/done` | Marca un mensaje como hecho | JWT de `GLYPHLOG_ADMIN_USER_ID` |
 | `GET` | `/health` | Health check | No |
 
 ---
@@ -179,6 +194,7 @@ Todos bajo el prefijo `/api/v1` salvo el health check. `/api/v1/devices` y `/api
 | `TRAKT_CLIENT_ID` | Client ID de la aplicación de Trakt: la única credencial del catálogo de series y películas (ADR-036). Vacío, no se buscan series ni películas; se pueden añadir a mano | `...` |
 | `TRAKT_BASE_URL`, `TRAKT_IMAGE_BASE_URL` | Overrides opcionales de la API de Trakt y del host de sus imágenes | `https://api.trakt.tv`, `https://media.trakt.tv` |
 | `YOUTUBE_API_KEY` | API key de YouTube para descubrimiento | `...` |
+| `GLYPHLOG_ADMIN_USER_ID` | Cuenta que puede abrir el buzón. Sin ella, nadie | UUID |
 | `AI_COMPLETION_PROVIDER` | Proveedor LLM: `bedrock` (por defecto) u `openai` | `openai` / `bedrock` |
 | `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL` | Proveedor compatible con OpenAI (ADR-014) | `sk-...` |
 | `BEDROCK_REGION`, `BEDROCK_MODEL_ID` | Región y modelo de Bedrock | `us-east-1` |
@@ -222,6 +238,8 @@ Son dos tipos más de `entries` (`series` y `movie`), con `external_source` a `t
 ---
 
 ## Importación de listas
+
+`import_file.rs` lee sin IA las exportaciones oficiales de MyAnimeList, Kitsu (el mismo XML) y AniList (JSON), sea cual sea la fuente elegida. Las dos últimas solo traen el id de cada obra: el título, el año y el total se piden a AniList en lotes de 50. Si AniList corta por su límite, se entrega lo resuelto y se avisa; al repetir, `ExternalSearchService::works` conserva una hora lo ya pedido. Lo que AniList no ha contestado no entra con el título del fichero: al repetir, con otro título, saldría duplicado. Cada obra lleva su `anilist_id` hasta el guardado, que lo usa para reconocer las que ya están y para poner portada y géneros sin buscar. Cinco ficheros por minuto y persona. Lo demás (texto, listas copiadas de la web, Steam) pasa por el modelo en `import_service.rs` y gasta cupo. La web solo envía la lista de la descarga de AniList, sin el correo ni la actividad. Decisión: ADR-047.
 
 `import_input.rs` conserva por dónde iba cada obra: `current_progress` se guarda sin pasar del total (en los juegos sí puede) y sin crear eventos en el historial, porque no es un avance de ese día. Una película lo saca de su estado.
 

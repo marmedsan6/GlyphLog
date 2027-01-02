@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { EntryCover } from '@/components/shared/library/entry-cover'
+import { FavoriteButton } from '@/components/shared/library/favorite-button'
 import { TypeTag } from '@/components/shared/library/type-tag'
 import { ProgressTimeline } from '@/components/shared/progress-timeline'
 import { Tabs } from '@/components/shared/tabs'
@@ -9,6 +10,7 @@ import { useMediaQuery } from '@/hooks/useMediaQuery'
 import type { EntrySaver } from '@/lib/entry-saver'
 import { getStatusLabel, getTypeLabel } from '@/utils/entry-labels'
 import type { EntryResponse } from '@/types'
+import { AddToList } from './add-to-list'
 import { CatalogNotice } from './catalog-notice'
 import { DataTab } from './data-tab'
 import { DEFAULT_TAB, getEntryTabs, type EntryTab } from './entry-tabs'
@@ -104,6 +106,9 @@ export function EntryDetailView({ entry: original, saver }: EntryDetailViewProps
             </p>
           </div>
         </div>
+        {/* Debajo del título: detrás del seguimiento quedaban fuera de la pantalla en un portátil. */}
+        <FavoriteButton entry={entry} variant="full" />
+        <AddToList entryId={entry.id} />
         {wide ? tracking : <NextStepButton entry={entry} saver={saver} onRate={onRate} />}
       </div>
 

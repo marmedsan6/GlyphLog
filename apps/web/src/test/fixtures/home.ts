@@ -53,8 +53,8 @@ export function makeHomeMe(overrides: Partial<HomeMeResponse> = {}): HomeMeRespo
   return {
     continuing: [],
     pace: { weeks: makeWeeks() },
-    library_titles: { anime: [], manga: [], game: [] },
-    library_external_ids: { anilist: { anime: [], manga: [] }, igdb: { game: [] } },
+    library_titles: { anime: [], manga: [], game: [], series: [], movie: [] },
+    library_external_ids: { anilist: { anime: [], manga: [] }, igdb: { game: [] }, trakt: { series: [], movie: [] } },
     ...overrides,
   }
 }

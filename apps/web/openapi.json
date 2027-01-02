@@ -2018,6 +2018,70 @@
         }
       }
     },
+    "/api/v1/discover/releases": {
+      "get": {
+        "tags": [
+          "discover"
+        ],
+        "operationId": "discover_releases",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ScreenType"
+            }
+          },
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Este mes o el que viene.",
+            "required": false,
+            "schema": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SeasonPeriod"
+                }
+              ],
+              "default": "current"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleasesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Servicio no disponible",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/discover/youtube/analyze": {
       "post": {
         "tags": [
@@ -2886,6 +2950,82 @@
         ]
       }
     },
+    "/api/v1/entries/{entry_id}/lists": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "entry_lists",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Las listas que llena la persona, y si la entrada está en cada una",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryLists"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Recurso no encontrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/entries/{entry_id}/progress": {
       "post": {
         "tags": [
@@ -3434,6 +3574,84 @@
         ]
       }
     },
+    "/api/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "send_feedback",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Mensaje recibido"
+          },
+          "400": {
+            "description": "Petición mal formada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Límite de mensajes alcanzado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/home/for-you": {
       "get": {
         "tags": [
@@ -3722,6 +3940,231 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiUnavailable"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "inbox",
+        "responses": {
+          "200": {
+            "description": "Mensajes sin atender, el último primero",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Inbox"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La cuenta no administra GlyphLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/{message_id}/done": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "inbox_done",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Atendido: deja de salir en el buzón"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La cuenta no administra GlyphLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Ese mensaje no existe",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/inbox/{message_id}/screenshot": {
+      "get": {
+        "tags": [
+          "feedback"
+        ],
+        "operationId": "inbox_screenshot",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "La cuenta no administra GlyphLog",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No existe o no tiene captura",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
             }
@@ -4262,6 +4705,716 @@
           },
           "503": {
             "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "list_lists",
+        "responses": {
+          "200": {
+            "description": "Favoritas y las listas propias, con sus primeras portadas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListCollection"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "create_list",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Creada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos o demasiadas listas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/genres": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "list_genres",
+        "responses": {
+          "200": {
+            "description": "Géneros que hay en la colección",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListGenres"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/preview": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "preview_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EntryType"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EntryStatus"
+            }
+          },
+          {
+            "name": "genre",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "min_rating",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 10,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lo que entraría ahora en una lista con esos filtros",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListContents"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/{list_id}": {
+      "get": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "get_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "`favorites` o el id de la lista",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Por defecto, 1",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Por defecto, 15",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "La lista y una página de sus obras",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No es una lista tuya",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "update_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "Id de la lista",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Guardada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No es una lista tuya",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Favoritas no se puede editar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Cuerpo demasiado grande",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "delete_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "Id de la lista",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Lista borrada; las obras siguen en la colección"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No es una lista tuya",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Favoritas no se puede borrar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lists/{list_id}/entries/{entry_id}": {
+      "put": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "add_to_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "`favorites` o el id de la lista",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "La entrada está en la lista"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "La lista o la entrada no son tuyas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La lista se llena sola",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "lists"
+        ],
+        "operationId": "remove_from_list",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "`favorites` o el id de la lista",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "entry_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "La entrada no está en la lista y sigue en la colección"
+          },
+          "401": {
+            "description": "Credenciales no válidas o ausentes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "La lista o la entrada no son tuyas",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "La lista se llena sola",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Datos no válidos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Error interno",
             "content": {
               "application/json": {
                 "schema": {
@@ -6345,6 +7498,7 @@
           "created_at",
           "updated_at",
           "release_status",
+          "is_favorite",
           "seasons"
         ],
         "properties": {
@@ -6377,6 +7531,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_favorite": {
+            "type": "boolean"
           },
           "progress_total": {
             "type": [
@@ -6444,6 +7601,20 @@
           }
         }
       },
+      "EntryLists": {
+        "type": "object",
+        "required": [
+          "lists"
+        ],
+        "properties": {
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListMembership"
+            }
+          }
+        }
+      },
       "EntryMultipart": {
         "allOf": [
           {
@@ -6481,6 +7652,7 @@
           "progress_total",
           "current_progress",
           "has_history",
+          "is_favorite",
           "created_at",
           "updated_at",
           "release_status",
@@ -6535,6 +7707,9 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_favorite": {
+            "type": "boolean"
           },
           "notes": {
             "type": [
@@ -6952,6 +8127,51 @@
           "anilist",
           "igdb",
           "trakt"
+        ]
+      },
+      "FeedbackForm": {
+        "type": "object",
+        "required": [
+          "kind",
+          "message"
+        ],
+        "properties": {
+          "app_version": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "contact_allowed": {
+            "type": "boolean",
+            "description": "Permiso para escribir al correo de la cuenta.",
+            "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "page": {
+            "type": "string",
+            "description": "Ruta en la que estaba. Como la versión y la captura, solo se guarda con `bug`.",
+            "maxLength": 300
+          },
+          "screenshot": {
+            "type": "string",
+            "format": "binary",
+            "description": "JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. Solo con `bug`."
+          }
+        }
+      },
+      "FeedbackKind": {
+        "type": "string",
+        "enum": [
+          "missing",
+          "bug",
+          "other"
         ]
       },
       "ForYouItem": {
@@ -7466,7 +8686,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "maxLength": 1000000,
+            "maxLength": 3000000,
             "minLength": 10
           },
           "source": {
@@ -7505,12 +8725,92 @@
           "text"
         ]
       },
+      "Inbox": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          }
+        }
+      },
+      "InboxItem": {
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "message",
+          "username",
+          "email",
+          "page",
+          "user_agent",
+          "app_version",
+          "has_screenshot",
+          "created_at"
+        ],
+        "properties": {
+          "app_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Solo si la persona dio permiso para escribirle."
+          },
+          "has_screenshot": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedbackKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "LibraryExternalIds": {
         "type": "object",
         "description": "Ids externos guardados, por origen y tipo.",
         "required": [
           "anilist",
-          "igdb"
+          "igdb",
+          "trakt"
         ],
         "properties": {
           "anilist": {
@@ -7518,6 +8818,9 @@
           },
           "igdb": {
             "$ref": "#/components/schemas/IgdbIds"
+          },
+          "trakt": {
+            "$ref": "#/components/schemas/TraktIds"
           }
         }
       },
@@ -7527,7 +8830,9 @@
         "required": [
           "anime",
           "manga",
-          "game"
+          "game",
+          "series",
+          "movie"
         ],
         "properties": {
           "anime": {
@@ -7543,6 +8848,18 @@
             }
           },
           "manga": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "movie": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
             "type": "array",
             "items": {
               "type": "string"
@@ -7564,6 +8881,250 @@
             "type": "string"
           }
         }
+      },
+      "ListCollection": {
+        "type": "object",
+        "description": "Favoritas primero y después las propias, por orden de creación.",
+        "required": [
+          "lists"
+        ],
+        "properties": {
+          "lists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListSummary"
+            }
+          }
+        }
+      },
+      "ListContents": {
+        "type": "object",
+        "description": "Cuántas obras tiene una lista y las portadas de las primeras.",
+        "required": [
+          "total",
+          "covers"
+        ],
+        "properties": {
+          "covers": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "description": "`null` si esa obra no tiene portada."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ListCreate": {
+        "type": "object",
+        "description": "Solo una lista `auto` lleva filtros. Sin ninguno, entra toda la colección.",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/ListFilters"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NewListKind"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListFilters": {
+        "type": "object",
+        "description": "Lo que tiene que cumplir una obra. Lo que va vacío no filtra.",
+        "properties": {
+          "genre": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null,
+            "maxLength": 100
+          },
+          "min_rating": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "default": null,
+            "maximum": 10,
+            "minimum": 1
+          },
+          "status": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EntryStatus"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/EntryType"
+              }
+            ],
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "ListGenres": {
+        "type": "object",
+        "required": [
+          "genres"
+        ],
+        "properties": {
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ListKind": {
+        "type": "string",
+        "enum": [
+          "favorites",
+          "manual",
+          "auto"
+        ]
+      },
+      "ListMembership": {
+        "type": "object",
+        "description": "Una lista que llena la persona, y si cierta entrada está en ella.",
+        "required": [
+          "id",
+          "name",
+          "included"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "included": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ListPage": {
+        "type": "object",
+        "required": [
+          "list",
+          "entries",
+          "page",
+          "limit",
+          "total_pages"
+        ],
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryListItem"
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "list": {
+            "$ref": "#/components/schemas/ListSummary"
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "total_pages": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ListSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ListContents"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "name",
+              "kind",
+              "filters"
+            ],
+            "properties": {
+              "filters": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ListFilters",
+                    "description": "Solo en las listas `auto`."
+                  }
+                ]
+              },
+              "id": {
+                "type": "string",
+                "description": "`favorites` o el id de la lista."
+              },
+              "kind": {
+                "$ref": "#/components/schemas/ListKind"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "ListUpdate": {
+        "type": "object",
+        "description": "La clase no se cambia: una lista no pasa de llenarse a mano a llenarse sola.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "filters": {
+            "$ref": "#/components/schemas/ListFilters",
+            "description": "Solo en las listas `auto`. Sustituyen a los que había; si no llegan, se quedan como están."
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "additionalProperties": false
       },
       "ListingItem": {
         "type": "object",
@@ -7811,6 +9372,13 @@
             "type": "boolean"
           }
         }
+      },
+      "NewListKind": {
+        "type": "string",
+        "enum": [
+          "manual",
+          "auto"
+        ]
       },
       "Nonnegative": {
         "type": "number",
@@ -8090,6 +9658,12 @@
           "confidence"
         ],
         "properties": {
+          "anilist_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "confidence": {
             "type": "number",
             "format": "double",
@@ -8166,6 +9740,13 @@
           "confidence"
         ],
         "properties": {
+          "anilist_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id de AniList, si se sabe qué obra es. Solo en anime y manga."
+          },
           "confidence": {
             "type": "number",
             "format": "double",
@@ -8901,6 +10482,36 @@
           "ongoing"
         ]
       },
+      "ReleasesResponse": {
+        "type": "object",
+        "required": [
+          "items",
+          "fetched_at",
+          "stale"
+        ],
+        "properties": {
+          "fetched_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ListingItem"
+            }
+          },
+          "stale": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ScreenType": {
+        "type": "string",
+        "enum": [
+          "series",
+          "movie"
+        ]
+      },
       "SeasonPeriod": {
         "type": "string",
         "description": "Temporada que pide `/discover/anime-season`.",
@@ -9318,6 +10929,27 @@
           }
         }
       },
+      "TraktIds": {
+        "type": "object",
+        "required": [
+          "series",
+          "movie"
+        ],
+        "properties": {
+          "movie": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "UserCreate": {
         "type": "object",
         "required": [
@@ -9353,7 +10985,9 @@
           "bio",
           "has_password",
           "has_recovery_code",
-          "google_linked"
+          "google_linked",
+          "hidden_types",
+          "is_admin"
         ],
         "properties": {
           "avatar_url": {
@@ -9378,9 +11012,20 @@
           "has_recovery_code": {
             "type": "boolean"
           },
+          "hidden_types": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryType"
+            },
+            "description": "Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "is_admin": {
+            "type": "boolean",
+            "description": "Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí."
           },
           "username": {
             "type": [
@@ -9399,6 +11044,17 @@
               "null"
             ],
             "maxLength": 500
+          },
+          "hidden_types": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/EntryType"
+            },
+            "description": "La lista entera de tipos apagados. Tiene que quedar al menos uno encendido.",
+            "maxItems": 4
           },
           "username": {
             "type": [

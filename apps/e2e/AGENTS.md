@@ -12,11 +12,17 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
 | `/collection` | Colección | Sí |
 | `/entries/new` | Crear entrada | Sí |
 | `/entries/:id` | Detalle | Sí |
+| `/lists` | Mis listas | Sí |
+| `/lists/new` | Crear lista | Sí |
+| `/lists/:id` | Una lista (`favorites` es Favoritas) | Sí |
+| `/lists/:id/edit` | Editar lista | Sí |
 | `/import` | Importar MAL | Sí |
 | `/recommendations` | Recomendaciones | Sí |
 | `/chat` | Chat IA | Sí |
 | `/glyphai/connect` | Conectar GlyphAI con tu asistente (token MCP) | Sí |
-| `/discover/youtube` | YouTube | Sí |
+| `/discover/youtube` | Lleva a `/chat` | Sí |
+| `/feedback` | ¿Echas algo en falta? | Sí |
+| `/inbox` | Buzón, solo para quien administra | Sí |
 | `/profile` | Perfil | Sí |
 | `/profile/simkl` | Conexión con Simkl | Sí |
 

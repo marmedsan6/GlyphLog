@@ -1,15 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Mic, Plus, Send, Sparkles, Youtube } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/hooks/use-toast'
+import { useInterests } from '@/hooks/useInterests'
 import { useVoiceNote } from '@/hooks/useVoiceNote'
 import { cn } from '@/lib/utils'
 import type { EntryType } from '@/types'
@@ -35,8 +28,8 @@ interface ChatInputProps {
    *  no se muestra (p. ej. en el widget flotante, donde las recomendaciones
    *  no están disponibles). */
   onGenerateRecommendations?: (type: EntryType) => void
-  /** Función de descubrimiento de YouTube desde el chat. */
-  onGenerateYoutube?: (channelUrls: string[]) => void
+  /** Abre los canales de YouTube guardados. */
+  onOpenYoutube?: () => void
   disabled?: boolean
   placeholder?: string
   className?: string
@@ -50,13 +43,11 @@ const TYPE_OPTIONS: { value: EntryType; label: string }[] = [
   { value: 'movie', label: 'Película' },
 ]
 
-const MAX_CHANNELS = 5
-
 /**
  * Input del chat: Enter envía, Shift+Enter inserta salto de línea.
  * Incluye un botón "+" que abre un desplegable con funciones:
  * - Recomendaciones (elige tipo).
- * - Descubrimiento YouTube (pega URLs de canales).
+ * - Descubrimiento YouTube (abre los canales guardados).
  * Con el input vacío, el botón de enviar es el micrófono: la nota de voz se convierte en texto
  * que se puede corregir antes de enviarlo.
  * Deshabilitado mientras GlyphAI está generando.
@@ -66,13 +57,12 @@ export function ChatInput({
   onChange,
   onSend,
   onGenerateRecommendations,
-  onGenerateYoutube,
+  onOpenYoutube,
   disabled = false,
   placeholder = 'Pregunta a GlyphAI…',
   className,
 }: ChatInputProps) {
-  const [youtubeUrls, setYoutubeUrls] = useState('')
-  const [youtubeOpen, setYoutubeOpen] = useState(false)
+  const { isOn } = useInterests()
   const [canRecord] = useState(voiceIsSupported)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const voice = useVoiceNote({
@@ -83,16 +73,6 @@ export function ChatInput({
     },
     onProblem: (title) => toast({ title, variant: 'destructive' }),
   })
-
-  // Radix Dialog (react-remove-scroll) no siempre limpia pointer-events del
-  // <body> cuando el Dialog cierra durante un render batched (p. ej. cierre
-  // del dialog + setIsGeneratingYoutube(true) en el mismo ciclo). Sin esto,
-  // la página queda "pillada" — todos los clics son interceptados por <html>.
-  useEffect(() => {
-    if (!youtubeOpen && document.body.style.pointerEvents === 'none') {
-      document.body.style.pointerEvents = ''
-    }
-  }, [youtubeOpen])
 
   // Crece con el texto hasta `max-h-32`: lo dictado se tiene que poder leer entero.
   useLayoutEffect(() => {
@@ -112,24 +92,7 @@ export function ChatInput({
     }
   }
 
-  function parseChannelUrls(): string[] {
-    return youtubeUrls
-      .split('\n')
-      .map((url) => url.trim())
-      .filter((url) => url.length > 0)
-      .slice(0, MAX_CHANNELS)
-  }
-
-  function handleYoutubeSubmit(): void {
-    if (!onGenerateYoutube) return
-    const urls = parseChannelUrls()
-    if (urls.length === 0) return
-    onGenerateYoutube(urls)
-    setYoutubeUrls('')
-    setYoutubeOpen(false)
-  }
-
-  const hasFunctions = onGenerateRecommendations || onGenerateYoutube
+  const hasFunctions = onGenerateRecommendations || onOpenYoutube
 
   if (
     voice.status === 'starting' ||
@@ -172,7 +135,7 @@ export function ChatInput({
                   Recomendaciones
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
-                  {TYPE_OPTIONS.map((option) => (
+                  {TYPE_OPTIONS.filter(({ value: type }) => isOn(type)).map((option) => (
                     <DropdownMenuItem
                       key={option.value}
                       disabled={disabled}
@@ -184,11 +147,8 @@ export function ChatInput({
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             )}
-            {onGenerateYoutube && (
-              <DropdownMenuItem
-                disabled={disabled}
-                onSelect={() => setYoutubeOpen(true)}
-              >
+            {onOpenYoutube && (
+              <DropdownMenuItem disabled={disabled} onSelect={onOpenYoutube}>
                 <Youtube />
                 Descubrimiento YouTube
               </DropdownMenuItem>
@@ -196,40 +156,6 @@ export function ChatInput({
           </DropdownMenuContent>
         </DropdownMenu>
       )}
-
-      <Dialog open={youtubeOpen} onOpenChange={setYoutubeOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Canales de YouTube</DialogTitle>
-            <DialogDescription>
-              Pega las URLs de los canales que quieres analizar.
-            </DialogDescription>
-          </DialogHeader>
-          <Textarea
-            value={youtubeUrls}
-            onChange={(event) => setYoutubeUrls(event.target.value)}
-            placeholder={`https://www.youtube.com/@TheAnimeMan\nhttps://www.youtube.com/@Gigguk`}
-            rows={4}
-            disabled={disabled}
-            className="resize-none"
-            aria-label="URLs de canales de YouTube"
-          />
-          <div className="flex items-center justify-between">
-            <span className="text-xs text-muted-foreground">
-              Hasta {MAX_CHANNELS} canales, uno por línea
-            </span>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              onClick={handleYoutubeSubmit}
-              disabled={disabled || parseChannelUrls().length === 0}
-            >
-              Analizar
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <VoiceDownloadDialog
         status={voice.status}

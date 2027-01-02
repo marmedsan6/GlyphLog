@@ -408,6 +408,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/discover/releases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["discover_releases"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/discover/youtube/analyze": {
         parameters: {
             query?: never;
@@ -496,6 +512,22 @@ export interface paths {
             cookie?: never;
         };
         get: operations["entry_details"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/entries/{entry_id}/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["entry_lists"];
         put?: never;
         post?: never;
         delete?: never;
@@ -604,6 +636,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["send_feedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/home/for-you": {
         parameters: {
             query?: never;
@@ -662,6 +710,54 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["import_parse"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/{message_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inbox_done"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/inbox/{message_id}/screenshot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["inbox_screenshot"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -743,6 +839,86 @@ export interface paths {
         put?: never;
         post: operations["simkl_preview"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_lists"];
+        put?: never;
+        post: operations["create_list"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/genres": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list_genres"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["preview_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/{list_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["get_list"];
+        put: operations["update_list"];
+        post?: never;
+        delete: operations["delete_list"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lists/{list_id}/entries/{entry_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["add_to_list"];
+        post?: never;
+        delete: operations["remove_from_list"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1189,6 +1365,7 @@ export interface components {
             genres: string[] | null;
             /** Format: uuid */
             id: string;
+            is_favorite: boolean;
             /** Format: double */
             progress_total: number | null;
             progress_unit: null | components["schemas"]["ProgressUnit"];
@@ -1207,6 +1384,9 @@ export interface components {
             updated_at: string;
             /** Format: int32 */
             year: number | null;
+        };
+        EntryLists: {
+            lists: components["schemas"]["ListMembership"][];
         };
         EntryMultipart: components["schemas"]["EntryFields"] & {
             /**
@@ -1227,6 +1407,7 @@ export interface components {
             has_history: boolean;
             /** Format: uuid */
             id: string;
+            is_favorite: boolean;
             notes: string | null;
             /** Format: double */
             progress_total: number | null;
@@ -1339,6 +1520,25 @@ export interface components {
          * @enum {string}
          */
         ExternalSource: "anilist" | "igdb" | "trakt";
+        FeedbackForm: {
+            app_version?: string;
+            /**
+             * @description Permiso para escribir al correo de la cuenta.
+             * @default false
+             */
+            contact_allowed?: boolean;
+            kind: components["schemas"]["FeedbackKind"];
+            message: string;
+            /** @description Ruta en la que estaba. Como la versión y la captura, solo se guarda con `bug`. */
+            page?: string;
+            /**
+             * Format: binary
+             * @description JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. Solo con `bug`.
+             */
+            screenshot?: string;
+        };
+        /** @enum {string} */
+        FeedbackKind: "missing" | "bug" | "other";
         ForYouItem: {
             anime: components["schemas"]["DiscoverAnimeItem"];
             reason: components["schemas"]["ForYouReason"];
@@ -1474,20 +1674,107 @@ export interface components {
         };
         /** @enum {string} */
         ImportSource: "mal" | "anilist" | "kitsu" | "steam" | "text";
+        Inbox: {
+            items: components["schemas"]["InboxItem"][];
+        };
+        InboxItem: {
+            app_version: string | null;
+            /** Format: date-time */
+            created_at: string;
+            /** @description Solo si la persona dio permiso para escribirle. */
+            email: string | null;
+            has_screenshot: boolean;
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["FeedbackKind"];
+            message: string;
+            page: string | null;
+            user_agent: string | null;
+            username: string | null;
+        };
         /** @description Ids externos guardados, por origen y tipo. */
         LibraryExternalIds: {
             anilist: components["schemas"]["AniListIds"];
             igdb: components["schemas"]["IgdbIds"];
+            trakt: components["schemas"]["TraktIds"];
         };
         /** @description Títulos de las entradas sin id externo, tal como están guardados, por tipo. */
         LibraryTitles: {
             anime: string[];
             game: string[];
             manga: string[];
+            movie: string[];
+            series: string[];
         };
         Link: {
             name: string;
             url: string;
+        };
+        /** @description Favoritas primero y después las propias, por orden de creación. */
+        ListCollection: {
+            lists: components["schemas"]["ListSummary"][];
+        };
+        /** @description Cuántas obras tiene una lista y las portadas de las primeras. */
+        ListContents: {
+            /** @description `null` si esa obra no tiene portada. */
+            covers: (string | null)[];
+            /** Format: int64 */
+            total: number;
+        };
+        /** @description Solo una lista `auto` lleva filtros. Sin ninguno, entra toda la colección. */
+        ListCreate: {
+            filters?: components["schemas"]["ListFilters"];
+            kind: components["schemas"]["NewListKind"];
+            name: string;
+        };
+        /** @description Lo que tiene que cumplir una obra. Lo que va vacío no filtra. */
+        ListFilters: {
+            /** @default null */
+            genre?: string | null;
+            /**
+             * Format: int32
+             * @default null
+             */
+            min_rating?: number | null;
+            /** @default null */
+            status?: null | components["schemas"]["EntryStatus"];
+            /** @default null */
+            type?: null | components["schemas"]["EntryType"];
+        };
+        ListGenres: {
+            genres: string[];
+        };
+        /** @enum {string} */
+        ListKind: "favorites" | "manual" | "auto";
+        /** @description Una lista que llena la persona, y si cierta entrada está en ella. */
+        ListMembership: {
+            /** Format: uuid */
+            id: string;
+            included: boolean;
+            name: string;
+        };
+        ListPage: {
+            entries: components["schemas"]["EntryListItem"][];
+            /** Format: int64 */
+            limit: number;
+            list: components["schemas"]["ListSummary"];
+            /** Format: int64 */
+            page: number;
+            /** Format: int64 */
+            total_pages: number;
+        };
+        ListSummary: components["schemas"]["ListContents"] & {
+            filters: null | components["schemas"]["ListFilters"];
+            /** @description `favorites` o el id de la lista. */
+            id: string;
+            kind: components["schemas"]["ListKind"];
+            name: string;
+        };
+        /** @description La clase no se cambia: una lista no pasa de llenarse a mano a llenarse sola. */
+        ListUpdate: {
+            /** @description Solo en las listas `auto`. Sustituyen a los que había; si no llegan, se quedan como están. */
+            filters?: components["schemas"]["ListFilters"];
+            name: string;
         };
         ListingItem: {
             cover_url: string | null;
@@ -1544,6 +1831,8 @@ export interface components {
             list: components["schemas"]["MangaList"];
             stale: boolean;
         };
+        /** @enum {string} */
+        NewListKind: "manual" | "auto";
         Nonnegative: number;
         /** @enum {string} */
         Opinion: "positive" | "mixed" | "negative";
@@ -1616,6 +1905,7 @@ export interface components {
             pairing_code: string;
         };
         ParsedEntryInput: {
+            anilist_id?: string | null;
             /** Format: double */
             confidence: number;
             current_progress?: null | components["schemas"]["DecimalInput"];
@@ -1630,6 +1920,8 @@ export interface components {
             year?: number | null;
         };
         ParsedEntryOutput: {
+            /** @description Id de AniList, si se sabe qué obra es. Solo en anime y manga. */
+            anilist_id?: string | null;
             /** Format: double */
             confidence: number;
             current_progress: string | null;
@@ -1804,6 +2096,14 @@ export interface components {
         Relation: "source" | "prequel" | "sequel" | "parent" | "side_story" | "spin_off" | "adaptation" | "alternative" | "summary" | "compilation" | "expansion" | "dlc" | "remake" | "remaster" | "series" | "similar" | "other";
         /** @enum {string} */
         ReleaseStatus: "finished" | "ongoing";
+        ReleasesResponse: {
+            /** Format: date-time */
+            fetched_at: string;
+            items: components["schemas"]["ListingItem"][];
+            stale: boolean;
+        };
+        /** @enum {string} */
+        ScreenType: "series" | "movie";
         /**
          * @description Temporada que pide `/discover/anime-season`.
          * @enum {string}
@@ -1931,6 +2231,10 @@ export interface components {
             access_token: string;
             token_type: string;
         };
+        TraktIds: {
+            movie: string[];
+            series: string[];
+        };
         UserCreate: {
             captcha_token?: string | null;
             /** Format: email */
@@ -1945,12 +2249,18 @@ export interface components {
             /** @description Las cuentas de Google no tienen contraseña ni código de recuperación. */
             has_password: boolean;
             has_recovery_code: boolean;
+            /** @description Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias. */
+            hidden_types: components["schemas"]["EntryType"][];
             /** Format: uuid */
             id: string;
+            /** @description Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí. */
+            is_admin: boolean;
             username: string | null;
         };
         UserProfileUpdate: {
             bio?: string | null;
+            /** @description La lista entera de tipos apagados. Tiene que quedar al menos uno encendido. */
+            hidden_types?: components["schemas"]["EntryType"][] | null;
             username?: string | null;
         };
         UserResponse: {
@@ -3647,6 +3957,48 @@ export interface operations {
             };
         };
     };
+    discover_releases: {
+        parameters: {
+            query: {
+                type: components["schemas"]["ScreenType"];
+                /** @description Este mes o el que viene. */
+                period?: components["schemas"]["SeasonPeriod"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleasesResponse"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Servicio no disponible */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     analyze_youtube: {
         parameters: {
             query?: never;
@@ -4280,6 +4632,64 @@ export interface operations {
             };
         };
     };
+    entry_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Las listas que llena la persona, y si la entrada está en cada una */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryLists"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Recurso no encontrado */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     update_progress: {
         parameters: {
             query?: never;
@@ -4661,6 +5071,73 @@ export interface operations {
             };
         };
     };
+    send_feedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["FeedbackForm"];
+            };
+        };
+        responses: {
+            /** @description Mensaje recibido */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Petición mal formada */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Límite de mensajes alcanzado */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     home_for_you: {
         parameters: {
             query?: never;
@@ -4907,6 +5384,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiUnavailable"];
+                };
+            };
+        };
+    };
+    inbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Mensajes sin atender, el último primero */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Inbox"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La cuenta no administra GlyphLog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    inbox_done: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Atendido: deja de salir en el buzón */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La cuenta no administra GlyphLog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Ese mensaje no existe */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    inbox_screenshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": number[];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La cuenta no administra GlyphLog */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No existe o no tiene captura */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
         };
@@ -5325,6 +5981,539 @@ export interface operations {
                 };
             };
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_lists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Favoritas y las listas propias, con sus primeras portadas */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListCollection"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListCreate"];
+            };
+        };
+        responses: {
+            /** @description Creada */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSummary"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos o demasiadas listas */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_genres: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Géneros que hay en la colección */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListGenres"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    preview_list: {
+        parameters: {
+            query?: {
+                type?: components["schemas"]["EntryType"];
+                status?: components["schemas"]["EntryStatus"];
+                genre?: string;
+                min_rating?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lo que entraría ahora en una lista con esos filtros */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListContents"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_list: {
+        parameters: {
+            query?: {
+                /** @description Por defecto, 1 */
+                page?: number;
+                /** @description Por defecto, 15 */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description `favorites` o el id de la lista */
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description La lista y una página de sus obras */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListPage"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No es una lista tuya */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    update_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id de la lista */
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListUpdate"];
+            };
+        };
+        responses: {
+            /** @description Guardada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSummary"];
+                };
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No es una lista tuya */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Favoritas no se puede editar */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Cuerpo demasiado grande */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/plain": string;
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Id de la lista */
+                list_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Lista borrada; las obras siguen en la colección */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No es una lista tuya */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Favoritas no se puede borrar */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_to_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `favorites` o el id de la lista */
+                list_id: string;
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description La entrada está en la lista */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La lista o la entrada no son tuyas */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La lista se llena sola */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_from_list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description `favorites` o el id de la lista */
+                list_id: string;
+                entry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description La entrada no está en la lista y sigue en la colección */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Credenciales no válidas o ausentes */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La lista o la entrada no son tuyas */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description La lista se llena sola */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Datos no válidos */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Error interno */
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };

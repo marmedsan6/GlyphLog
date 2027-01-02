@@ -1,43 +1,45 @@
-import { Bot } from 'lucide-react'
+import { Youtube } from 'lucide-react'
+import { useInterests } from '@/hooks/useInterests'
+import type { EntryType } from '@/types'
 
 interface WelcomeScreenProps {
   onSuggestion: (text: string) => void
+  onOpenYoutube: () => void
 }
 
-const SUGGESTIONS = [
-  '¿Qué anime me recomiendas según mi colección?',
-  '¿Qué animes salen esta temporada?',
-  '¿Qué manga debería leer a continuación?',
-  '¿Qué juego encaja con mis gustos?',
+const SUGGESTIONS: { type: EntryType; text: string }[] = [
+  { type: 'anime', text: '¿Qué animes salen esta temporada?' },
+  { type: 'game', text: '¿Qué juego encaja con mis gustos?' },
 ]
 
-/**
- * Pantalla de bienvenida de /chat cuando no hay conversación activa:
- * 3-4 sugerencias de preguntas clickeables que inician el chat.
- */
-export function WelcomeScreen({ onSuggestion }: WelcomeScreenProps) {
+const OPTION_CLASS =
+  'flex min-h-11 items-center gap-2 rounded-[4px] border border-border px-4 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
+/** Bienvenida de /chat: preguntas para empezar y el acceso a los canales de YouTube. */
+export function WelcomeScreen({ onSuggestion, onOpenYoutube }: WelcomeScreenProps) {
+  const { isOn } = useInterests()
+
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-6 p-6 text-center">
-      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-primary/10">
-        <Bot className="h-7 w-7 text-primary" />
-      </div>
+    <div className="flex min-h-full flex-col items-center justify-center gap-5 text-center">
       <div>
-        <h2 className="text-lg font-semibold">Habla con GlyphAI</h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Tu asistente personal de anime, manga, videojuegos, series y películas. Conoce tu colección
-          y responde en streaming.
-        </p>
+        <h2 className="font-display text-2xl font-extrabold">Habla con GlyphAI</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Conoce tu colección y los catálogos.</p>
       </div>
-      <div className="flex w-full max-w-md flex-col gap-2">
-        {SUGGESTIONS.map((suggestion) => (
+      <div className="flex w-full max-w-sm flex-col gap-2">
+        {SUGGESTIONS.filter(({ type }) => isOn(type)).map(({ text }) => (
           <button
-            key={suggestion}
-            onClick={() => onSuggestion(suggestion)}
-            className="rounded-lg border border-border bg-card px-4 py-2.5 text-left text-sm text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+            key={text}
+            type="button"
+            onClick={() => onSuggestion(text)}
+            className={OPTION_CLASS}
           >
-            {suggestion}
+            {text}
           </button>
         ))}
+        <button type="button" onClick={onOpenYoutube} className={OPTION_CLASS}>
+          <Youtube aria-hidden="true" className="h-4 w-4 shrink-0" />
+          Mira qué recomiendan mis canales de YouTube
+        </button>
       </div>
     </div>
   )

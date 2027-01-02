@@ -5,6 +5,8 @@ import type {
   GamesResponse,
   MangaList,
   MangaResponse,
+  ReleasesResponse,
+  ReleaseType,
   SeasonPeriod,
 } from '@/types/discover'
 
@@ -24,5 +26,15 @@ export async function getDiscoverManga(list: MangaList): Promise<MangaResponse> 
 
 export async function getDiscoverGames(window: GameWindow): Promise<GamesResponse> {
   const response = await apiClient.get<GamesResponse>('/discover/games', { params: { window } })
+  return response.data
+}
+
+export async function getReleases(
+  type: ReleaseType,
+  period: SeasonPeriod
+): Promise<ReleasesResponse> {
+  const response = await apiClient.get<ReleasesResponse>('/discover/releases', {
+    params: { type, period },
+  })
   return response.data
 }

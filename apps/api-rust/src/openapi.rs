@@ -109,6 +109,25 @@ pub(crate) struct AvatarUpload {
 }
 
 #[derive(ToSchema)]
+pub(crate) struct FeedbackForm {
+    #[schema(value_type = crate::feedback_service::FeedbackKind)]
+    kind: String,
+    #[schema(min_length = 1, max_length = 2000, pattern = r"\S")]
+    message: String,
+    /// Permiso para escribir al correo de la cuenta.
+    #[schema(required = false, default = false)]
+    contact_allowed: bool,
+    /// Ruta en la que estaba. Como la versión y la captura, solo se guarda con `bug`.
+    #[schema(required = false, max_length = 300)]
+    page: String,
+    #[schema(required = false, max_length = 40)]
+    app_version: String,
+    /// JPG, PNG o WebP de hasta 5 MiB y 4096 píxeles por lado. Solo con `bug`.
+    #[schema(required = false, format = Binary)]
+    screenshot: String,
+}
+
+#[derive(ToSchema)]
 pub(crate) struct ImportExecuteRequest {
     #[schema(max_items = 500)]
     entries: Vec<ParsedEntryInput>,
@@ -151,6 +170,7 @@ struct ParsedEntryInput {
     notes: Option<String>,
     #[schema(minimum = 0, maximum = 1)]
     confidence: f64,
+    anilist_id: Option<String>,
 }
 
 #[derive(ToSchema)]
@@ -283,6 +303,22 @@ pub(crate) struct AnimeQuery {
 pub(crate) struct MangaQuery {
     #[param(required = false, default = "trending")]
     list: crate::discover_clients::MangaList,
+}
+
+#[derive(ToSchema)]
+#[schema(rename_all = "lowercase")]
+pub(crate) enum ScreenType {
+    Series,
+    Movie,
+}
+
+#[derive(utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ReleasesQuery {
+    r#type: ScreenType,
+    /// Este mes o el que viene.
+    #[param(required = false, default = "current")]
+    period: crate::discover_service::SeasonPeriod,
 }
 
 #[derive(utoipa::IntoParams)]

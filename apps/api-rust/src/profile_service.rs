@@ -10,7 +10,9 @@ use crate::{
     account_input::{body_object, trim_python},
     auth::{self, JwtVerifier},
     avatar,
+    entry_repository::EntryType,
     error::ApiError,
+    feedback_service::Admin,
     image_upload::{self, Purpose},
     profile_repository::{self, Profile},
     rate_limit::{RateLimiter, Route},
@@ -33,6 +35,17 @@ pub(crate) struct ProfileResponse {
     has_password: bool,
     has_recovery_code: bool,
     google_linked: bool,
+    /// Tipos apagados en «¿Qué te interesa?»: no salen en Inicio ni en las sugerencias.
+    hidden_types: Vec<EntryType>,
+    /// Puede abrir el buzón. Solo sirve para enseñar el enlace: el permiso se comprueba allí.
+    is_admin: bool,
+}
+
+impl ProfileResponse {
+    pub(crate) fn seen_by(mut self, admin: Admin) -> Self {
+        self.is_admin = admin.is(self.id);
+        self
+    }
 }
 
 #[derive(utoipa::ToSchema, Serialize)]
@@ -48,6 +61,9 @@ pub(crate) struct Changes {
     username: Option<String>,
     #[schema(max_length = 500)]
     bio: Option<Option<String>>,
+    /// La lista entera de tipos apagados. Tiene que quedar al menos uno encendido.
+    #[schema(max_items = 4)]
+    hidden_types: Option<Vec<EntryType>>,
 }
 
 impl Changes {
@@ -80,10 +96,15 @@ impl Changes {
                     .map(str::to_owned)
             }))
         });
-        match (username, bio) {
-            (Ok(username), Ok(bio)) => Ok(Self { username, bio }),
-            (username, bio) => Err(ApiError::Invalid(
-                [username.err(), bio.err()]
+        let hidden_types = hidden_types(fields.get("hidden_types"));
+        match (username, bio, hidden_types) {
+            (Ok(username), Ok(bio), Ok(hidden_types)) => Ok(Self {
+                username,
+                bio,
+                hidden_types,
+            }),
+            (username, bio, hidden_types) => Err(ApiError::Invalid(
+                [username.err(), bio.err(), hidden_types.err()]
                     .into_iter()
                     .flatten()
                     .collect::<Vec<_>>()
@@ -91,6 +112,27 @@ impl Changes {
             )),
         }
     }
+}
+
+fn hidden_types(value: Option<&Value>) -> Result<Option<Vec<EntryType>>, &'static str> {
+    let items = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Array(items)) => items,
+        _ => return Err("hidden_types debe ser una lista de tipos"),
+    };
+    let mut hidden = Vec::new();
+    for item in items {
+        let kind = item.as_str().and_then(EntryType::parse).ok_or(
+            "Cada tipo de hidden_types debe ser 'anime', 'manga', 'game', 'series' o 'movie'",
+        )?;
+        if !hidden.contains(&kind) {
+            hidden.push(kind);
+        }
+    }
+    if hidden.len() == EntryType::ALL.len() {
+        return Err("Deja al menos un tipo encendido");
+    }
+    Ok(Some(hidden))
 }
 
 fn optional_string(value: Option<&Value>) -> Result<Option<&str>, &'static str> {
@@ -127,6 +169,8 @@ impl Profile {
             has_password: self.has_password,
             has_recovery_code: self.has_recovery_code,
             google_linked: self.google_linked,
+            hidden_types: self.hidden_types,
+            is_admin: false,
         }
     }
 }
@@ -169,11 +213,16 @@ pub(crate) async fn update(
     {
         return Err(USERNAME_CONFLICT);
     }
-    let result = if username.is_some() || bio != current.bio.as_deref() {
-        profile_repository::update(&mut tx, id, username, bio).await?
-    } else {
-        current
-    };
+    let hidden = changes
+        .hidden_types
+        .as_ref()
+        .unwrap_or(&current.hidden_types);
+    let result =
+        if username.is_some() || bio != current.bio.as_deref() || *hidden != current.hidden_types {
+            profile_repository::update(&mut tx, id, username, bio, hidden).await?
+        } else {
+            current
+        };
     tx.commit().await?;
     Ok(result.response())
 }

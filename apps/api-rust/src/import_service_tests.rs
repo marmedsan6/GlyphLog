@@ -16,37 +16,11 @@ use crate::{
     support_tests::{SPEND, database, fake_llm, new_user, serve},
 };
 
-fn mal(count: usize) -> String {
-    let blocks: String = (0..count)
-        .map(|n| format!("<anime><series_title>Serie {n:03}</series_title></anime>\n"))
-        .collect();
-    format!("<myanimelist><myinfo/>\n{blocks}</myanimelist>")
-}
-
 #[test]
 fn long_lists_are_split_without_losing_or_reordering_entries() {
-    for source in [Source::Mal, Source::Text] {
-        let small = mal(30);
-        assert_eq!(split_content(source, "uno\ndos\ntres"), ["uno\ndos\ntres"]);
-        if source == Source::Mal {
-            assert_eq!(split_content(source, &small).len(), 1);
-        }
-    }
-    let chunks = split_content(Source::Mal, &mal(65));
-    assert_eq!(chunks.len(), 3);
-    for chunk in &chunks {
-        assert!(chunk.starts_with("<myanimelist><myinfo/>\n"), "cabecera");
-    }
-    let titles: Vec<_> = chunks
-        .iter()
-        .flat_map(|chunk| chunk.split("<series_title>").skip(1))
-        .map(|rest| rest.split('<').next().unwrap().to_owned())
-        .collect();
-    let expected: Vec<_> = (0..65).map(|n| format!("Serie {n:03}")).collect();
-    assert_eq!(titles, expected);
-
+    assert_eq!(split_content("uno\ndos\ntres"), ["uno\ndos\ntres"]);
     let lines: Vec<_> = (0..65).map(|n| format!("Título {n:03}")).collect();
-    let chunks = split_content(Source::Text, &lines.join("\r\n\r\n"));
+    let chunks = split_content(&lines.join("\r\n\r\n"));
     assert_eq!(chunks.len(), 3);
     assert_eq!(chunks.join("\n"), lines.join("\n"));
 }
@@ -55,15 +29,9 @@ fn long_lists_are_split_without_losing_or_reordering_entries() {
 fn chunks_are_bounded_in_bytes_without_dropping_content() {
     // Una sola línea enorme, como un JSON exportado sin saltos.
     let line = "🎮 juego,".repeat(20_000);
-    let chunks = split_content(Source::Text, &line);
+    let chunks = split_content(&line);
     assert!(chunks.iter().all(|chunk| chunk.len() <= MAX_CHUNK_BYTES));
     assert_eq!(chunks.concat(), line);
-
-    let header = "x".repeat(100_000);
-    let chunks = split_content(Source::Mal, &format!("{header}{}", mal(60)));
-    assert_eq!(chunks.len(), 2);
-    assert!(chunks.iter().all(|chunk| chunk.len() <= MAX_CHUNK_BYTES));
-    assert!(chunks[1].contains("Serie 059"));
 }
 
 fn parsed(title: &str) -> Value {
@@ -101,8 +69,9 @@ async fn a_failing_chunk_or_item_does_not_lose_the_others() {
         .map(|entry| entry.title.as_str())
         .collect();
     assert_eq!(titles, ["Primero", "Segundo", "Tercero"]);
-    assert_eq!(response.warnings.len(), 1, "{:?}", response.warnings);
+    assert_eq!(response.warnings.len(), 2, "{:?}", response.warnings);
     assert!(response.warnings[0].contains("bloque 2 de 3"));
+    assert!(response.warnings[1].contains("no se han podido leer: 1."));
 }
 
 #[tokio::test]
@@ -541,24 +510,80 @@ async fn completing_an_import_does_not_overwrite_what_changed_meanwhile() {
     );
 }
 
-#[test]
-fn a_myanimelist_manga_export_is_split_by_work_and_not_by_line() {
-    let blocks: String = (0..65)
-        .map(|n| {
-            let lines = "<my_read_chapters>1</my_read_chapters>\n".repeat(20);
-            format!("<manga>\n<manga_title>Tomo {n:03}</manga_title>\n{lines}</manga>\n")
-        })
-        .collect();
-    let chunks = split_content(
-        Source::Mal,
-        &format!("<myanimelist><myinfo/>\n{blocks}</myanimelist>"),
+#[tokio::test]
+#[ignore = "Requiere GLYPHLOG_TEST_DATABASE_URL con el esquema migrado"]
+async fn a_known_work_is_recognised_by_its_id_and_completed_without_searching_it() {
+    let searches = Arc::new(Mutex::new(0));
+    let counted = searches.clone();
+    let app = Router::new().route(
+        "/",
+        post(move |Json(body): Json<Value>| {
+            let counted = counted.clone();
+            async move {
+                if body["variables"]["ids"].is_null() {
+                    *counted.lock().unwrap() += 1;
+                }
+                let work = |id: i64, year: i64| {
+                    json!({"id": id, "idMal": id, "title": {"english": "Attack on Titan"},
+                           "seasonYear": year, "episodes": 25, "genres": ["Action"],
+                           "coverImage": {"large": format!("https://img.test/{id}.jpg")}})
+                };
+                Json(json!({"data": {"Page": {"media": [work(16498, 2013), work(7, 2013)]}}}))
+            }
+        }),
     );
-    assert_eq!(chunks.len(), 3);
-    for chunk in &chunks {
-        assert!(chunk.starts_with("<myanimelist><myinfo/>\n"), "cabecera");
-        assert_eq!(
-            chunk.matches("<manga>").count(),
-            chunk.matches("</manga>").count()
-        );
-    }
+    let catalog = Arc::new(ExternalSearchService::new(CatalogSettings {
+        anilist_url: serve(app).await,
+        ..CatalogSettings::default()
+    }));
+    let db = database().await;
+    let user = new_user(&db).await;
+    // La tenía con el título japonés; otra obra distinta comparte título y año.
+    sqlx::query(
+        "INSERT INTO entries (id, user_id, title, type, status, external_source, external_id)
+         VALUES ($1, $2, 'Shingeki no Kyojin', 'anime', 'watching', 'anilist', '16498')",
+    )
+    .bind(Uuid::new_v4())
+    .bind(user)
+    .execute(&db)
+    .await
+    .unwrap();
+    let row = |id: i64| {
+        format!(
+            "<anime><series_animedb_id>{id}</series_animedb_id><series_title>A</series_title>
+             <my_status>Watching</my_status></anime>"
+        )
+    };
+    let content = format!("<myanimelist>{}{}</myanimelist>", row(16498), row(7));
+    let file = crate::import_file::read(&content).unwrap().unwrap();
+
+    let parsed = parse_file(&db, &catalog, user, file).await.unwrap();
+    assert_eq!(
+        parsed.warnings,
+        ["1 entradas ya existen en tu colección y serán omitidas"]
+    );
+    // Como lo devuelve la web.
+    let body = json!({"entries": serde_json::to_value(&parsed.entries).unwrap()});
+    let entries = execute_request(body).unwrap();
+    let (response, completion) = execute(&db, catalog, user, entries).await;
+    completion.await.unwrap();
+
+    assert_eq!((response.created, response.skipped), (1, 1));
+    let saved: (String, Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT title, cover_image, external_id FROM entries
+         WHERE user_id = $1 AND external_id = '7'",
+    )
+    .bind(user)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        saved,
+        (
+            "Attack on Titan".into(),
+            Some("https://img.test/7.jpg".into()),
+            Some("7".into())
+        )
+    );
+    assert_eq!(*searches.lock().unwrap(), 0, "no se busca por el título");
 }

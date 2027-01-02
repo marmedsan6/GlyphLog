@@ -4,7 +4,7 @@ use std::{cmp::Reverse, fmt::Write};
 
 use rust_decimal::Decimal;
 
-use crate::entry_repository::{ChatEntry, EntryStatus};
+use crate::entry_repository::{ChatEntry, EntryStatus, EntryType};
 
 /// Entradas de la colección que como mucho van en el contexto.
 pub(crate) const CONTEXT_ENTRIES: usize = 200;
@@ -27,7 +27,29 @@ const INSTRUCTIONS: &str = r#"Instrucciones:
 - ESTILO: sé conciso y natural, como un amigo experto. Usa markdown con listas (y negrita) cuando ayude a claridad, pero sin abusar.
 - Si el usuario no tiene entradas, ofrécele ayuda general (qué registrar, cómo empezar) sin inventar su colección."#;
 
-pub(crate) fn build(mut entries: Vec<ChatEntry>) -> String {
+/// Lo apagado en «¿Qué te interesa?». Sin nada apagado no añade texto.
+fn interests(hidden: &[EntryType]) -> String {
+    if hidden.is_empty() {
+        return String::new();
+    }
+    let names: Vec<_> = hidden
+        .iter()
+        .map(|kind| match kind {
+            EntryType::Anime => "anime",
+            EntryType::Manga => "manga",
+            EntryType::Game => "videojuegos",
+            EntryType::Series => "series",
+            EntryType::Movie => "películas",
+        })
+        .collect();
+    format!(
+        "\n- TIPOS APAGADOS: el usuario no quiere sugerencias de {}. No los propongas ni los recomiendes por tu cuenta, tampoco cuando pida una recomendación sin decir el tipo. Si él nombra uno de esos tipos o una obra concreta, ayúdale como siempre. Lo que ya tiene en su colección no cambia.",
+        names.join(", ")
+    )
+}
+
+pub(crate) fn build(mut entries: Vec<ChatEntry>, hidden: &[EntryType]) -> String {
+    let interests = interests(hidden);
     let now = chrono::Utc::now();
     let today = crate::season::madrid_date(now);
     let season = crate::season::AnimeSeason::current(now).season.as_str();
@@ -36,7 +58,7 @@ pub(crate) fn build(mut entries: Vec<ChatEntry>) -> String {
     );
     if entries.is_empty() {
         return format!(
-            "{identity}\n\nCOLECCIÓN DEL USUARIO:\n(El usuario aún no tiene entradas registradas.)\n\n{INSTRUCTIONS}"
+            "{identity}\n\nCOLECCIÓN DEL USUARIO:\n(El usuario aún no tiene entradas registradas.)\n\n{INSTRUCTIONS}{interests}"
         );
     }
 
@@ -64,7 +86,7 @@ pub(crate) fn build(mut entries: Vec<ChatEntry>) -> String {
         }
     }
     format!(
-        "{identity}\n\nCOLECCIÓN DEL USUARIO:\n{header}\n{}\n\n{INSTRUCTIONS}",
+        "{identity}\n\nCOLECCIÓN DEL USUARIO:\n{header}\n{}\n\n{INSTRUCTIONS}{interests}",
         lines.join("\n")
     )
 }
@@ -104,7 +126,6 @@ fn format_entry(entry: ChatEntry) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entry_repository::EntryType;
 
     fn entry(title: String, status: EntryStatus, rating: i64) -> ChatEntry {
         ChatEntry {
@@ -125,7 +146,7 @@ mod tests {
         let mut favorite = entry("Favorita".into(), EntryStatus::Completed, 7);
         favorite.notes = Some("😀".repeat(11_900));
         let lesser = entry("Sin terminar".repeat(10), EntryStatus::Watching, 10);
-        let prompt = build(vec![lesser, favorite]);
+        let prompt = build(vec![lesser, favorite], &[]);
         let context = prompt.split("\n\nInstrucciones:").next().unwrap();
         assert!(context.contains("TU COLECCIÓN (2 entradas):\nFavorita"));
         assert_eq!(context.matches('😀').count(), 11_900);
@@ -134,7 +155,7 @@ mod tests {
 
     #[test]
     fn context_describes_each_entry_without_inventing_missing_fields() {
-        assert!(build(Vec::new()).contains("(El usuario aún no tiene entradas registradas.)"));
+        assert!(build(Vec::new(), &[]).contains("(El usuario aún no tiene entradas registradas.)"));
 
         let mut full = entry("Frieren".into(), EntryStatus::Completed, 9);
         full.genres = Some(vec!["Fantasy".into(), "Drama".into()].into());
@@ -144,7 +165,7 @@ mod tests {
         full.notes = Some("Obra maestra".into());
         let mut bare = entry("Monster".into(), EntryStatus::OnHold, 0);
         bare.rating = None;
-        let prompt = build(vec![bare, full]);
+        let prompt = build(vec![bare, full], &[]);
         assert!(
             prompt.contains(
                 "TU COLECCIÓN (2 entradas):\n\
@@ -154,5 +175,16 @@ mod tests {
             ),
             "{prompt}"
         );
+    }
+
+    #[test]
+    fn hidden_types_add_one_rule_and_nothing_changes_without_them() {
+        let plain = build(Vec::new(), &[]);
+        assert!(!plain.contains("TIPOS APAGADOS"));
+        let prompt = build(Vec::new(), &[EntryType::Anime, EntryType::Game]);
+        let rule = prompt.strip_prefix(&plain).unwrap();
+        assert!(rule.starts_with(
+            "\n- TIPOS APAGADOS: el usuario no quiere sugerencias de anime, videojuegos."
+        ));
     }
 }
