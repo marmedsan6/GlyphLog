@@ -125,7 +125,28 @@ erDiagram
         TIMESTAMP created_at
     }
 
+    lists {
+        UUID id PK
+        UUID user_id FK
+        VARCHAR name
+        TEXT kind
+        entry_type filter_type "NULL"
+        entry_status filter_status "NULL"
+        VARCHAR filter_genre "NULL"
+        SMALLINT filter_min_rating "NULL"
+        TIMESTAMP created_at
+    }
+
+    list_entries {
+        UUID list_id PK
+        UUID entry_id PK
+        TIMESTAMP added_at
+    }
+
     users ||--o{ entries : "tiene"
+    users ||--o{ lists : "listas"
+    lists ||--o{ list_entries : "obras"
+    entries ||--o{ list_entries : "listas"
     entries ||--o{ progress_events : "historial"
     users ||--o{ conversations : "chats"
     conversations ||--o{ chat_messages : "mensajes"
@@ -179,6 +200,7 @@ Almacena cada ítem registrado en la colección de un usuario (anime, manga, vid
 | `season` | `VARCHAR(6)` | NULL, solo `anime`, CHECK `winter`, `spring`, `summer` o `fall` | Temporada de emisión |
 | `external_source` | `VARCHAR(10)` | NULL, CHECK `anilist`, `igdb` o `trakt`, en pareja con `external_id` | Catálogo de origen |
 | `external_id` | `VARCHAR(32)` | NULL, en pareja con `external_source` | Identificador en el catálogo |
+| `favorited_at` | `TIMESTAMPTZ` | NULL | Cuándo entró en Favoritas; NULL si no lo está (migración `0012_lists`, ADR-045) |
 | `created_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Fecha de creación |
 | `updated_at` | `TIMESTAMPTZ` | NOT NULL, default `now()` | Última modificación |
 
@@ -226,6 +248,23 @@ Conexión opcional con Simkl (ADR-031). La primera guarda el intento de permiso 
 | | `unsent` | `BOOLEAN` | NOT NULL, default `false` | Simkl no reconoció la obra o rechazó el cambio; no se repite, pero se avisa en la página de Simkl |
 
 Ninguna de las tres guarda tokens en claro: `simkl_authorizations.verifier` y `simkl_connections.tokens` solo se abren con `SIMKL_TOKEN_KEY`. Borrar la cuenta se lleva por delante las tres.
+
+### `lists` y `list_entries`
+
+Listas propias (migración `0012_lists`, ADR-045). Favoritas no tiene fila aquí: es `entries.favorited_at`.
+
+| Tabla | Columna | Tipo | Restricciones | Descripción |
+|---|---|---|---|---|
+| `lists` | `id` | `UUID` | PK | Identificador |
+| | `user_id` | `UUID` | NOT NULL, FK → `users.id` ON DELETE CASCADE | Propietario |
+| | `name` | `VARCHAR(60)` | NOT NULL, sin dejarlo en blanco | Nombre |
+| | `kind` | `TEXT` | NOT NULL, CHECK `manual` o `auto` | Quién la llena: la persona o los filtros |
+| | `filter_type`, `filter_status`, `filter_genre`, `filter_min_rating` | `entry_type`, `entry_status`, `VARCHAR(100)`, `SMALLINT` 1–10 | NULL; solo en `auto` | Filtros; NULL no filtra |
+| | `created_at` | `TIMESTAMPTZ` | NOT NULL | Fecha de creación |
+| `list_entries` | `list_id`, `entry_id` | `UUID` | PK conjunta, FK ON DELETE CASCADE a `lists` y `entries` | Obra de una lista `manual` |
+| | `added_at` | `TIMESTAMPTZ` | NOT NULL | Cuándo se añadió |
+
+Las obras de una lista `auto` no se guardan: se calculan al consultarla.
 
 ### `progress_events`
 
@@ -370,6 +409,9 @@ Control del gasto de GlyphAI (ADR-025).
 | `entries` | `ix_entries_user_rating` | `user_id`, `rating` | PARTIAL INDEX | Orden por nota (`rating IS NOT NULL`) |
 | `entries` | `ix_entries_user_id` | `user_id` | INDEX | Acceso por usuario |
 | `entries` | `ix_entries_external_ref` | `external_source`, `external_id` | PARTIAL INDEX | Propagar el total del catálogo a las entradas de la obra (`external_id IS NOT NULL`, ADR-030) |
+| `entries` | `entries_user_favorites` | `user_id`, `favorited_at` | PARTIAL INDEX | Favoritas de una persona (`favorited_at IS NOT NULL`, ADR-045) |
+| `lists` | `lists_user` | `user_id`, `created_at` | INDEX | Listas de una persona |
+| `list_entries` | `list_entries_entry` | `entry_id` | INDEX | Listas de una entrada, y su borrado en cascada |
 | `simkl_synced_entries` | `ix_simkl_synced_user` | `user_id` | INDEX | Recorrer lo enviado de una conexión (ADR-031) |
 | `progress_events` | `ix_progress_events_entry_id_recorded_at` | `entry_id`, `recorded_at` | COMPOSITE INDEX | Historial ordenado |
 | `device_tokens` | `device_tokens_token_hash_key` | `token_hash` | UNIQUE | Un token por dispositivo |
@@ -415,4 +457,5 @@ Una base creada con Alembic se adopta si está en la revisión `f8c4e6a1b3d5`: s
 - La reversión de un despliegue es, si el esquema cambió, `--migrate-revert` con la imagen nueva y después la imagen anterior de Rust.
 - La 0007 (`series_and_movies`) solo añade valores a `entry_type` y `progress_unit`, así que la API anterior sigue leyendo mientras se despliega. Con series o películas guardadas no se puede deshacer: la bajada de la 0008 falla si alguna está vinculada a Trakt, y la de la 0007 se niega siempre, porque la versión anterior no sabría leerlas (ADR-036).
 - La 0010 (`simkl_screen`) apunta como ya enviadas las series y películas de quien tenía activado el envío, igual que al activarlo, para que actualizar no suba la biblioteca entera. Su bajada borra esas filas y olvida `activities.lists`, así que la siguiente vista previa vuelve a pedir las listas enteras.
+- La 0012 (`lists`) solo añade una columna y dos tablas, así que la API anterior sigue funcionando. Su bajada borra las favoritas y las listas, no las obras.
 - `apps/api-rust/tests/migrations.rs` crea bases desechables y comprueba la subida desde cero, la adopción de Alembic, el rechazo de un catálogo divergente y la negativa a deshacer la foto inicial.

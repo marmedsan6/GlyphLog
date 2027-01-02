@@ -36,7 +36,7 @@ export function PrivacyPage() {
           </li>
           <li>
             <strong>Biblioteca:</strong> las obras que registras, con su estado, nota, progreso,
-            apuntes y portada, y el historial de avances.
+            apuntes y portada, el historial de avances, tus favoritas y tus listas.
           </li>
           <li>
             <strong>GlyphAI:</strong> tus conversaciones, qué función usas y cuándo, y el gasto de

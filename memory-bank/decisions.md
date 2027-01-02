@@ -43,6 +43,7 @@
 | [ADR-035](#adr-035) | Abrir la biblioteca sin conexión | Aceptada | diciembre 2026 |
 | [ADR-043](#adr-043) | Donaciones: enlaces a Ko-fi y GitHub Sponsors, sin cobros propios | Aceptada | enero 2027 |
 | [ADR-044](#adr-044) | Mensajes y capturas en PostgreSQL, y un buzón para una sola cuenta | Aceptada | enero 2027 |
+| [ADR-045](#adr-045) | Favoritas como fecha en la entrada y listas con filtros sin copias | Aceptada | enero 2027 |
 | [ADR-047](#adr-047) | Las exportaciones oficiales se leen con código, no con IA | Aceptada | enero 2027 |
 
 ---
@@ -2058,6 +2059,45 @@ mandó. Cambiar de administrador obliga a reiniciar la API.
 sola cuenta sobra) y abrir una incidencia en GitHub (el repositorio es público).
 
 Las denuncias del hito 1.2.4 pueden llegar al mismo buzón: cada mensaje lleva su `kind`.
+
+## ADR-045
+
+### Favoritas como fecha en la entrada y listas con filtros sin copias
+
+**Fecha:** 2027-01-01 · **Estado:** aceptada
+
+**Problema.** Favoritas la tienen todas las cuentas, las que ya existen y las nuevas, y no se puede borrar
+ni renombrar. Además hay que pintar su corazón en cada portada de una colección de hasta 5.000 obras. Las
+listas propias son de dos clases, y la que se llena con filtros tiene que cambiar sola.
+
+**Decisión.**
+
+- **Favoritas es `entries.favorited_at`**, no una fila de `lists`. Ninguna cuenta necesita que se la creen y
+  no hay nada que borrar. El corazón llega con la propia entrada (`is_favorite`), sin una consulta por obra.
+  Marcarlo no toca `updated_at`: no es actividad y no debe reordenar la biblioteca ni invalidar una edición.
+- **Las listas `auto` guardan solo los filtros.** Qué obras entran se calcula al consultarlas, así que no hay
+  copias que se queden viejas.
+- **Para la API y la web, las tres son listas.** Favoritas tiene el id fijo `favorites`, y el corazón es
+  añadir o quitar una entrada de ella. Una sola consulta (`MEMBERS`, en `list_repository.rs`) dice qué obras
+  tiene cualquier lista; de ahí salen el total, las portadas, las páginas y la descarga de la cuenta. Para
+  leer las favoritas de una persona basta con `List::favorites(user_id)`.
+- **La pertenencia se comprueba en el servidor** en la misma transacción que escribe. La lista o la entrada
+  de otra cuenta responden 404, igual que si no existieran.
+- **Al editar cambian el nombre y los filtros, no la clase.** Pasar de una lista hecha a mano a una con
+  filtros obligaría a tirar sus obras, y al revés, a copiar las que entraban ese día. Crear y editar
+  comparten validaciones en el servidor y formulario en la web.
+- **En la web, el cambio pendiente se pinta encima** de los datos del servidor, como ya hace el guardado del
+  seguimiento: si falla, basta con olvidarlo.
+
+Límites: 50 listas por cuenta y 60 caracteres de nombre. Las rutas son solo para la sesión web.
+
+**Contrapartida.** «Mis listas» recorre la colección una vez por cada lista con filtros. En local, con 5.000
+obras y 50 listas filtradas por género, responde en medio segundo; por eso hay un tope de listas.
+
+**Alternativas.** Una fila de Favoritas por cuenta (obliga a crearla en cada alta y en las cuentas antiguas,
+y a impedir que se borre), una tabla aparte de favoritas (añade un cruce a cada listado sin ganar nada) y
+guardar las obras de las listas con filtros (hay que recalcularlas en cada cambio de nota, estado o
+catálogo, y se desincronizan).
 
 ## ADR-047
 

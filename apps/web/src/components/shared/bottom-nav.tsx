@@ -11,7 +11,7 @@ import { cn } from '@/lib/utils'
 // el área segura del iPhone con `env(safe-area-inset-bottom)`.
 const ITEMS = [
   { to: '/', label: 'Inicio', icon: House, end: true },
-  { to: '/collection', label: 'Biblioteca', icon: Library, end: false },
+  { to: '/collection', label: 'Colección', icon: Library, end: false },
   { to: '/entries/new', label: 'Añadir', icon: Plus, end: false },
   { to: '/chat', label: 'GlyphAI', icon: Bot, end: false },
   { to: '/profile', label: 'Perfil', icon: User, end: false },

@@ -38,6 +38,7 @@ function makeEntry(overrides: Partial<EntryResponse> = {}): EntryResponse {
     current_progress: 17,
     release_status: 'ongoing',
     has_history: false,
+    is_favorite: false,
     created_at: '2024-01-01T00:00:00Z',
     updated_at: '2024-01-02T00:00:00Z',
     ...overrides,

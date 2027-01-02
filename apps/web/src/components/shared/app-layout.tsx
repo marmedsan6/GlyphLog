@@ -6,6 +6,7 @@ import {
   House,
   Inbox,
   Library,
+  List,
   LogOut,
   Menu,
   MessageSquare,
@@ -40,6 +41,7 @@ import { originState } from '@/utils/feedback'
 const NAV_ITEMS = [
   { to: '/', label: 'Inicio', icon: House },
   { to: '/collection', label: 'Colección', icon: Library },
+  { to: '/lists', label: 'Mis listas', icon: List },
   { to: '/chat', label: 'GlyphAI', icon: Bot },
 ]
 

@@ -12,6 +12,10 @@ GlyphLog E2E testing suite. Playwright + Page Object Model sobre el monorepo Tur
 | `/collection` | Colección | Sí |
 | `/entries/new` | Crear entrada | Sí |
 | `/entries/:id` | Detalle | Sí |
+| `/lists` | Mis listas | Sí |
+| `/lists/new` | Crear lista | Sí |
+| `/lists/:id` | Una lista (`favorites` es Favoritas) | Sí |
+| `/lists/:id/edit` | Editar lista | Sí |
 | `/import` | Importar MAL | Sí |
 | `/recommendations` | Recomendaciones | Sí |
 | `/chat` | Chat IA | Sí |

@@ -5,6 +5,7 @@ import { cn } from '@/lib/utils'
 import { formatShortProgress, getNextStep, isUpToDate } from '@/utils/tracking'
 import type { EntryListItem } from '@/types'
 import { EntryCover } from './entry-cover'
+import { FavoriteButton } from './favorite-button'
 import { ProgressBar } from './progress-bar'
 import { Selectable } from './selectable'
 import { TypeTag } from './type-tag'
@@ -76,14 +77,17 @@ export function ContinueCard({ entry, selecting, selected, onToggle, onStep }: C
       <Details
         entry={entry}
         title={
-          <h3>
-            <Link
-              to={`/entries/${entry.id}`}
-              className="flex min-h-11 items-center rounded-[2px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <span className={TITLE_CLASS}>{entry.title}</span>
-            </Link>
-          </h3>
+          <div className="flex items-center justify-between gap-1">
+            <h3 className="min-w-0">
+              <Link
+                to={`/entries/${entry.id}`}
+                className="flex min-h-11 items-center rounded-[2px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <span className={TITLE_CLASS}>{entry.title}</span>
+              </Link>
+            </h3>
+            <FavoriteButton entry={entry} variant="inline" />
+          </div>
         }
       />
       <Button

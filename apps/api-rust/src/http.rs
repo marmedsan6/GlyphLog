@@ -64,6 +64,11 @@ use crate::{
     glyphai_service, home_service, import_file,
     import_input::{ParseRequest, execute_request, python_trim},
     import_service::{self, ExecuteResponse, ParseResponse},
+    list_repository::{ListContents, ListFilters},
+    list_service::{
+        self, EntryLists, ListCollection, ListCreate, ListGenres, ListPage, ListRef, ListSummary,
+        ListUpdate,
+    },
     listing_service::{self, ListingPage, ListingQuery},
     llm::{JsonLlm, LlmError},
     openapi,
@@ -246,6 +251,12 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(update_progress))
         .routes(routes!(reset_progress))
         .routes(routes!(get_history))
+        .routes(routes!(list_lists, create_list))
+        .routes(routes!(preview_list))
+        .routes(routes!(list_genres))
+        .routes(routes!(get_list, update_list, delete_list))
+        .routes(routes!(add_to_list, remove_from_list))
+        .routes(routes!(entry_lists))
         .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::max(MAX_PROFILE_BODY)))
         .routes(routes!(delete_account))
         .routes(routes!(export_account))
@@ -1451,6 +1462,284 @@ async fn get_history(
     )
     .await
     .map(Json)
+}
+
+// ── Favoritas y «Mis listas» (ADR-045) ───────────────────────────────────────
+//
+// `{list_id}` es `favorites` o el id de una lista propia: el corazón de una portada es meter y
+// sacar esa entrada de `favorites`.
+
+#[utoipa::path(
+    get, path = "/api/v1/lists", tag = "lists",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Favoritas y las listas propias, con sus primeras portadas", body = ListCollection),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn list_lists(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ListCollection>, ApiError> {
+    list_service::all(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/lists", tag = "lists",
+    security(("bearer" = [])),
+    request_body = ListCreate,
+    responses(
+        (status = 201, description = "Creada", body = ListSummary),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos o demasiadas listas", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn create_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Admitted<Bytes>,
+) -> Result<(StatusCode, Json<ListSummary>), ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
+    let token = bearer_token(&headers)?;
+    let request = parse_json(&headers, &body).and_then(ListCreate::parse);
+    let list = list_service::create(&state.pool, &state.jwt, token, request).await?;
+    Ok((StatusCode::CREATED, Json(list)))
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/lists/preview", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("type" = Option<EntryType>, Query, nullable = false),
+        ("status" = Option<crate::entry_repository::EntryStatus>, Query, nullable = false),
+        ("genre" = Option<String>, Query, nullable = false, max_length = 100),
+        ("min_rating" = Option<i16>, Query, nullable = false, minimum = 1, maximum = 10),
+    ),
+    responses(
+        (status = 200, description = "Lo que entraría ahora en una lista con esos filtros", body = ListContents),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn preview_list(
+    State(state): State<AppState>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<Json<ListContents>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let filters = serde_urlencoded::from_str::<ListFilters>(uri.query().unwrap_or_default())
+        .map_err(|_| ApiError::Invalid("Los filtros no son válidos".into()))
+        .and_then(list_service::check_filters);
+    list_service::preview(&state.pool, &state.jwt, token, filters)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/lists/genres", tag = "lists",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Géneros que hay en la colección", body = ListGenres),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn list_genres(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<ListGenres>, ApiError> {
+    list_service::genres(&state.pool, &state.jwt, bearer_token(&headers)?)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/lists/{list_id}", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = String, Path, description = "`favorites` o el id de la lista"),
+        ("page" = Option<i64>, Query, nullable = false, minimum = 1, description = "Por defecto, 1"),
+        ("limit" = Option<i64>, Query, nullable = false, minimum = 1, maximum = 100, description = "Por defecto, 15"),
+    ),
+    responses(
+        (status = 200, description = "La lista y una página de sus obras", body = ListPage),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "No es una lista tuya", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn get_list(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Result<Json<ListPage>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let request = ListRef::parse(&id).and_then(|list| {
+        let params = query_params(uri.query())?;
+        let page = query_integer(&params, "page", 1).map_err(ApiError::Invalid)?;
+        let limit = query_integer(&params, "limit", 15).map_err(ApiError::Invalid)?;
+        Ok((list, page, limit))
+    });
+    list_service::page(&state.pool, &state.jwt, token, request)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/lists/{list_id}", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = String, Path, description = "Id de la lista")
+    ),
+    request_body = ListUpdate,
+    responses(
+        (status = 200, description = "Guardada", body = ListSummary),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "No es una lista tuya", body = ErrorBody),
+        (status = 409, description = "Favoritas no se puede editar", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn update_list(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+    body: Admitted<Bytes>,
+) -> Result<Json<ListSummary>, ApiError> {
+    let Admitted {
+        body,
+        permit: _permit,
+    } = body;
+    let token = bearer_token(&headers)?;
+    let request = parse_json(&headers, &body).and_then(ListUpdate::parse);
+    list_service::update(&state.pool, &state.jwt, token, ListRef::parse(&id), request)
+        .await
+        .map(Json)
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/lists/{list_id}", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = String, Path, description = "Id de la lista")
+    ),
+    responses(
+        (status = 204, description = "Lista borrada; las obras siguen en la colección"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "No es una lista tuya", body = ErrorBody),
+        (status = 409, description = "Favoritas no se puede borrar", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn delete_list(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(&headers)?;
+    list_service::delete(&state.pool, &state.jwt, token, ListRef::parse(&id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/lists/{list_id}/entries/{entry_id}", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = String, Path, description = "`favorites` o el id de la lista"),
+        ("entry_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 204, description = "La entrada está en la lista"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "La lista o la entrada no son tuyas", body = ErrorBody),
+        (status = 409, description = "La lista se llena sola", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn add_to_list(
+    State(state): State<AppState>,
+    Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    set_list_member(&state, &headers, ids, true).await
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/lists/{list_id}/entries/{entry_id}", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = String, Path, description = "`favorites` o el id de la lista"),
+        ("entry_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 204, description = "La entrada no está en la lista y sigue en la colección"),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "La lista o la entrada no son tuyas", body = ErrorBody),
+        (status = 409, description = "La lista se llena sola", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn remove_from_list(
+    State(state): State<AppState>,
+    Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<StatusCode, ApiError> {
+    set_list_member(&state, &headers, ids, false).await
+}
+
+async fn set_list_member(
+    state: &AppState,
+    headers: &HeaderMap,
+    (list, entry): (String, String),
+    included: bool,
+) -> Result<StatusCode, ApiError> {
+    let token = bearer_token(headers)?;
+    let request = ListRef::parse(&list)
+        .and_then(|list| Ok((list, parse_id(&entry).map_err(ApiError::Invalid)?)));
+    list_service::set_member(&state.pool, &state.jwt, token, request, included).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/entries/{entry_id}/lists", tag = "lists",
+    security(("bearer" = [])),
+    params(
+        ("entry_id" = Uuid, Path)
+    ),
+    responses(
+        (status = 200, description = "Las listas que llena la persona, y si la entrada está en cada una", body = EntryLists),
+        (status = 401, description = "Credenciales no válidas o ausentes", body = ErrorBody),
+        (status = 404, description = "Recurso no encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn entry_lists(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    headers: HeaderMap,
+) -> Result<Json<EntryLists>, ApiError> {
+    let token = bearer_token(&headers)?;
+    let entry = parse_id(&id).map_err(ApiError::Invalid);
+    list_service::of_entry(&state.pool, &state.jwt, token, entry)
+        .await
+        .map(Json)
 }
 
 #[utoipa::path(

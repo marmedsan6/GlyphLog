@@ -79,6 +79,7 @@ pub(crate) fn export_entries<'a>(db: &'a mut PgConnection, ids: &'a [Uuid]) -> R
                     'progress_unit', e.progress_unit, 'progress_total', e.progress_total,
                     'current_progress', e.current_progress, 'release_status', e.release_status,
                     'external_source', e.external_source, 'external_id', e.external_id,
+                    'favorited_at', e.favorited_at,
                     'created_at', e.created_at, 'updated_at', e.updated_at)::text AS data
             FROM entries e WHERE e.id = ANY($1)
             UNION ALL

@@ -5,13 +5,19 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { CollectionPage } from './collection.page'
 import { Toaster } from '@/components/ui/toaster'
 import * as entryService from '@/services/entry.service'
+import * as listService from '@/services/list.service'
 import { getProfile } from '@/services/profile.service'
 import { getUserStats } from '@/services/stats.service'
 import { createTestQueryClient } from '@/test/create-test-query-client'
 import { makeProfile } from '@/test/fixtures/profile'
+import { COLLAPSED_SECTIONS_KEY } from '@/utils/collapsed-sections'
 import type { EntryListItem, EntryResponse, EntryStatus } from '@/types'
 
 vi.mock('@/services/entry.service')
+vi.mock('@/services/list.service', async (original) => ({
+  ...(await original<typeof listService>()),
+  setListMember: vi.fn(),
+}))
 vi.mock('@/services/profile.service')
 vi.mock('@/services/stats.service')
 vi.mock('@/lib/env', () => ({
@@ -36,6 +42,7 @@ function makeEntry(id: string, title: string, status: EntryStatus = 'watching'):
     current_progress: 10,
     release_status: 'finished',
     has_history: false,
+    is_favorite: false,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   } as EntryListItem
@@ -147,6 +154,46 @@ describe('CollectionPage', () => {
       current_progress: 10,
       status: 'watching',
     })
+  })
+
+  it('cambia el corazón de una obra recién completada que sigue en su sitio, y lo quita', async () => {
+    library = [{ ...makeEntry('a', 'Frieren'), current_progress: 28 }]
+    mockUpdateEntry.mockImplementation(async (_id, body) => {
+      const saved = {
+        ...library[0],
+        status: body.status ?? 'watching',
+        updated_at: '2026-01-02T00:00:00Z',
+      }
+      library = [saved]
+      return saved as EntryResponse
+    })
+    vi.mocked(listService.setListMember).mockImplementation(async (_list, id, included) => {
+      library = library.map((e) => (e.id === id ? { ...e, is_favorite: included } : e))
+    })
+    // Plegada: la obra no está en ninguna otra lista de la página.
+    window.localStorage.setItem(COLLAPSED_SECTIONS_KEY, JSON.stringify(['completed']))
+    renderPage()
+    const region = () => within(screen.getByRole('region', { name: 'Sigue por aquí' }))
+    await screen.findByRole('region', { name: 'Sigue por aquí' })
+    fireEvent.click(region().getByRole('button', { name: /^Marcar como completad.: Frieren$/ }))
+    await screen.findByRole('button', { name: /^Completado\s*1$/ })
+
+    fireEvent.click(region().getByRole('button', { name: 'Añadir a favoritas: Frieren' }))
+    await screen.findByText('En favoritas')
+    await waitFor(() =>
+      expect(region().getByRole('button', { name: /favoritas: Frieren$/ })).toHaveAccessibleName(
+        'Quitar de favoritas: Frieren'
+      )
+    )
+
+    fireEvent.click(region().getByRole('button', { name: 'Quitar de favoritas: Frieren' }))
+    await screen.findByText('Fuera de favoritas')
+    expect(listService.setListMember).toHaveBeenLastCalledWith('favorites', 'a', false)
+    await waitFor(() =>
+      expect(region().getByRole('button', { name: /favoritas: Frieren$/ })).toHaveAccessibleName(
+        'Añadir a favoritas: Frieren'
+      )
+    )
   })
 
   it('no pide las secciones plegadas y recuerda el plegado', async () => {

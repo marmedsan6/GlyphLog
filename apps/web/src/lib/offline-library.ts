@@ -58,6 +58,22 @@ async function saveLibrary(): Promise<void> {
   }
 }
 
+let ignoringChanges = false
+
+/**
+ * Cambia la caché sin volver a descargar la copia. Es para lo que la copia no enseña, como el
+ * corazón: pedir la biblioteca entera por cada uno serían decenas de peticiones. La caché avisa
+ * de sus cambios en el acto, así que basta con no escuchar mientras dura `change`.
+ */
+export function withoutOfflineRefresh(change: () => void): void {
+  ignoringChanges = true
+  try {
+    change()
+  } finally {
+    ignoringChanges = false
+  }
+}
+
 /** Mantiene la copia al día. Devuelve cómo parar y una forma de pedirla ya. */
 export function keepOfflineLibrary(client: QueryClient): { refresh: () => void; stop: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -71,7 +87,12 @@ export function keepOfflineLibrary(client: QueryClient): { refresh: () => void; 
   }
 
   const unsubscribe = client.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated' || !LIBRARY_QUERIES.has(event.query.queryKey[0])) return
+    if (
+      ignoringChanges ||
+      event.type !== 'updated' ||
+      !LIBRARY_QUERIES.has(event.query.queryKey[0])
+    )
+      return
     if (event.action.type === 'success' || event.action.type === 'invalidate') refresh()
   })
 
