@@ -254,3 +254,46 @@ pub(crate) fn export_reports(db: &mut PgConnection, user: Uuid) -> Rows<'_, Stri
     .bind(user)
     .fetch(db)
 }
+
+pub(crate) fn export_forum_posts(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('id', id, 'section', section, 'title', title, 'text', text,
+         'work_type', work_type, 'work_source', work_source, 'work_external_id', work_external_id,
+         'work_title', work_title, 'work_cover', work_cover, 'created_at', created_at,
+         'edited_at', edited_at)::text
+         FROM forum_posts WHERE user_id = $1 ORDER BY created_at, id",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+pub(crate) fn export_forum_replies(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('id', id, 'post_id', post_id, 'text', text,
+         'created_at', created_at, 'edited_at', edited_at)::text
+         FROM forum_replies WHERE user_id = $1 ORDER BY created_at, id",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+pub(crate) fn export_forum_votes(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('post_id', post_id, 'created_at', created_at)::text
+         FROM forum_votes WHERE user_id = $1 ORDER BY created_at, post_id",
+    )
+    .bind(user)
+    .fetch(db)
+}
+
+/// Las enviadas, sin el texto ajeno que se copió como prueba de la denuncia.
+pub(crate) fn export_forum_reports(db: &mut PgConnection, user: Uuid) -> Rows<'_, String> {
+    sqlx::query_scalar(
+        "SELECT json_build_object('target_id', target_id, 'kind', kind, 'post_id', post_id,
+         'post_title', post_title, 'reason', reason, 'created_at', created_at,
+         'resolved_at', resolved_at)::text
+         FROM forum_reports WHERE reporter_id = $1 ORDER BY created_at, id",
+    )
+    .bind(user)
+    .fetch(db)
+}

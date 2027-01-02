@@ -101,6 +101,11 @@ struct AppState {
     /// Por usuario y tipo: decodificar y guardar imágenes cuesta memoria y disco.
     upload_limit: Arc<rate_limit::RateLimiter>,
     community_limit: Arc<rate_limit::RateLimiter>,
+    /// El foro se limita por operación: publicar, responder, editar y votar no se estorban.
+    forum_post_limit: Arc<rate_limit::RateLimiter>,
+    forum_reply_limit: Arc<rate_limit::RateLimiter>,
+    forum_edit_limit: Arc<rate_limit::RateLimiter>,
+    forum_vote_limit: Arc<rate_limit::RateLimiter>,
     pool: PgPool,
     jwt: JwtVerifier,
     account: Arc<AccountService>,
@@ -173,6 +178,10 @@ fn router_with_discover(
             import_limit: Arc::new(rate_limit::RateLimiter::new("10/minute", "10/minute")),
             upload_limit: Arc::new(rate_limit::RateLimiter::new("20/minute", "20/minute")),
             community_limit: Arc::new(rate_limit::RateLimiter::new("20/hour", "20/hour")),
+            forum_post_limit: Arc::new(rate_limit::RateLimiter::new("5/hour", "5/hour")),
+            forum_reply_limit: Arc::new(rate_limit::RateLimiter::new("20/hour", "20/hour")),
+            forum_edit_limit: Arc::new(rate_limit::RateLimiter::new("20/hour", "20/hour")),
+            forum_vote_limit: Arc::new(rate_limit::RateLimiter::new("120/hour", "120/hour")),
             pool,
             jwt,
             account: Arc::new(account),
@@ -277,6 +286,15 @@ fn api_routes() -> OpenApiRouter<AppState> {
         .routes(routes!(public_profile))
         .routes(routes!(resolve_report))
         .routes(routes!(unsuspend_user))
+        .routes(routes!(forum_overview))
+        .routes(routes!(forum_posts, write_forum_post))
+        .routes(routes!(get_forum_post, edit_forum_post, delete_forum_post))
+        .routes(routes!(vote_forum_post, unvote_forum_post))
+        .routes(routes!(report_forum_post))
+        .routes(routes!(forum_replies, write_forum_reply))
+        .routes(routes!(edit_forum_reply, delete_forum_reply))
+        .routes(routes!(report_forum_reply))
+        .routes(routes!(resolve_forum_report))
         .routes(routes!(get_profile, update_profile).layer(DefaultBodyLimit::max(MAX_PROFILE_BODY)))
         .routes(routes!(delete_account))
         .routes(routes!(export_account))
@@ -2019,6 +2037,470 @@ async fn unsuspend_user(
     let id = parse_id(&id).map_err(ApiError::Invalid)?;
 
     moderation_service::unsuspend(&state.pool, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// ── Foro (hito 1.2.5) ───────────────────────────────────────────────────────
+//
+// Todo pide sesión web: un token de dispositivo no vale. Leer basta con tener cuenta; publicar,
+// responder, votar y editar piden además correo confirmado, nombre y no estar suspendido.
+
+use crate::{
+    forum::{
+        ForumOverview, ForumPage, ForumPost, ForumPostWrite, ForumQuery, ForumReply,
+        ForumReplyPage, ForumReplyWrite, ForumReportResolution,
+    },
+    forum_service,
+};
+
+#[utoipa::path(
+    get, path = "/api/v1/forum/overview", tag = "forum",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "OK", body = ForumOverview),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn forum_overview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let result = forum_service::overview(&state.pool, user).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(result)).into_response())
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/forum/posts", tag = "forum",
+    security(("bearer" = [])),
+    params(
+        ("section" = Option<String>, Query, nullable = false, description = "questions, recommendations, anime_manga, games, series_movies o glyphlog"),
+        ("mine" = Option<bool>, Query, nullable = false, description = "Solo las propias. Por defecto, false"),
+        ("sort" = Option<String>, Query, nullable = false, description = "popular (por defecto) o recent"),
+        ("page" = Option<i64>, Query, nullable = false, minimum = 1, description = "Por defecto, 1"),
+        ("limit" = Option<i64>, Query, nullable = false, minimum = 1, maximum = 50, description = "Por defecto, 20"),
+    ),
+    responses(
+        (status = 200, description = "OK", body = ForumPage),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn forum_posts(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let query = ForumQuery::parse(&query_params(uri.query())?)?;
+
+    let result = forum_service::page(&state.pool, user, query).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(result)).into_response())
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/forum/posts", tag = "forum",
+    security(("bearer" = [])),
+    request_body = ForumPostWrite,
+    responses(
+        (status = 201, description = "Publicada", body = ForumPost),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 5 publicaciones por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn write_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Admitted<Bytes>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .forum_post_limit
+        .check_user(rate_limit::Route::ForumPost, user)?;
+
+    let input: ForumPostWrite = community_input(&headers, &body.body)?;
+    let result = forum_service::publish(&state.pool, user, input).await?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, PRIVATE)],
+        Json(result),
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/forum/posts/{post_id}", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    responses(
+        (status = 200, description = "OK", body = ForumPost),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn get_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let result = forum_service::post(&state.pool, user, id).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(result)).into_response())
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/forum/posts/{post_id}", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    request_body = ForumPostWrite,
+    responses(
+        (status = 200, description = "OK", body = ForumPost),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 ediciones por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn edit_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .forum_edit_limit
+        .check_user(rate_limit::Route::ForumEdit, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: ForumPostWrite = community_input(&headers, &body.body)?;
+    let result = forum_service::edit(&state.pool, user, id, input).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(result)).into_response())
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/forum/posts/{post_id}", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Borrada, con sus respuestas y sus votos"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn delete_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    forum_service::delete(&state.pool, user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/forum/posts/{post_id}/vote", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Votada, o ya lo estaba"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 120 votos por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn vote_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    set_forum_vote(&state, &headers, id, true).await
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/forum/posts/{post_id}/vote", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Sin voto, o no lo tenía"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 120 votos por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn unvote_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    set_forum_vote(&state, &headers, id, false).await
+}
+
+async fn set_forum_vote(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: String,
+    add: bool,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(state, headers).await?;
+    state
+        .forum_vote_limit
+        .check_user(rate_limit::Route::ForumVote, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    forum_service::vote(&state.pool, user, id, add).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/forum/posts/{post_id}/report", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    request_body = CommentReport,
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 denuncias por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn report_forum_post(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .community_limit
+        .check_user(rate_limit::Route::Report, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: CommentReport = community_input(&headers, &body.body)?;
+    forum_service::report_post(&state.pool, user, id, input.reason).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    get, path = "/api/v1/forum/posts/{post_id}/replies", tag = "forum",
+    security(("bearer" = [])),
+    params(
+        ("post_id" = Uuid, Path),
+        ("page" = Option<i64>, Query, nullable = false, minimum = 1, description = "Por defecto, 1"),
+        ("limit" = Option<i64>, Query, nullable = false, minimum = 1, maximum = 100, description = "Por defecto, 50"),
+    ),
+    responses(
+        (status = 200, description = "OK", body = ForumReplyPage),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn forum_replies(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    OriginalUri(uri): OriginalUri,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+    let params = query_params(uri.query())?;
+    let page = query_integer(&params, "page", 1).map_err(ApiError::Invalid)?;
+    let limit = query_integer(&params, "limit", 50).map_err(ApiError::Invalid)?;
+
+    let result = forum_service::replies(&state.pool, user, id, page, limit).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(result)).into_response())
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/forum/posts/{post_id}/replies", tag = "forum",
+    security(("bearer" = [])),
+    params(("post_id" = Uuid, Path)),
+    request_body = ForumReplyWrite,
+    responses(
+        (status = 201, description = "Respondida", body = ForumReply),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 respuestas por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn write_forum_reply(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .forum_reply_limit
+        .check_user(rate_limit::Route::ForumReply, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: ForumReplyWrite = community_input(&headers, &body.body)?;
+    let result = forum_service::reply(&state.pool, user, id, input).await?;
+    Ok((
+        StatusCode::CREATED,
+        [(header::CACHE_CONTROL, PRIVATE)],
+        Json(result),
+    )
+        .into_response())
+}
+
+#[utoipa::path(
+    put, path = "/api/v1/forum/replies/{reply_id}", tag = "forum",
+    security(("bearer" = [])),
+    params(("reply_id" = Uuid, Path)),
+    request_body = ForumReplyWrite,
+    responses(
+        (status = 200, description = "OK", body = ForumReply),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 ediciones por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn edit_forum_reply(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<Response, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .forum_edit_limit
+        .check_user(rate_limit::Route::ForumEdit, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: ForumReplyWrite = community_input(&headers, &body.body)?;
+    let result = forum_service::edit_reply(&state.pool, user, id, input).await?;
+    Ok(([(header::CACHE_CONTROL, PRIVATE)], Json(result)).into_response())
+}
+
+#[utoipa::path(
+    delete, path = "/api/v1/forum/replies/{reply_id}", tag = "forum",
+    security(("bearer" = [])),
+    params(("reply_id" = Uuid, Path)),
+    responses(
+        (status = 204, description = "Borrada"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn delete_forum_reply(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    forum_service::delete_reply(&state.pool, user, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/forum/replies/{reply_id}/report", tag = "forum",
+    security(("bearer" = [])),
+    params(("reply_id" = Uuid, Path)),
+    request_body = CommentReport,
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 429, description = "Límite de 20 denuncias por hora", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn report_forum_reply(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<StatusCode, ApiError> {
+    let user = web_user(&state, &headers).await?;
+    state
+        .community_limit
+        .check_user(rate_limit::Route::Report, user)?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: CommentReport = community_input(&headers, &body.body)?;
+    forum_service::report_reply(&state.pool, user, id, input.reason).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[utoipa::path(
+    post, path = "/api/v1/inbox/forum-reports/{report_id}/resolve", tag = "forum",
+    security(("bearer" = [])),
+    params(("report_id" = Uuid, Path)),
+    request_body = ForumReportResolution,
+    responses(
+        (status = 204, description = "OK"),
+        (status = 401, description = "Se necesita una sesión web", body = ErrorBody),
+        (status = 403, description = "Sin permiso", body = ErrorBody),
+        (status = 404, description = "No encontrado", body = ErrorBody),
+        (status = 413, description = "Cuerpo demasiado grande", body = String, content_type = "text/plain"),
+        (status = 422, description = "Datos no válidos", body = ErrorBody),
+        (status = 500, description = "Error interno", body = ErrorBody),
+    )
+)]
+async fn resolve_forum_report(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Admitted<Bytes>,
+) -> Result<StatusCode, ApiError> {
+    let user = state
+        .account
+        .admin
+        .authenticate(
+            &mut *state.pool.acquire().await?,
+            &state.jwt,
+            bearer_token(&headers)?,
+        )
+        .await?;
+    let id = parse_id(&id).map_err(ApiError::Invalid)?;
+
+    let input: ForumReportResolution = community_input(&headers, &body.body)?;
+    moderation_service::resolve_forum(&state.pool, user, id, input).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

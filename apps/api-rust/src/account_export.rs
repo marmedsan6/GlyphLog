@@ -120,6 +120,14 @@ async fn write(
     list(account_data_repository::export_blocks(db, user), out).await?;
     out.push("],\"reports\":[").await?;
     list(account_data_repository::export_reports(db, user), out).await?;
+    out.push("],\"forum_posts\":[").await?;
+    list(account_data_repository::export_forum_posts(db, user), out).await?;
+    out.push("],\"forum_replies\":[").await?;
+    list(account_data_repository::export_forum_replies(db, user), out).await?;
+    out.push("],\"forum_votes\":[").await?;
+    list(account_data_repository::export_forum_votes(db, user), out).await?;
+    out.push("],\"forum_reports\":[").await?;
+    list(account_data_repository::export_forum_reports(db, user), out).await?;
     out.push("],\"simkl\":").await?;
     out.push(&header.simkl).await?;
     // Lo último del archivo: la web lo busca para saber que ha llegado entero.
