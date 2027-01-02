@@ -50,7 +50,7 @@ export function UserPage() {
 
 function PersonView({ person }: { person: PublicProfile }) {
   const navigate = useNavigate()
-  const { data: me } = useProfile()
+  const { data: me } = useProfile({ fresh: true })
   const [isBlocking, setIsBlocking] = useState(false)
   const block = useBlockPerson()
   const isSelf = person.relation === 'self'

@@ -12,7 +12,7 @@ import { SettingsTab } from './settings-tab'
 
 export function ProfilePage() {
   const [params, setParams] = useSearchParams()
-  const { data: profile, isLoading, error, refetch } = useProfile()
+  const { data: profile, isLoading, error, refetch } = useProfile({ fresh: true })
   const friends = useFriends()
   const pending = friends.data?.incoming.length ?? 0
 

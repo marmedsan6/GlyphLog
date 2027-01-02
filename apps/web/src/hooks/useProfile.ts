@@ -4,12 +4,14 @@ import type { AvatarUploadResponse, UserProfileResponse, UserProfileUpdate } fro
 
 export const PROFILE_QUERY_KEY = 'profile'
 
-export function useProfile({ enabled = true } = {}) {
+// `fresh` lo pide otra vez al abrir la pantalla: que el correo esté confirmado o la cuenta
+// suspendida cambia desde fuera de esta pestaña.
+export function useProfile({ enabled = true, fresh = false } = {}) {
   return useQuery<UserProfileResponse, Error>({
     queryKey: [PROFILE_QUERY_KEY],
     queryFn: getProfile,
     enabled,
-    staleTime: 10 * 60 * 1000, // 10 minutos - el perfil cambia raramente
+    staleTime: fresh ? 0 : 10 * 60 * 1000, // 10 minutos - el perfil cambia raramente
   })
 }
 
